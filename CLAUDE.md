@@ -7,7 +7,7 @@ You are helping two developers finish a third-person chimpanzee simulator togeth
 - Start in unreal/Source/Primal. PrimalPawn.cpp loads characters and handles input and camera settings. PrimalMotion.cpp handles movement and traversal. PrimalPose.cpp solves limb placement. PrimalForest.cpp provides world queries. PrimalReview.cpp contains the scripted routes and checks.
 - The playable map is unreal/Content/Primal/RiverValley.umap. Coordinate before editing a map or binary asset. The two engine versions have different baked content.
 - The tools and TypeScript files support asset generation. The playable game is Unreal C++. Do not rebake the level or overwrite a teammate's sculpt as a side effect of a gameplay change.
-- Character source files and packaged builds stay outside public Git. Do not force-add ignored files, paste private assets into issues, or attach private screenshots to public PRs.
+- Character models and textures ship with both branches. Coordinate binary edits with the other developer. Use the branch-specific Blender inputs in capture/out/ChimpModels and test fixtures in tests/characters. Keep packaged builds and unrelated local files out of Git.
 
 ## First work session
 

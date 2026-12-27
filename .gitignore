@@ -4,8 +4,7 @@
 /unreal/DerivedDataCache/
 /unreal/Intermediate/
 /unreal/Saved/
-/unreal/Content/Primal/Character/
-/assets/
+/assets/*
 .vs/
 .vscode/
 *.sln
@@ -13,7 +12,7 @@
 *.log
 __pycache__/
 .venv/
-/capture/
+/capture/*
 /CharacterPacks/
 *.blend
 *.blend1
@@ -21,3 +20,18 @@ __pycache__/
 *.fbx
 *.zip
 node_modules/
+
+# Track the game inputs only. Keep local exports and other assets ignored.
+!/assets/chimp3.fbx
+!/assets/chimp_ALB.png
+!/assets/chimp_NRM.png
+!/assets/chimp_RGH.png
+!/capture/out/
+/capture/out/*
+!/capture/out/ChimpModels/
+/capture/out/ChimpModels/*
+!/capture/out/ChimpModels/*.blend
+!/capture/out/ChimpModels/*.npz
+!/capture/out/ChimpModels/maps/
+/capture/out/ChimpModels/maps/*
+!/capture/out/ChimpModels/maps/western_chimpanzee_*.png
