@@ -314,7 +314,7 @@ def fig_roots(detail,brush,centre,idx,base,seed):
             start=path[17]
             end=path[22]+radial(angle+1.26)*.65
             curve=.5*(start+end)+radial(angle)*.21
-            detail.tube([start,curve,end,end-up*1.62],[.072,.056,.045,.008],6,.73)
+            detail.tube([start,curve,end,end-up*1.62],[.072,.056,.045,.008],10,.73,.06,smooth=16)
         for n in range(7,25,3):
             direction=radial(theta[n]+(-1)**n*r(.51,1.34))
             arm=direction*r(.16,.39)+up*r(-.29,.24)
@@ -346,7 +346,7 @@ def tree(Model,small,idx,seed):
         else:
             v=radial(a)
             detail.tube([up*base*1.8+v*base*.65,v*base+up*base*.43,
-                         v*length*.78,v*length-up*.74],base*np.array([.22,.38,.156,.014]),6,colour)
+                         v*length*.78,v*length-up*.74],base*np.array([.22,.38,.156,.014]),14,colour,.08,smooth=20)
     # Leave irregular skylights between overlapping crowns. Scale the
     # scaffold with the twigs so the sprays stay attached to the boughs.
     spread=(2.04 if small else 5.04)*[1.24,.93,1.09,.85][style]

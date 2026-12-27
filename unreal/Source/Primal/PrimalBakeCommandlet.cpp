@@ -498,7 +498,7 @@ UMaterial* GuardHair(bool Western=false)
         auto* Rim=Fiber(180,CMOT_Float3,
             TEXT("float3 N=Parameters.TangentToWorld[2]; float rim=1.-saturate(abs(dot(N,Parameters.CameraVector))); ")
             TEXT("float sky=saturate(.46+.54*N.z); float grey=floor(Coord.x)/15.; ")
-            TEXT("return max(1.,Daylight)*float3(.94,.969,1.)*(.002+.018*grey*grey+.005*sky+.025*rim*rim*sky)*(.31+.72*Strand.g+.46*Strand.b)*(1.-.55*Damp);"));
+            TEXT("return max(1.,Daylight)*float3(.94,.969,1.)*(.0006+.009*grey*grey+.0014*sky+.009*rim*rim*sky)*(.31+.72*Strand.g+.46*Strand.b)*(1.-.55*Damp);"));
         auto& Scale=Rim->Inputs.AddDefaulted_GetRef();
         Scale.InputName=TEXT("Daylight");
         Scale.Input.Connect(0,LightUnits(M));
@@ -850,27 +850,28 @@ static UStaticMesh* BankSapling(UStaticMesh* Source,const TCHAR* Label,UMaterial
             const double Roll=Stream.FRandRange(-.59f,.59f);
             const int Tile=Stream.RandRange(0,15);
             const float Green=Stream.FRandRange(.62f,1.24f);
-            FVertexID Ids[9][5];
+            FVertexID Ids[17][7];
             auto LeafCorner=[&](int K,int N)
             {
-                const double T=K/8.,S=(N-2)*.5;
+                const double T=K/16.,S=(N-3)/3.;
                 const FVector Normal=(-Axis*(Fall+.81-1.62*T)-Side*(Roll+.36*S)+FVector::UpVector).GetSafeNormal();
                 const FVector2D UV((Tile%4+.5+.48*S)/4.,(Tile/4+.019+.962*T)/4.);
                 const float Light=Green*(.69f+.31f*float(T));
                 return Corner(Ids[K][N],Normal,UV,FVector4f((.04f+.037f*Young)*Light,
                     (.09f+.065f*Young)*Light,.035f*Light,float(T)*.61f));
             };
-            for (int K=0;K<=8;++K)
+            for (int K=0;K<=16;++K)
             {
-                const double T=K/8.;
+                const double T=K/16.;
                 // PI is a float on some targets. Sin(PI) may be slightly
                 // negative, outside the domain of the fractional power.
                 const double Spread=FMath::Clamp(FMath::Sin(UE_DOUBLE_PI*T),0.,1.);
                 double Width=Half*FMath::Max(.015,FMath::Pow(Spread,.7))*(1.25-.53*T);
-                if (K==7) Width*=.49;
-                for (int N=0;N<5;++N)
+                // Narrow smoothly into the drip tip, as in tools/kibale.py.
+                Width*=1.-.58*FMath::SmoothStep(.70,.95,T);
+                for (int N=0;N<7;++N)
                 {
-                    const double S=(N-2)*.5;
+                    const double S=(N-3)/3.;
                     const double Rise=L*(Fall*T+.81*T*(1.-T))+Width*(Roll*S+.18*S*S);
                     const FVector Blade=P+Axis*(L*T)+Side*(S*Width)+FVector(0,0,Rise);
                     checkf(!Blade.ContainsNaN(),TEXT("Invalid leaf coordinate in %s"),Label);

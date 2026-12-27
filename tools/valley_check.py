@@ -37,15 +37,15 @@ def check_plot(name, p, n, c, f, uv, rows):
         assert np.all(np.ptp(tiles[f],axis=1)==0.), 'leaf spans different atlas tiles'
         if name=='figfall':
             # Every curled blade is placed on the highest part of the
-            # matching triangle, measured at its own 60 sample points.
+            # matching triangle, measured at every vertex of its own grid.
             clearance=world[:,1]-valley.floor_at(world[:,0],world[:,2])
-            low=clearance.reshape(-1,60).min(axis=1)
+            low=clearance.reshape(-1,valley.kibale.fall_rows*valley.kibale.fall_cols).min(axis=1)
             assert low.min()>-.0001 and low.max()<.0032, 'floating or buried litter'
             print(len(low),'fallen blades, maximum contact gap %.2f mm'%(low.max()*1000))
 
 
 def check_plot_maps():
-    for name,side in [('FigFloor',1024),('Lamina',2048),('LaminaNormals',2048),('Peel',512),('PeelNormals',512)]:
+    for name,side in [('FigFloor',1024),('Lamina',2048),('LaminaNormals',2048),('Peel',512),('PeelNormals',512),('Underfoot',2048)]:
         pixels=cv2.imread(str(valley.out/(name+'.png')),cv2.IMREAD_UNCHANGED)
         assert pixels is not None and pixels.shape[:2]==(side,side), name
         if name.endswith('Normals'):
@@ -56,7 +56,7 @@ def check_plot_maps():
             assert np.allclose(np.linalg.norm(pixels.astype(np.float32)/127.5-1,axis=2),1.,atol=.008), name
         else:
             assert (np.ptp(pixels[:,:,:3],axis=(0,1))>8).all(), name
-        if name=='FigFloor':
+        if name in ('FigFloor','Underfoot'):
             assert not pixels[[0,-1]].any() and not pixels[:,[0,-1]].any(), 'hard edge at plot boundary'
 
 

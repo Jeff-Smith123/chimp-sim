@@ -196,7 +196,7 @@ UMaterial* WesternSurface(const FString& Variant,bool Eyes)
         In(Hand,"Region",Mask);
         auto* Color=Code(-570,TEXT("Melanin, bare skin and short coat"),TEXT(R"(
             float exposed=smoothstep(.016,.117,Base.r);
-            float3 under=Base*lerp(float3(2.,2.,2.1),float3(.88,.88,.94),exposed);
+            float3 under=Base*lerp(float3(1.18,1.14,1.12),float3(.88,.88,.94),exposed);
             // The new short inner-arm hair lies over a formerly bare
             // patch on the source atlas. Occlude that skin progressively.
             under=lerp(under,min(under,float3(.019,.016,.014)),smoothstep(.07,.96,Region.g)*.87);

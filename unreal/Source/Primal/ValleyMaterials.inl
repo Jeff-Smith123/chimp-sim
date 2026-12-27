@@ -25,7 +25,7 @@ UTexture2D* ValleyTexture(FString Name,bool Normal=false)
 {
     const bool LeafScan=IsLeafScan(Name);
     const bool Shore=Name==TEXT("Waterline");
-    const bool Trail=Name==TEXT("FigFloor");
+    const bool Trail=Name==TEXT("FigFloor") || Name==TEXT("Underfoot");
     const bool Veins=Name==TEXT("Lamina") || Name==TEXT("Peel");
     const bool Atlas=Name==TEXT("Botany") || Name==TEXT("Canopy") || Veins || Trail || Shore || (LeafScan && !Normal);
     FString Suffix=Normal?TEXT("_nor_dx"):TEXT("_Diffuse");
@@ -228,6 +228,9 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
         auto* Soil=Map(TEXT("red_dirt_mud_01"),Track);
         Input(Color,"Path",Trail);
         Input(Color,"Clay",Soil);
+        // Occlusion under the figs, sticks and leaves of the seven metre
+        // patch around contact_corner in tools/kibale.py. Black outside it.
+        Input(Color,"Press",Map(TEXT("Underfoot"),Coords(TEXT("return (float2(-UV.y,UV.x)-float2(1.,-.5))/7.;"))));
         Input(Color,"ActorPos",ActorPos);
         for (FName K:{FName("HandL"),FName("HandR"),FName("FootL"),FName("FootR")}) Input(Color,K,Param(K));
         Color->Code=TEXT("float3 p=Point.xyz-ActorPos.xyz;float shade=lerp(.33,1.,smoothstep(7.,94.,length(p*float3(1,1,.74))));")
@@ -235,8 +238,9 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
             TEXT("float3 leaves=lerp(Litter*1.18,Dry*float3(.88,1.11,1.08),Deposit);")
             TEXT("float3 base=lerp(Mud*float3(.78,.74,.69),leaves,Mixes.x); base=lerp(base,Dirt*.76,saturate(Mixes.z+.24*Mixes.y));")
             TEXT("base=lerp(base,Stones*float3(.54,.51,.43),Mixes.y*.91);")
-            TEXT("base=lerp(base,leaves,Path.b*.78); float3 soil=Clay*float3(.78,.67,.89)*lerp(1.,.55,Path.g);")
-            TEXT("base=lerp(base,soil,Path.r*(.87+.10*saturate(Clay.g*3.)));")
+            TEXT("base=lerp(base,leaves,Path.b*.78); float3 soil=lerp(dot(Clay,float3(.33,.45,.22)).xxx,Clay,.61)*float3(.63,.56,.55)*lerp(1.,.55,Path.g);")
+            TEXT("base=lerp(base,soil,Path.r*(.72+.22*saturate(Clay.g*3.)));")
+            TEXT("base*=(1.-saturate(Press.r*(.73+.38*Press.b)))*(1.-.58*Press.g);")
             TEXT("return base*shade*Tint.b*Contacts.r*lerp(1.,.57,Wet);");
         auto* Normal=Code(-320,400,
             TEXT("float3 old=float3(B.x*.927-B.y*.375,B.x*.375+B.y*.927,B.z);")

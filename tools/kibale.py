@@ -19,6 +19,7 @@ origin = np.array([-3., -8.])  # metres, shared with M_ForestFloor
 extent = 20.
 fig = 1616
 fall_rows,fall_cols = 23,9
+leaf_rows,leaf_cols = 17,7
 contact_corner = np.array([1., -.5])  # 7 m patch in M_ForestFloor / M_figfall
 contact_span = 7.
 
@@ -171,6 +172,11 @@ def open_trail(models, spawn):
     return removed
 
 
+def refold(a, t, s, u, v):
+    """Resample a blade's coarse rows and columns without overshoot."""
+    return PchipInterpolator(s[0],PchipInterpolator(t[:,0],a)(u),axis=1)(v)
+
+
 def blade(m, base, vec, width, bow, roll, colour, rng, sway=.91, n=8, fall=False):
     """Closed outline, curled margin, folded midrib and a tapered drip tip.
     Each vertex carries distance from the petiole for the wind material.
@@ -186,7 +192,8 @@ def blade(m, base, vec, width, bow, roll, colour, rng, sway=.91, n=8, fall=False
         span[-2] *= .56
     if fall and rng.random()<.42:
         span[-3] *= rng.uniform(.44,.8)
-    w = s*span*(1.+rng.normal(0,.072 if fall else .034,(n+1,5)))
+    ragged = rng.normal(0,.072 if fall else .034,(n+1,5))
+    w = s*span*(1.+ragged)
     if fall:
         # The blade often tears first along the side veins. Bite one edge
         # into the outer half of the fold while preserving its winding.
@@ -205,8 +212,7 @@ def blade(m, base, vec, width, bow, roll, colour, rng, sway=.91, n=8, fall=False
         # directly introduces reversals near the narrow tips and torn edges.
         u=np.linspace(0.,1.,fall_rows)
         v=np.linspace(-1.,1.,fall_cols)
-        def fold(a):
-            return PchipInterpolator(s[0],PchipInterpolator(t[:,0],a)(u),axis=1)(v)
+        fold=lambda a:refold(a,t,s,u,v)
         w,bend=fold(w),fold(bend)
         spine=PchipInterpolator(t[:,0],spine)(u)
         t,s=u[:,None],v[None,:]
@@ -215,6 +221,17 @@ def blade(m, base, vec, width, bow, roll, colour, rng, sway=.91, n=8, fall=False
         teeth=np.sin(t*63.+.74*s+seed)+.56*np.cos(t*49.-seed)
         w*=1.-np.maximum(teeth,0.)*.082*s**12
         bend+=width*(.016*np.sin(31.*t+seed+2*s)+.014*teeth*s*s)*np.sin(np.pi*t)
+        p=spine[:,None,:]+w[:,:,None]*side+bend[:,:,None]*normal
+    else:
+        # A living blade has a continuous margin that narrows into its drip
+        # tip. The tiny epiphyte pinnae need fewer points.
+        u,v=np.linspace(0.,1.,leaf_rows if n>=7 else 10),np.linspace(-1.,1.,leaf_cols if n>=7 else 5)
+        ragged,bend=refold(ragged,t,s,u,v),refold(bend,t,s,u,v)
+        spine=PchipInterpolator(t[:,0],spine)(u)
+        t,s=u[:,None],v[None,:]
+        drip=np.clip((t-.70)/.25,0.,1.)
+        span=width*.5*np.maximum(.021,np.sin(np.pi*t)**.68*(1.21-.43*t)*(1.-.58*drip*drip*(3.-2.*drip)))
+        w=s*span*(1.+ragged)
         p=spine[:,None,:]+w[:,:,None]*side+bend[:,:,None]*normal
     normals=unit(np.cross(np.gradient(p,axis=1),np.gradient(p,axis=0)))
     # Stable atlas choice, independent of how many other plants are built.

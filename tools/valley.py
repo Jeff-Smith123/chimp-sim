@@ -8,6 +8,7 @@ import struct, zlib, io, json
 import numpy as np
 import cv2
 from scipy.ndimage import distance_transform_edt,gaussian_filter
+from scipy.interpolate import PchipInterpolator,make_interp_spline
 from scipy.spatial import cKDTree
 root=Path(__file__).resolve().parents[1]
 src=root/'assets/forest'
@@ -166,6 +167,22 @@ def tile_edges(p,n,c,f):
     idx=edges.ravel()
     return (np.vstack([p,p[idx]-[0,.135,0]]),np.vstack([n,n[idx]]),
             np.vstack([c,c[idx]]),np.vstack([f,lip]))
+def limb_curve(p,radii,rows):
+    """Turn a few authored control points into a grown, slightly uneven stem.
+    Both ends stay where they were, so roots remain attached and buried."""
+    at=np.r_[0,np.linalg.norm(np.diff(p,axis=0),axis=1).cumsum()]
+    at/=at[-1]
+    t=np.linspace(0,1,rows)
+    path=make_interp_spline(at,p,k=min(3,len(p)-1))(t)
+    r=PchipInterpolator(at,radii)(t)
+    phase=np.dot(p[0]+p[-1],[7.1,3.7,5.3])
+    along=unit(np.gradient(path,axis=0))
+    side=unit(np.cross(along,np.eye(3)[np.argmin(abs(along[rows//2]))]))
+    fade=np.sin(np.pi*t)
+    path+=(fade*r*(.31*np.sin(9.4*t+phase)+.14*np.sin(21.*t+2*phase)))[:,None]*side
+    path+=(fade*r*.24*np.sin(12.7*t+1.7*phase))[:,None]*np.cross(along,side)
+    r=r*(1.+fade*(.075*np.sin(16.*t+phase)+.045*np.sin(37.*t+phase*.6)))
+    return path,r
 class Model:
     def __init__(self):
         self.p=[];self.n=[];self.color=[];self.uv=[];self.f=[]
@@ -179,8 +196,9 @@ class Model:
         for a in range(i,i+(rows-1)*cols,cols):
             for b in range(a,a+cols-1):
                 self.f.extend([[b,b+cols,b+1],[b+1,b+cols,b+cols+1]])
-    def tube(self,path,radii,sides=7,col=.75,groove=0):
+    def tube(self,path,radii,sides=7,col=.75,groove=0,smooth=0):
         p=np.array(path)
+        if smooth:p,radii=limb_curve(p,np.array(radii),smooth)
         d=unit(np.gradient(p,axis=0))
         s=unit(np.cross(d[0],np.eye(3)[np.argmin(abs(d[0]))]))
         rot=[]
@@ -192,7 +210,13 @@ class Model:
         length=np.r_[0,np.linalg.norm(np.diff(p,axis=0),axis=1).cumsum()]
         r=np.array(radii)[:,None]*(1+groove*(.44*np.cos(3*theta)+.56*np.cos(7*theta)))
         pts=p[:,None,:]+n*r[:,:,None]
-        uv=np.stack(np.meshgrid(theta/tau*max(1,round(np.mean(radii)*3)), -length/2.4),2)
+        repeat,along=max(1,round(np.mean(radii)*3)),1/2.4
+        if smooth:
+            # Match the bark scale along the stem to the scale around it.
+            girth=tau*max(.08,np.mean(radii))
+            repeat=max(1,round(girth/1.2))
+            along=repeat/girth
+        uv=np.stack(np.meshgrid(theta/tau*repeat, -length*along),2)
         c=np.array([col,col,col,1.])*np.clip((p[:,1]+.45)*.53,.40,1.)[:,None,None]
         self.grid(pts,n,uv,c)
     def frond(self,p,vec,width,bow,tile,segments=3,tint=1.,roll=0.,sway=1.):
@@ -456,8 +480,8 @@ def riverbank(add,segments,kd):
 
 def log():
     m=Model()
-    m.tube([[-1.7,-.05,0],[-.45,.025,.14],[.92,0,.07],[1.55,-.11,0],[1.62,-.13,0]],[.013,.16,.235,.22,.004],10,.8,.15)
-    m.tube([[-.4,.015,.14],[-.64,.15,.41],[-1.1,.12,.57]],[.095,.058,.018],6,.62)
+    m.tube([[-1.7,-.05,0],[-.45,.025,.14],[.92,0,.07],[1.55,-.11,0],[1.62,-.13,0]],[.013,.16,.235,.22,.004],18,.8,.11,smooth=26)
+    m.tube([[-.4,.015,.14],[-.64,.15,.41],[-1.1,.12,.57]],[.095,.058,.018],10,.62,.07,smooth=12)
     return m
 
 def build():
