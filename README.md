@@ -26,3 +26,9 @@ For the valley geometry, contact, texture and waterline tests, install Python 3 
 The test reads tests/valley unless you have generated a newer scene in unreal/Intermediate/Valley. The two binary files in godot/data are shared bake inputs. No Godot installation is needed. To regenerate the valley inputs, run tools/forest_assets.py and then tools/valley.py with Python. See [credits](CREDITS.md).
 
 The optional western_check.py test needs separately supplied private character exports (male.bin, female.bin and juvenile.bin). Run python tools/western_check.py --dir PATH --blink --flex with those files. The standard gameplay and valley tests use the included data.
+
+## Known test result
+
+On UE 5.9.0 the editor target compiled and the valley checks passed. The headless gameplay review with the included SK_Chimp recorded 22 passes and one failure. The planted contacts check measured 6.265 cm maximum error across 2,848 contacts against a limit below 6 cm. See RunChecks in unreal/Source/Primal/PrimalReview.cpp. To reproduce after building, set UE59_ROOT to your engine installation and run in PowerShell
+
+    & "$env:UE59_ROOT\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" (Resolve-Path unreal/Primal.uproject).Path -game -PrimalReview -NoCaptures -nullrhi -unattended -nop4 -nosound -NoLiveCoding
