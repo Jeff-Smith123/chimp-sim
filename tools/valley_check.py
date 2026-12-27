@@ -44,8 +44,24 @@ def check_plot(name, p, n, c, f, uv, rows):
             print(len(low),'fallen blades, maximum contact gap %.2f mm'%(low.max()*1000))
 
 
+def check_land():
+    """Materials read the ground height from this map to seat each object."""
+    land=cv2.imread(str(valley.out/'Land.png'),cv2.IMREAD_UNCHANGED)
+    assert land is not None and land.shape==(2048,2048,4), 'Land'
+    i,j=np.random.default_rng(12).integers(140,1908,(2,40000))
+    x,z=(i-1024)*1.5/7,(j-1024)*1.5/7
+    stored=(land[j,i,2]*256.+land[j,i,1])/1000.-32.
+    error=abs(stored-valley.floor_at(x,z)).max()
+    assert error<.002, 'Land.png does not match the terrain'
+    assert np.ptp(land[:,:,0])>200, 'Land.png has no tint pattern'
+
+
 def check_plot_maps():
-    for name,side in [('FigFloor',1024),('Lamina',2048),('LaminaNormals',2048),('Peel',512),('PeelNormals',512),('Underfoot',2048)]:
+    maps = [('FigFloor',1024),('Lamina',2048),('LaminaNormals',2048),('Peel',512),('PeelNormals',512)]
+    if valley.out != valley.root/'tests/valley':
+        maps.append(('Underfoot',2048))
+        check_land()
+    for name,side in maps:
         pixels=cv2.imread(str(valley.out/(name+'.png')),cv2.IMREAD_UNCHANGED)
         assert pixels is not None and pixels.shape[:2]==(side,side), name
         if name.endswith('Normals'):
@@ -147,7 +163,11 @@ if __name__ == '__main__':
     parser.add_argument('--old', type=Path)
     args = parser.parse_args()
     if not (valley.out/'scene.bin').exists():
+        # The committed sample predates the finer fallen blades and the two
+        # newest maps. Test it on its own terms.
         valley.out = valley.root/'tests/valley'
+        valley.kibale.fall_rows, valley.kibale.fall_cols = 12, 5
+        print('No local bake. Underfoot.png and Land.png are not tested.')
     print('Testing', valley.out)
     river, current = read_bake(valley.out/'scene.bin',validate_plot=True)
     shore_error(river)

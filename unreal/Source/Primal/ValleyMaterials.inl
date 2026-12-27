@@ -24,7 +24,7 @@ bool IsSolidScan(const FString& Name)
 UTexture2D* ValleyTexture(FString Name,bool Normal=false)
 {
     const bool LeafScan=IsLeafScan(Name);
-    const bool Shore=Name==TEXT("Waterline");
+    const bool Shore=Name==TEXT("Waterline") || Name==TEXT("Land");
     const bool Trail=Name==TEXT("FigFloor") || Name==TEXT("Underfoot");
     const bool Veins=Name==TEXT("Lamina") || Name==TEXT("Peel");
     const bool Atlas=Name==TEXT("Botany") || Name==TEXT("Canopy") || Veins || Trail || Shore || (LeafScan && !Normal);
@@ -52,7 +52,7 @@ UTexture2D* ValleyTexture(FString Name,bool Normal=false)
     T->CompressionNoAlpha=!Atlas;
     if (Shore)
     {
-        // An exact RG byte pair is needed for millimetre water heights.
+        // An exact RG byte pair is needed for millimetre water and soil heights.
         T->CompressionSettings=TC_VectorDisplacementmap;
         T->MipGenSettings=TMGS_NoMipmaps;
         T->Filter=TF_Bilinear;
@@ -156,6 +156,8 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
     D->Roughness.Constant=.78f;
     UMaterialExpressionTextureSample* Shore=nullptr;
     UMaterialExpressionCustom* Wet=nullptr;
+    // Light through a leaf. Takes the seated colour at the end.
+    UMaterialExpressionCustom* Through=nullptr;
     if (Ground || Water || SolidScan || Rock || (Bark && !Branches))
     {
         // 7 pixels per 150 cm cell. The origin is the centre of pixel
@@ -431,6 +433,7 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
             auto* Light=Code(-100,880,TEXT("return Leaf*float3(.99,1.13,.49)*(1.-.52*Veins.g);"));
             Input(Light,"Leaf",Color);
             Input(Light,"Veins",Grain);
+            Through=Light;
             D->SubsurfaceColor.Connect(0,Light);
             M->MaxWorldPositionOffsetDisplacement=21.f;
             auto* Wind=Code(-420,590,
@@ -498,6 +501,7 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
                 D->EmissiveColor.Connect(0,Sky);
                 auto* Back=Code(-390,480,TEXT("return Light*float3(1.18,1.30,.62);"));
                 Input(Back,"Light",Color);
+                Through=Back;
                 D->SubsurfaceColor.Connect(0,Back);
             }
             else
@@ -505,6 +509,7 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
                 // Leaves pass about as much yellow-green light as they reflect.
                 auto* Glow=Code(-390,480,TEXT("return Light*float3(1.35,1.50,.50);"));
                 Input(Glow,"Light",Color);
+                Through=Glow;
                 D->SubsurfaceColor.Connect(0,Glow);
             }
             auto* Breeze=Code(-370,650,
@@ -602,6 +607,112 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
         auto* Bed=Code(-96,1450,TEXT("float f=smoothstep(.013,.089,abs(Waves.x+Waves.y*.72));return float3(.97,1.,.91)*(.94+.16*f);"));
         Input(Bed,"Waves",Waves);
         Volume->ColorScaleBehindWater.Connect(0,Bed);
+    }
+    if (!Water)
+    {
+        // Scans, generated plants and the floor come from different sources.
+        // Seat every one of them in the same soil, moss and colour range, so
+        // that neighbours read as one place.
+        const bool Form=Name==TEXT("figform"), Fallen=Name==TEXT("figfall");
+        const bool Plant=Leaves || Name==TEXT("figleaf");
+        const bool Solid=Bark || Rock || SolidScan || Twig;
+        auto* LandUV=Code(-1400,3100,TEXT("return (float2(-Point.y,Point.x)*(7./150.)+1024.5)/2048.;"),CMOT_Float2);
+        Input(LandUV,"Point",Point);
+        // The two shared samplers keep the bark inside the limit of sixteen.
+        auto* Land=Map(TEXT("Land"),LandUV);
+        Land->SamplerSource=SSM_Clamp_WorldGroupSettings;
+        UMaterialExpressionTextureSample* Duff=nullptr;
+        UMaterialExpressionTextureSample* Cushion=nullptr;
+        if (Solid || Fallen)
+        {
+            // The floor's own leaf litter. Height shears the coordinates,
+            // so that it does not smear down a vertical face.
+            auto* DuffUV=Code(-1400,3300,
+                TEXT("float2 p=Point.xy*.01+Point.z*float2(.0043,.0061);return float2(p.x*.47+p.y*.19,p.y*.47-p.x*.19);"),CMOT_Float2);
+            Input(DuffUV,"Point",Point);
+            Duff=Map(TEXT("forest_leaves_03"),DuffUV);
+            Duff->SamplerSource=SSM_Wrap_WorldGroupSettings;
+        }
+        if (Solid)
+        {
+            auto* MossUV=Code(-1400,3500,
+                TEXT("float2 p=Point.xy*.01+Point.z*float2(.0057,-.0048);return p*.83;"),CMOT_Float2);
+            Input(MossUV,"Point",Point);
+            Cushion=Map(TEXT("moss_wood"),MossUV);
+            Cushion->SamplerSource=SSM_Wrap_WorldGroupSettings;
+        }
+        // R soil and leaf litter, G moss, B shade at the contact.
+        UMaterialExpressionCustom* Cover=nullptr;
+        const TCHAR* Height=TEXT("float above=Point.z-(dot(Land.rg,float2(6528.,25.5))-3200.);float2 p=Point.xy*.01;")
+            TEXT("float inside=1.-smoothstep(178.,189.,max(abs(p.x),abs(p.y)));")
+            TEXT("float rough=sin(p.x*7.1+sin(p.y*5.3))*sin(p.y*6.7+1.3*sin(p.x*4.1))+.45*sin(p.x*23.+p.y*17.);");
+        if (Solid)
+        {
+            // Rain splashes soil highest on trunks. Moss lies on whatever
+            // faces the sky and climbs the foot of a trunk on damp ground.
+            const float Splash=Bark?24.f:Twig?9.f:SolidScan?13.f:10.f;
+            const float Climb=Bark?.62f:0.f;
+            const float Growth=Twig?.45f:Name==TEXT("dry_branches_medium_01")?.35f:.85f;
+            Cover=Code(-560,3100,*(FString(Height)+FString::Printf(
+                TEXT("const float Splash=%.2f,Climb=%.2f,Growth=%.2f;"),Splash,Climb,Growth)+
+                TEXT("float leaf=saturate(Duff.g*4.)-.4;float dry=1.-Wet;")
+                TEXT("float soil=1.-smoothstep(Splash*.18,Splash,above-Splash*(.17*rough+.62*leaf));")
+                TEXT("float damp=smoothstep(.34,.68,Land.b);float tuft=saturate(Cushion.g*5.)-.5;")
+                TEXT("float up=smoothstep(.34,.82,N.z+.42*tuft+.08*rough);")
+                TEXT("float foot=Climb*damp*(1.-smoothstep(20.,175.,above-34.*rough))*smoothstep(-.32,.22,tuft);")
+                TEXT("float moss=Growth*saturate(up*(.16+.84*damp)+foot)*(1.-.75*Wet);")
+                TEXT("return float3(soil*dry*inside*.93,moss,lerp(1.,lerp(.42,1.,smoothstep(-4.,Splash*.9,above)),inside));")));
+            Input(Cover,"Duff",Duff);
+            Input(Cover,"Cushion",Cushion);
+            Input(Cover,"N",Node<UMaterialExpressionVertexNormalWS>(M,-1400,3700));
+            if (Wet) Input(Cover,"Wet",Wet);
+            else Cover->Code=TEXT("const float Wet=0.;")+Cover->Code;
+        }
+        else if (Fallen)
+            Cover=Code(-560,3100,*(FString(Height)+TEXT("return float3(.34*inside,0.,1.);")));
+        else if (Plant && !Crown)
+            Cover=Code(-560,3100,*(FString(Height)+
+                TEXT("float soil=.72*(1.-smoothstep(1.,12.,above-2.6*rough));")
+                TEXT("return float3(soil*inside,0.,lerp(1.,lerp(.46,1.,smoothstep(-2.,38.,above)),inside));")));
+        if (Cover)
+        {
+            Input(Cover,"Point",Point);
+            Input(Cover,"Land",Land);
+        }
+        // Pull is the share of a common hue, Flat the loss of contrast
+        // around one middle value.
+        const float Mid=Plant?.088f:.070f;
+        const float Pull=Form?.12f:Ground?.30f:Plant?.42f:.50f;
+        const float Flat=Form?.10f:Ground?.16f:Plant?.26f:.36f;
+        FString Shared=FString::Printf(TEXT("const float Mid=%.3f,Pull=%.2f,Flat=%.2f;"),Mid,Pull,Flat);
+        Shared+=TEXT("float3 c=max(Albedo,0.);float green=")+FString(Plant?TEXT("saturate(.4+5.*(c.g-c.r)/(c.g+c.r+.001))"):Solid?TEXT("Cover.g"):TEXT("0."))+TEXT(";");
+        if (Solid) Shared+=TEXT("c=lerp(c,Cushion*float3(.36,.46,.25),Cover.g);");
+        if (Duff) Shared+=TEXT("float3 duff=Duff*1.18;duff=lerp(dot(duff,float3(.33,.45,.22)).xxx,duff,.62)*float3(.60,.57,.53);c=lerp(c,duff,Cover.r);");
+        else if (Cover) Shared+=TEXT("c=lerp(c,float3(.066,.052,.034),Cover.r);");
+        Shared+=TEXT("float L=max(dot(c,float3(.2126,.7152,.0722)),.0015);")
+            TEXT("c=lerp(c,L*lerp(float3(1.14,.99,.68),float3(.82,1.11,.44),green),Pull)*clamp(pow(L/Mid,-Flat),.55,1.75);")
+            TEXT("c*=lerp(float3(1.09,1.02,.90),float3(.77,.90,.79),Land.b);");
+        Shared+=Cover?TEXT("return c*Cover.b;"):TEXT("return c;");
+        auto* Seat=Code(-150,-330,*Shared);
+        Input(Seat,"Albedo",Color);
+        Input(Seat,"Land",Land);
+        if (Cover) Input(Seat,"Cover",Cover);
+        if (Duff) Input(Seat,"Duff",Duff);
+        if (Cushion) Input(Seat,"Cushion",Cushion);
+        D->BaseColor.Connect(0,Seat);
+        if (Through) Through->Inputs[0].Input.Connect(0,Seat);
+        if (Solid)
+        {
+            // Soil and moss are matte, whatever they lie on.
+            UMaterialExpression* Old=nullptr;
+            if (!D->Roughness.UseConstant) Old=D->Roughness.Expression;
+            auto* Matte=Code(-120,60,*((Old?FString():FString::Printf(TEXT("const float Under=%.3f;"),D->Roughness.Constant))+
+                TEXT("return lerp(Under,.86,max(Cover.r,Cover.g)*.9);")),CMOT_Float1);
+            if (Old) Input(Matte,"Under",Old,D->Roughness.OutputIndex);
+            Input(Matte,"Cover",Cover);
+            D->Roughness.UseConstant=false;
+            D->Roughness.Connect(0,Matte);
+        }
     }
     M->PostEditChange();
     Save(M);

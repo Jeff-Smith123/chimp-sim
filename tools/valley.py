@@ -197,9 +197,8 @@ class Model:
         self.n.extend(n.reshape(-1,3))
         self.uv.extend(uv.reshape(-1,2))
         self.color.extend(np.broadcast_to(c,(rows,cols,4)).reshape(-1,4))
-        for a in range(i,i+(rows-1)*cols,cols):
-            for b in range(a,a+cols-1):
-                self.f.extend([[b,b+cols,b+1],[b+1,b+cols,b+cols+1]])
+        b=(i+np.arange(rows-1)[:,None]*cols+np.arange(cols-1)).ravel()
+        self.f.extend(np.stack([b,b+cols,b+1,b+1,b+cols,b+cols+1],1).reshape(-1,3).tolist())
     def tube(self,path,radii,sides=7,col=.75,groove=0,smooth=0):
         p=np.array(path)
         if smooth:p,radii=limb_curve(p,np.array(radii),smooth)
@@ -669,6 +668,7 @@ def build():
     river_grove.populate(add,scan,seed,spawn,trees,kd,segments,floor_at,water_at,water)
     kibale.populate(Model,add,models,seed,spawn,trees,floor_at,out)
     river_grove.shore_map(out,models,water_at,reach,sample_triangles)
+    river_grove.land_map(out,floor_at,kibale.macro)
     # Ground contact shadows under stones, plants and wood at 18.75 cm per texel.
     shade=np.zeros((2048,2048),np.float32)
     for kind,_,rows in models:
