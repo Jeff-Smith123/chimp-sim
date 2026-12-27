@@ -2,6 +2,11 @@
 
 You are helping two developers finish a third-person chimpanzee simulator together. Read CONTRIBUTING.md and README.md first. Check the current branch, local edits, and the engine association in unreal/Primal.uproject. Work on the task the developer has chosen. Keep unrelated edits intact.
 
+## Design references
+
+- [PRIMAL game design](docs/PRIMAL%20game%20design.md) describes the simulation and goals for the first playable version.
+- [UE5 African forest agent brief](docs/UE5%20African%20forest%20agent%20brief.md) defines the visual target and review criteria for the first forest patch.
+
 ## Where to work
 
 - Start in unreal/Source/Primal. PrimalPawn.cpp loads characters and handles input and camera settings. PrimalMotion.cpp handles movement and traversal. PrimalPose.cpp solves limb placement. PrimalForest.cpp provides world queries. PrimalReview.cpp contains the scripted routes and checks.
