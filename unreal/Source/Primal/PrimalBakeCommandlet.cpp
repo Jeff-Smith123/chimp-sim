@@ -19,6 +19,7 @@ UPrimalBakeCommandlet::UPrimalBakeCommandlet()
 #include "Materials/MaterialExpressionVectorParameter.h"
 #include "Materials/MaterialExpressionScalarParameter.h"
 #include "Engine/PostProcessVolume.h"
+#include "PrimalPawn.h"
 #include "Materials/MaterialExpressionVertexInterpolator.h"
 #include "Materials/MaterialExpressionVertexTangentWS.h"
 #include "Materials/MaterialExpressionVertexNormalWS.h"
@@ -1140,7 +1141,7 @@ void Populate(UWorld* World)
     PP.bOverride_AutoExposureApplyPhysicalCameraExposure=true;
     PP.AutoExposureApplyPhysicalCameraExposure=false;
     PP.bOverride_AutoExposureBias=true;
-    PP.AutoExposureBias=.73f-Forest->DaylightStops;
+    PP.AutoExposureBias=FPrimalLook().Exposure-Forest->DaylightStops;
     World->SpawnActor<ASkyAtmosphere>();
     const FRotator SunAngle(-32,-75,0);
     auto* Sun=World->SpawnActor<ADirectionalLight>(FVector(0,0,3000),SunAngle);
@@ -1178,6 +1179,8 @@ void Populate(UWorld* World)
     auto* Fog=World->SpawnActor<AExponentialHeightFog>()->GetComponent();
     Fog->SetMobility(EComponentMobility::Movable);
     ConfigureMist(Fog,SunScale);
+    // The numbers above are fallbacks; the shared look has the final word.
+    FPrimalLook().Light(World,SunScale);
     UE_LOG(LogTemp,Display,TEXT("Primal: %d plants and %d climbable trees"),Total,Forest->Trees.Num());
 }
 
@@ -1205,13 +1208,14 @@ int32 UPrimalBakeCommandlet::Main(const FString& Params)
         // A lighting pass shouldn't have to regenerate the forest meshes.
         auto* World=UEditorLoadingAndSavingUtils::LoadMap(FPaths::ProjectContentDir()/TEXT("Primal/RiverValley.umap"));
         if (!World) return 1;
-        for (TActorIterator<AExponentialHeightFog> It(World);It;++It)
-        {
-            PrimalBake::ConfigureMist(It->GetComponent());
-            World->MarkPackageDirty();
-            return UEditorLoadingAndSavingUtils::SaveMap(World,TEXT("/Game/Primal/RiverValley")) ? 0 : 1;
-        }
-        return 1;
+        float Stops=0;
+        for (TActorIterator<APrimalForest> It(World);It;++It) Stops=It->DaylightStops;
+        const FPrimalLook Look;
+        Look.Light(World,FMath::Exp2(Stops));
+        for (TActorIterator<APostProcessVolume> It(World);It;++It)
+            It->Settings.AutoExposureBias=Look.Exposure-Stops;
+        World->MarkPackageDirty();
+        return UEditorLoadingAndSavingUtils::SaveMap(World,TEXT("/Game/Primal/RiverValley")) ? 0 : 1;
     }
     if (FParse::Param(*Params,TEXT("GroundOnly"))) return PrimalBake::RebuildGround();
     if (FParse::Param(*Params,TEXT("SurfacesOnly")))

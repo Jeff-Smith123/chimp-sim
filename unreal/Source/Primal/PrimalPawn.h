@@ -31,6 +31,31 @@ public:
 
 enum class EPrimalMotion : uint8 { Idle, Walk, Sprint, Jump, Fall, Climb, Rock, Swim };
 
+// The light, air and exposure of the whole scene. One set of numbers drives
+// play, photo mode and the review shots. Any field can be overridden from
+// the command line or a -LookFile line, for example "SunYaw=165 Fog=.05".
+struct FPrimalLook
+{
+    // Sun: angles in degrees, strength relative to the baked daylight unit.
+    // This angle slips under the canopy and lights the fig and the trail.
+    float SunPitch=-32,SunYaw=-75,Sun=8,SunSize=.68f,SunG=.94f,SunB=.84f,Shafts=6;
+    // Sky dome and the unshadowed canopy fill. More fill means flatter form.
+    float Sky=5.5f,Fill=.75f;
+    // Mist. Start distances in cm. Higher Glow scatters more towards the lens.
+    float Fog=.06f,FogStart=700,FogR=.7f,FogG=.95f,FogB=.72f,Falloff=.44f;
+    float AirStart=600,Air=1.4f,Glow=.73f;
+    // Exposure in stops, metered for the shade under the trees as a wildlife
+    // photographer would. The flythrough sees full sun and has its own.
+    float Exposure=3.7f,Aerial=.32f;
+    float Saturation=1.05f,Contrast=1.1f,Toe=.5f,Bloom=.3f,Vignette=0,Occlusion=1.04f,Sharp=0;
+    // Light on the chimp from the canopy opening, in lumens, and the strength
+    // of the bounce light built into the coat and eye materials.
+    float Coat=24,CoatBounce=.25f;
+    void Parse(const TCHAR* Text);
+    // Set every light and the mist in a level. Used by the bake and by play.
+    void Light(UWorld* World,float Unit) const;
+};
+
 UCLASS()
 class APrimalPawn : public APawn
 {
@@ -61,6 +86,8 @@ private:
     EPrimalGraphics Graphics=EPrimalGraphics::Balanced;
     void CycleGraphics();
     void ApplyRendering();
+    void ApplyLook();
+    FPrimalLook Scene;
     void ResetPlayer();
     void Advance(double Dt,FVector Stick,bool Run,bool Jump);
     void Animate(double Dt,double Travel);

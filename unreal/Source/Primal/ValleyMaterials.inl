@@ -535,8 +535,8 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
         M->RefractionMethod=RM_PixelNormalOffset;
         D->Refraction.Connect(0,Code(-330,940,TEXT("return 1.095;"),CMOT_Float1));
         auto* Volume=Node<UMaterialExpressionSingleLayerWaterMaterialOutput>(M,380,600);
-        Volume->ScatteringCoefficients.Connect(0,Code(-96,1020,TEXT("return float3(.00118,.00168,.00139);")));
-        Volume->AbsorptionCoefficients.Connect(0,Code(-96,1160,TEXT("return float3(.018,.013,.015);")));
+        Volume->ScatteringCoefficients.Connect(0,Code(-96,1020,TEXT("return float3(.00030,.00034,.00017);")));
+        Volume->AbsorptionCoefficients.Connect(0,Code(-96,1160,TEXT("return float3(.011,.015,.029);")));
         Volume->PhaseG.Connect(0,Code(-96,1300,TEXT("return .18;"),CMOT_Float1));
 
         // Offset two samples along the flow channel with a half-cycle
@@ -593,7 +593,7 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
         Input(Foam,"Eddy",Shore,4);
         Input(Foam,"Waves",Waves);
         Input(Color,"Foam",Foam);
-        Color->Code=TEXT("return lerp(float3(.008,.022,.014),float3(.54,.61,.52),sqrt(Foam));");
+        Color->Code=TEXT("return lerp(float3(.012,.014,.008),float3(.50,.50,.42),sqrt(Foam));");
         auto* Cover=Code(-220,-90,TEXT("return .026+.83*Foam;"),CMOT_Float1);
         Input(Cover,"Foam",Foam);
         D->Opacity.Connect(0,Cover);
@@ -722,7 +722,8 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
         Shared+=TEXT("float L=max(dot(c,float3(.2126,.7152,.0722)),.0015);")
             TEXT("c=lerp(c,L*lerp(float3(1.14,.99,.68),float3(.82,1.11,.44),green),Pull)*clamp(pow(L/Mid,-Flat),.55,1.75);")
             TEXT("c*=lerp(float3(1.09,1.02,.90),float3(.77,.90,.79),Land.b);");
-        if (Ground) Shared+=TEXT("c*=1.-.42*smoothstep(.2,.75,1.-saturate(Open));");
+        // Damp humus is darker than the scans, most of all in a sun patch.
+        if (Ground) Shared+=TEXT("c*=float3(.60,.57,.52)*(1.-.42*smoothstep(.2,.75,1.-saturate(Open)));");
         Shared+=Cover?TEXT("return c*Cover.b;"):TEXT("return c;");
         auto* Seat=Code(-150,-330,*Shared);
         Input(Seat,"Albedo",Color);

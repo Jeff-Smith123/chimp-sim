@@ -478,9 +478,20 @@ void APrimalPawn::CaptureReview()
         const bool Scout=FParse::Param(FCommandLine::Get(),TEXT("PatchScout"));
         const bool Wind=FParse::Param(FCommandLine::Get(),TEXT("PatchWind"));
         const bool Weather=FParse::Param(FCommandLine::Get(),TEXT("PatchWeather"));
-        const int Hold=Angles?23:Scout?32:Weather?45:Wind?75:84;
+        // Try each line of a text file on four views in a single launch.
+        static TArray<FString> Looks;
+        static const int LookShots[]={0,3,7,9};
+        FString LookFile;
+        if (Frame==1 && FParse::Value(FCommandLine::Get(),TEXT("LookFile="),LookFile))
+        {
+            FFileHelper::LoadFileToStringArray(Looks,*LookFile);
+            Looks.RemoveAll([](const FString& Line) { return Line.TrimStartAndEnd().IsEmpty(); });
+            if (Looks.IsEmpty()) ++Failures;
+        }
+        const bool Tuning=Looks.Num()>0;
+        const int Hold=Tuning?60:Angles?23:Scout?32:Weather?45:Wind?75:84;
         const int Sample=(Frame-1)/Hold;
-        const int Shot=Angles || Wind || Weather?0:Scout?Sample<16?4:Sample<32?5:0:Sample;
+        const int Shot=Tuning?LookShots[Sample%4]:Angles || Wind || Weather?0:Scout?Sample<16?4:Sample<32?5:0:Sample;
         if (Frame==Hold && !Angles)
         {
             int PlantedCount=0;
@@ -525,11 +536,18 @@ void APrimalPawn::CaptureReview()
             }
             return;
         }
-        if (Sample>=(Angles?72:Scout || Weather?48:int(UE_ARRAY_COUNT(Shots))))
+        if (Sample>=(Tuning?Looks.Num()*4:Angles?72:Scout || Weather?48:int(UE_ARRAY_COUNT(Shots))))
         {
             UE_LOG(LogTemp,Display,TEXT("PRIMAL REVIEW failures=%d"),Failures);
             FPlatformMisc::RequestExitWithStatus(false,Failures?1:0);
             return;
+        }
+        if (Tuning && (Frame-1)%(Hold*4)==0)
+        {
+            Scene=FPrimalLook();
+            Scene.Parse(*Looks[Sample/4]);
+            ApplyLook();
+            UE_LOG(LogTemp,Display,TEXT("PRIMAL look %d %s"),Sample/4,*Looks[Sample/4]);
         }
         if (Weather && (Frame-1)%Hold==0)
         {

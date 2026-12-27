@@ -18,11 +18,62 @@
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "Engine/DirectionalLight.h"
+#include "Engine/SkyLight.h"
+#include "Engine/ExponentialHeightFog.h"
+#include "Components/DirectionalLightComponent.h"
+#include "Components/SkyLightComponent.h"
+#include "Components/ExponentialHeightFogComponent.h"
 #include "Kismet/KismetMaterialLibrary.h"
 #include "Materials/MaterialParameterCollection.h"
 
-// Lifts form out of the black coat without frosting the upper back.
-static constexpr float CanopyLumens=36.f;
+void FPrimalLook::Parse(const TCHAR* Text)
+{
+    const TPair<const TCHAR*,float*> Fields[]={
+        {TEXT("SunPitch="),&SunPitch},{TEXT("SunYaw="),&SunYaw},{TEXT("Sun="),&Sun},{TEXT("SunSize="),&SunSize},
+        {TEXT("SunG="),&SunG},{TEXT("SunB="),&SunB},{TEXT("Shafts="),&Shafts},{TEXT("Sky="),&Sky},{TEXT("Fill="),&Fill},
+        {TEXT("Fog="),&Fog},{TEXT("FogStart="),&FogStart},{TEXT("FogR="),&FogR},{TEXT("FogG="),&FogG},{TEXT("FogB="),&FogB},
+        {TEXT("Falloff="),&Falloff},{TEXT("AirStart="),&AirStart},{TEXT("Air="),&Air},{TEXT("Glow="),&Glow},
+        {TEXT("Exposure="),&Exposure},{TEXT("Aerial="),&Aerial},{TEXT("Saturation="),&Saturation},{TEXT("Contrast="),&Contrast},{TEXT("Toe="),&Toe},
+        {TEXT("Bloom="),&Bloom},{TEXT("Vignette="),&Vignette},{TEXT("Occlusion="),&Occlusion},{TEXT("Sharp="),&Sharp},{TEXT("Coat="),&Coat},{TEXT("CoatBounce="),&CoatBounce}};
+    for (const auto& Field:Fields) FParse::Value(Text,Field.Key,*Field.Value);
+}
+
+void FPrimalLook::Light(UWorld* World,float Unit) const
+{
+    for (TActorIterator<ADirectionalLight> It(World);It;++It)
+    {
+        auto* Lamp=CastChecked<UDirectionalLightComponent>(It->GetLightComponent());
+        // The fill has no shadows. Keep it off the animal, whose black coat
+        // should only be shaped by the sun, the sky and the canopy opening.
+        Lamp->SetLightingChannels(true,!!Lamp->CastShadows,false);
+        if (!Lamp->CastShadows) { Lamp->SetIntensity(Fill*Unit); continue; }
+        It->SetActorRotation(FRotator(SunPitch,SunYaw,0));
+        Lamp->SetIntensity(Sun*Unit);
+        Lamp->SetLightSourceAngle(SunSize);
+        Lamp->SetLightColor(FLinearColor(1,SunG,SunB));
+        Lamp->SetVolumetricScatteringIntensity(Shafts);
+    }
+    for (TActorIterator<AExponentialHeightFog> It(World);It;++It)
+    {
+        auto* Mist=It->GetComponent();
+        Mist->SetFogDensity(Fog);
+        Mist->SetStartDistance(FogStart);
+        Mist->SetFogHeightFalloff(Falloff);
+        Mist->SetFogInscatteringColor(FLinearColor(FogR,FogG,FogB)*Unit);
+        // Air under a canopy is lit through leaves, so sunbeams are not brown.
+        Mist->SetVolumetricFogAlbedo(FColor(214,240,222));
+        Mist->SetVolumetricFogStartDistance(AirStart);
+        Mist->SetVolumetricFogNearFadeInDistance(AirStart*1.3f);
+        Mist->SetVolumetricFogExtinctionScale(Air);
+        Mist->SetVolumetricFogScatteringDistribution(Glow);
+    }
+    for (TActorIterator<ASkyLight> It(World);It;++It)
+    {
+        It->GetLightComponent()->SetIntensity(Sky);
+        It->GetLightComponent()->RecaptureSky();
+    }
+}
 
 APrimalMode::APrimalMode()
 {
@@ -36,7 +87,7 @@ APrimalPawn::APrimalPawn()
     Body=CreateDefaultSubobject<UPoseableMeshComponent>(TEXT("Chimp"));
     RootComponent=Body;
     Body->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-    Body->SetLightingChannels(true,true,false);
+    Body->SetLightingChannels(false,true,false);
     // A broad opening in the canopy gives dark guard hairs a soft highlight.
     // Keep it aligned to the sky as the animal turns, independent of camera
     // direction. This light only reaches the character.
@@ -52,7 +103,7 @@ APrimalPawn::APrimalPawn()
     CanopyLight->SetAttenuationRadius(560.f);
     CanopyLight->SetLightColor(FLinearColor(.76f,.866f,1.));
     CanopyLight->SetIntensityUnits(ELightUnits::Lumens);
-    CanopyLight->SetIntensity(CanopyLumens);
+    CanopyLight->SetIntensity(Scene.Coat);
     CanopyLight->SetVolumetricScatteringIntensity(0.f);
     CanopyLight->SetIndirectLightingIntensity(0.f);
     View=CreateDefaultSubobject<UCameraComponent>(TEXT("FollowCamera"));
@@ -110,9 +161,9 @@ void APrimalPawn::BeginPlay()
     }
     Valley->IndexTrees();
     const float SunScale=FMath::Exp2(Valley->DaylightStops);
-    View->PostProcessSettings.AutoExposureBias=.73f-Valley->DaylightStops;
-    CanopyLight->SetIntensity(CanopyLumens*SunScale);
     const TCHAR* Args=FCommandLine::Get();
+    Scene.Parse(Args);
+    ApplyLook();
     int Choice=FParse::Param(Args,TEXT("JuvenileChimp"))?2:FParse::Param(Args,TEXT("FemaleChimp"))?1:0;
     if (FParse::Param(Args,TEXT("ProceduralChimp"))) SelectChimp(-2);
     else if (FParse::Param(Args,TEXT("LegacyChimp")) || !SelectChimp(Choice)) SelectChimp(-1);
@@ -136,6 +187,23 @@ void APrimalPawn::BeginPlay()
     ResetPlayer();
     if (!Review && FParse::Param(Args,TEXT("FigStart"))) FigPortrait();
     UE_LOG(LogTemp,Display,TEXT("PRIMAL READY seed=%d bones=%d trunks=%d"),Valley->Seed,Pose.Num(),Valley->Trees.Num());
+}
+
+void APrimalPawn::ApplyLook()
+{
+    const float Unit=FMath::Exp2(Valley->DaylightStops);
+    Scene.Light(GetWorld(),Unit);
+    CanopyLight->SetIntensity(Scene.Coat*Unit);
+    Body->SetCustomPrimitiveDataFloat(PrimalCoat::LightScaleIndex,Scene.CoatBounce*Unit);
+    auto& PP=View->PostProcessSettings;
+    PP.AutoExposureBias=Scene.Exposure-Valley->DaylightStops;
+    PP.ColorSaturation=FVector4(1,1,1,Scene.Saturation);
+    PP.ColorContrast=FVector4(1,1,1,Scene.Contrast);
+    PP.FilmToe=Scene.Toe;
+    PP.BloomIntensity=Scene.Bloom;
+    PP.VignetteIntensity=Scene.Vignette;
+    PP.Sharpen=Scene.Sharp;
+    PP.AmbientOcclusionIntensity=Scene.Occlusion;
 }
 
 const TCHAR* APrimalPawn::GraphicsName() const
@@ -226,7 +294,7 @@ bool APrimalPawn::SelectChimp(int Choice)
     BodyScale=Choice==2?.60:Choice==1?.92:1.;
     UE_LOG(LogTemp,Display,TEXT("PRIMAL character %s"),*Valley->Chimp->GetName());
     Body->SetSkinnedAssetAndUpdate(Valley->Chimp);
-    Body->SetCustomPrimitiveDataFloat(PrimalCoat::LightScaleIndex,FMath::Exp2(Valley->DaylightStops));
+    Body->SetCustomPrimitiveDataFloat(PrimalCoat::LightScaleIndex,Scene.CoatBounce*FMath::Exp2(Valley->DaylightStops));
     SetActorScale3D(FVector(BodyScale));
     Id.Reset();
     Bind.Reset();
@@ -555,7 +623,7 @@ void APrimalPawn::Camera(double Dt)
     // Ease up the exposure in deep shade as the chimp enters the branches.
     // Keep the aerial route at its usual exposure even when started mid-climb.
     const double Shade=Fly || ClimbBlend<.001?0.:ClimbBlend*FMath::SmoothStep(85.,590.,Pos.Z-Valley->HeightAt(Pos));
-    View->PostProcessSettings.AutoExposureBias=(Fly?-.31f:.73f+.38f*Shade)-Valley->DaylightStops;
+    View->PostProcessSettings.AutoExposureBias=(Fly?Scene.Aerial:Scene.Exposure+.38f*Shade)-Valley->DaylightStops;
     if (Valley->Interaction)
     {
         WaterTrail();
