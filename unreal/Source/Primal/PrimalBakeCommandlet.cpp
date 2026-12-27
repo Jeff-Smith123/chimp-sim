@@ -498,7 +498,8 @@ UMaterial* GuardHair(bool Western=false)
         auto* Rim=Fiber(180,CMOT_Float3,
             TEXT("float3 N=Parameters.TangentToWorld[2]; float rim=1.-saturate(abs(dot(N,Parameters.CameraVector))); ")
             TEXT("float sky=saturate(.46+.54*N.z); float grey=floor(Coord.x)/15.; ")
-            TEXT("return max(1.,Daylight)*float3(.94,.969,1.)*(.0006+.009*grey*grey+.0014*sky+.009*rim*rim*sky)*(.31+.72*Strand.g+.46*Strand.b)*(1.-.55*Damp);"));
+            TEXT("float3 soil=float3(1.,.78,.58)*.0034*saturate(.25-N.z);")
+            TEXT("return max(1.,Daylight)*(soil+float3(.94,.969,1.)*(.0006+.009*grey*grey+.0014*sky+.009*rim*rim*sky))*(.31+.72*Strand.g+.46*Strand.b)*(1.-.55*Damp);"));
         auto& Scale=Rim->Inputs.AddDefaulted_GetRef();
         Scale.InputName=TEXT("Daylight");
         Scale.Input.Connect(0,LightUnits(M));

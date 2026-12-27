@@ -427,7 +427,7 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
         if (Alive)
         {
             M->SetShadingModel(MSM_TwoSidedFoliage);
-            auto* Light=Code(-100,880,TEXT("return Leaf*float3(1.17,1.46,.55)*(1.-.52*Veins.g);"));
+            auto* Light=Code(-100,880,TEXT("return Leaf*float3(.99,1.13,.49)*(1.-.52*Veins.g);"));
             Input(Light,"Leaf",Color);
             Input(Light,"Veins",Grain);
             D->SubsurfaceColor.Connect(0,Light);

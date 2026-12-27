@@ -273,12 +273,12 @@ def lower_forks(wood,brush,centre,idx,base,seed):
         q=centre(y+2.8)+v*base*.83
         sag=min(y*.82,r(2.35,5.85))
         curve=p*(1-t)+q*t-up*(4*t*(1-t)*sag)+s*.23*np.sin(t*7.)
-        wood.tube(curve,np.linspace(.039,.021,len(t)),5,.57,.08)
+        wood.tube(curve,np.linspace(.039,.021,len(t)),6,.57,.08,smooth=36)
         for n in (3,5,7,9):
             a=curve[n]
             reach=r(.61,1.88)
             drop=a-up*t*reach+s*.083*np.sin(t*9.)+v*.055*np.sin(t*14.)
-            wood.tube(drop[::4],np.linspace(.017,.003,6),4,.62)
+            wood.tube(drop[::4],np.linspace(.017,.003,6),4,.62,smooth=18)
             for i in range(1,20,2):
                 arm=(radial(angle+(-1)**(i//2)*1.2+i*1.64)*r(.11,.25)-up*r(.11,.28))*(1-i*.027)
                 brush.frond(drop[i],arm,r(.09,.18),.042,6+i%3,2,r(.75,1.19),r(-.68,.68))
@@ -458,7 +458,7 @@ def midstorey(Model,add,seed,ground,bank,spawn,kd,trees,water):
         t=np.linspace(0,1,8)
         stem=(h*t-.42)[:,None]*up+t[:,None]**1.36*drift
         width=.084 if palm else .055
-        wood.tube(stem,width*(1.13-.72*t),6,.66,.12)
+        wood.tube(stem,width*(1.13-.72*t)*(1.-.8*t**5),8,.66,.08,smooth=20)
         if palm:
             for i in range(11):
                 a=i*2.4
@@ -482,7 +482,7 @@ def midstorey(Model,add,seed,ground,bank,spawn,kd,trees,water):
                 v=radial(angle)
                 tip=origin+(v+up*r(.14,.76))*r(.67,1.68)
                 bend=origin+(tip-origin)*.48+up*r(-.12,.32)
-                wood.tube([origin,bend,tip],[.034,.021,.004],4,.69)
+                wood.tube([origin,bend,tip],[.034,.021,.004],5,.69,smooth=11)
                 # Individual leaves on small branches are visible from below
                 # and at arm's length when passing through the midstorey.
                 for j in range(5):

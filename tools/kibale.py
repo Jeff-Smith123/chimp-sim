@@ -275,6 +275,8 @@ def flanges(wood, details, base, surface, ground, rng):
         ridge=rise*(1-t)**3.15+.34*(1-t)+.095*np.sin(t*12.5+k*.64)*(1-t)
         ridge+=.087*np.sin(5*t+k)*np.sin(t*np.pi)
         h=ridge*(1.-np.abs(s)**1.54)-.29*np.abs(s)**3-.092*t**7
+        # The toe roots carry on from here. Bury the thin end of the wall.
+        h-=.34*np.clip((t-.76)/.24,0.,1.)**2
         h+=.062*np.sin(7*s+5*t+k)*np.sin(t*tau)*(1.-abs(s))
         breadth=(.123+.213*(1-t)**2+.12*t**2)*(.76+.18*np.sin(t*14+k))
         wave=lean*np.sin(np.pi*t)*t+.052*np.sin(t*10.+k*4.3)
@@ -449,7 +451,7 @@ def saplings(wood, leaves, rng, ground, base):
         lean=radial(r(0,tau))*.155+up
         t=np.linspace(0,1,15)[:,None]
         shoot=origin+h*t*(lean+.038*np.sin(7*t+idx)*radial(idx))-.15*up
-        wood.tube(shoot,h*(.012+.012*(1-t[:,0])**1.67)*.68,9,r(.62,.97),.12)
+        wood.tube(shoot,h*(.012+.012*(1-t[:,0])**1.67)*.68*(1.-.88*t[:,0]**4),12,r(.62,.97),.07,smooth=48)
         for j in range(4,15):
             if j<8 and r(0,1)>.51: continue
             a=idx*4.+j*2.39996+r(-.69,.69)
