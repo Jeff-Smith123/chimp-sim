@@ -4,7 +4,7 @@ One 20 m square at the starting bank. Keep the regional random streams,
 heightfield and all of the existing climbable geometry independent of it.
 """
 import numpy as np
-from scipy.ndimage import gaussian_filter,gaussian_filter1d
+from scipy.ndimage import gaussian_filter,gaussian_filter1d,map_coordinates
 from scipy.interpolate import PchipInterpolator
 from scipy.spatial import cKDTree
 import cv2
@@ -17,6 +17,7 @@ up = np.array([0., 1., 0.])
 tau = np.pi * 2
 origin = np.array([-3., -8.])  # metres, shared with M_ForestFloor
 extent = 20.
+entry = np.array([7.7472, -1.70322])  # X and Z of the spawn point, where the trail starts
 fig = 1616
 fall_rows,fall_cols = 23,9
 leaf_rows,leaf_cols = 17,7
@@ -47,6 +48,39 @@ def macro(x, z):
 def ramp(a, b, x):
     t=np.clip((x-a)/(b-a),0.,1.)
     return t*t*(3.-2.*t)
+
+
+grain=None
+def relief(x, z):
+    """Clods, hollows and a worn trail in the study plot, in metres. Zero
+    outside it. Within 19 mm of the walking surface, which stays as it was,
+    so hands and feet still meet the soil."""
+    global grain
+    if grain is None:
+        n=1024
+        rng=np.random.default_rng(7741)
+        def noise(radius):
+            field=gaussian_filter(rng.normal(size=(n,n)),radius*n/extent)
+            return field/field.std()
+        broad,clods,crumbs,prints,gaps=[noise(k) for k in (.21,.088,.041,.062,.33)]
+        # Clods rise steeply out of flatter ground, unlike a sum of waves.
+        grain=np.float32(.0052*broad+.0046*np.maximum(clods,-.35)+.0017*crumbs-.0012)
+        u=(np.arange(n)+.5)*extent/n
+        gx,gz=np.meshgrid(u+origin[0]-entry[0],u+origin[1]-entry[1])
+        away=abs(-gx-track(gz))-width(gz)+.10*broad+.045*clods
+        reach=ramp(-1.9,.4,gz)*ramp(12.4,8.6,gz)
+        on=ramp(.34,-.30,away)*reach
+        # Trodden soil is smoother and sits lower. Feet push up a low,
+        # broken rim beside it and leave shallow dents along the middle.
+        dents=np.minimum(prints+.7,0.)
+        grain=grain*(1.-.55*on)+on*(-.0065+.0042*dents)
+        grain=grain+.0036*np.exp(-((away-.24)/.2)**2)*reach*ramp(-.7,1.,gaps)
+        inner=np.minimum(u,extent-u)
+        fade=ramp(.55,2.1,inner)
+        grain=np.clip(grain,-.019,.019)*np.outer(fade,fade)
+    at=np.stack(np.broadcast_arrays(z,x)).astype(float)
+    rows=(at.reshape(2,-1)-origin[::-1,None])*len(grain)/extent-.5
+    return map_coordinates(grain,rows,order=1,mode='constant',cval=0.).reshape(at.shape[1:])
 
 
 def width(d):
@@ -735,6 +769,7 @@ def populate(Model, add, models, seed, spawn, trees, floor_at, out):
     """Build a single study beside tree 1616. Append meshes after every old
     prototype so that their instancing seeds and asset names remain stable.
     """
+    assert np.allclose(spawn[[0,2]],entry,atol=.001), "Spawn moved"
     base=trees[fig,:3].astype(float)
     assert np.linalg.norm(base-spawn-[-4.35,.47,5.87])<.032, 'Check the starting bank'
     trail_map(out, spawn, np.random.default_rng(seed+308))

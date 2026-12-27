@@ -253,7 +253,7 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
             TEXT("float3 old=float3(B.x*.927-B.y*.375,B.x*.375+B.y*.927,B.z);")
             TEXT("float3 dry=float3(D.x*.897+D.y*.443,D.y*.897-D.x*.443,D.z);")
             TEXT("float3 under=lerp(lerp(A,lerp(old,dry,Deposit),max(W.x,Path.b*.78)),C,W.y);")
-            TEXT("float3 n=lerp(under*float3(1,1,.89),Clay*float3(.72,.72,1),Path.r);n.xy+=float2(Fine.x*.949+Fine.y*.316,Fine.y*.949-Fine.x*.316)*.55;")
+            TEXT("float3 n=lerp(under*float3(1,1,.89),Clay*float3(1.05,1.05,1),Path.r);n.xy+=float2(Fine.x*.949+Fine.y*.316,Fine.y*.949-Fine.x*.316)*lerp(.6,1.05,Path.r);")
             TEXT("return normalize(n);"));
         Input(Normal,"Path",Trail);
         Input(Normal,"Fine",Map(TEXT("red_dirt_mud_01"),Close,true));
@@ -430,7 +430,7 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
         if (Alive)
         {
             M->SetShadingModel(MSM_TwoSidedFoliage);
-            auto* Light=Code(-100,880,TEXT("return Leaf*float3(.99,1.13,.49)*(1.-.52*Veins.g);"));
+            auto* Light=Code(-100,880,TEXT("return Leaf*float3(.88,1.02,.38)*(1.-.52*Veins.g);"));
             Input(Light,"Leaf",Color);
             Input(Light,"Veins",Grain);
             Through=Light;
@@ -499,7 +499,7 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
                 auto* Sky=Code(-120,890,TEXT("return Vegetation*float3(.044,.055,.064);"));
                 Input(Sky,"Vegetation",Color);
                 D->EmissiveColor.Connect(0,Sky);
-                auto* Back=Code(-390,480,TEXT("return Light*float3(1.18,1.30,.62);"));
+                auto* Back=Code(-390,480,TEXT("return Light*float3(.95,1.07,.44);"));
                 Input(Back,"Light",Color);
                 Through=Back;
                 D->SubsurfaceColor.Connect(0,Back);
@@ -507,7 +507,7 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
             else
             {
                 // Leaves pass about as much yellow-green light as they reflect.
-                auto* Glow=Code(-390,480,TEXT("return Light*float3(1.35,1.50,.50);"));
+                auto* Glow=Code(-390,480,TEXT("return Light*float3(.92,1.06,.33);"));
                 Input(Glow,"Light",Color);
                 Through=Glow;
                 D->SubsurfaceColor.Connect(0,Glow);
@@ -641,6 +641,10 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
             Cushion=Map(TEXT("moss_wood"),MossUV);
             Cushion->SamplerSource=SSM_Wrap_WorldGroupSettings;
         }
+        // Where two solid surfaces meet, soil gathers and moss starts. The
+        // global distance field finds those creases wherever things stand.
+        UMaterialExpression* Open=nullptr;
+        if (Solid || Ground) Open=EngineInput(TEXT("/Script/Engine.MaterialExpressionDistanceFieldApproxAO"),-1400,3000);
         // R soil and leaf litter, G moss, B shade at the contact.
         UMaterialExpressionCustom* Cover=nullptr;
         const TCHAR* Height=TEXT("float above=Point.z-(dot(Land.rg,float2(6528.,25.5))-3200.);float2 p=Point.xy*.01;")
@@ -652,16 +656,18 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
             // faces the sky and climbs the foot of a trunk on damp ground.
             const float Splash=Bark?24.f:Twig?9.f:SolidScan?13.f:10.f;
             const float Climb=Bark?.62f:0.f;
-            const float Growth=Twig?.45f:Name==TEXT("dry_branches_medium_01")?.35f:.85f;
+            const float Growth=Twig?.70f:Name==TEXT("dry_branches_medium_01")?.35f:.85f;
             Cover=Code(-560,3100,*(FString(Height)+FString::Printf(
                 TEXT("const float Splash=%.2f,Climb=%.2f,Growth=%.2f;"),Splash,Climb,Growth)+
                 TEXT("float leaf=saturate(Duff.g*4.)-.4;float dry=1.-Wet;")
                 TEXT("float soil=1.-smoothstep(Splash*.18,Splash,above-Splash*(.17*rough+.62*leaf));")
+                TEXT("float crease=smoothstep(.22,.72,1.-saturate(Open)+.22*leaf);soil=max(soil,.8*crease*smoothstep(-.45,.25,N.z));")
                 TEXT("float damp=smoothstep(.34,.68,Land.b);float tuft=saturate(Cushion.g*5.)-.5;")
                 TEXT("float up=smoothstep(.34,.82,N.z+.42*tuft+.08*rough);")
                 TEXT("float foot=Climb*damp*(1.-smoothstep(20.,175.,above-34.*rough))*smoothstep(-.32,.22,tuft);")
-                TEXT("float moss=Growth*saturate(up*(.16+.84*damp)+foot)*(1.-.75*Wet);")
-                TEXT("return float3(soil*dry*inside*.93,moss,lerp(1.,lerp(.42,1.,smoothstep(-4.,Splash*.9,above)),inside));")));
+                TEXT("float moss=Growth*saturate(up*(.16+.84*damp)+foot+.55*crease*smoothstep(-.3,.25,tuft))*(1.-.75*Wet);")
+                TEXT("return float3(soil*dry*inside*.93,moss,lerp(1.,lerp(.42,1.,smoothstep(-4.,Splash*.9,above)),inside)*(1.-.3*crease));")));
+            Input(Cover,"Open",Open);
             Input(Cover,"Duff",Duff);
             Input(Cover,"Cushion",Cushion);
             Input(Cover,"N",Node<UMaterialExpressionVertexNormalWS>(M,-1400,3700));
@@ -679,39 +685,79 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
             Input(Cover,"Point",Point);
             Input(Cover,"Land",Land);
         }
+        // Water left by rain. It runs down bark in dark streaks, lies in the
+        // hollows of rocks and logs and films the upper side of leaves.
+        UMaterialExpressionCustom* Rain=nullptr;
+        const bool Film=Fallen || (Plant && !Crown);
+        if (Solid || Film)
+        {
+            Rain=Code(-560,3900,Solid?
+                *(FString(Bark?TEXT("const float Stem=1.;"):Twig?TEXT("const float Stem=.8;"):TEXT("const float Stem=0.;"))+
+                TEXT("float3 p=Point.xyz*.01;float run=sin(UV.x*6.7+1.4*sin(p.z*.83+p.x)+Age*9.)+.55*sin(UV.x*17.3-1.1*sin(p.z*1.7));")
+                TEXT("float wall=Stem*smoothstep(.15,1.15,run);")
+                TEXT("float pool=smoothstep(.45,.95,N.z)*smoothstep(-.2,.7,sin(p.x*2.3+sin(p.y*3.1))+.5*sin(p.y*5.7-p.x*4.4));")
+                TEXT("return saturate(max(wall,pool)*lerp(.38,1.,Land.b));")):
+                TEXT("float3 p=Point.xyz*.01;float blot=sin(p.x*3.1+1.7*sin(p.y*2.7)+Age*11.)*sin(p.y*3.7+p.z*2.9);")
+                TEXT("float beads=sin(p.x*61.+p.z*47.)*sin(p.y*57.-p.z*39.);")
+                TEXT("return smoothstep(-.45,.6,blot+.5*beads)*(.3+.7*abs(N.z))*lerp(.5,1.,Land.b);"),CMOT_Float1);
+            Input(Rain,"Point",Point);
+            Input(Rain,"Land",Land);
+            Input(Rain,"Age",Variation);
+            if (Solid) Input(Rain,"UV",UV);
+            Input(Rain,"N",Node<UMaterialExpressionVertexNormalWS>(M,-1400,3900));
+        }
         // Pull is the share of a common hue, Flat the loss of contrast
         // around one middle value.
-        const float Mid=Plant?.088f:.070f;
-        const float Pull=Form?.12f:Ground?.30f:Plant?.42f:.50f;
-        const float Flat=Form?.10f:Ground?.16f:Plant?.26f:.36f;
+        const float Mid=Plant?.078f:.060f;
+        const float Pull=Form?.12f:Ground?.30f:Plant?.48f:.52f;
+        const float Flat=Form?.10f:Ground?.16f:Plant?.34f:.38f;
         FString Shared=FString::Printf(TEXT("const float Mid=%.3f,Pull=%.2f,Flat=%.2f;"),Mid,Pull,Flat);
         Shared+=TEXT("float3 c=max(Albedo,0.);float green=")+FString(Plant?TEXT("saturate(.4+5.*(c.g-c.r)/(c.g+c.r+.001))"):Solid?TEXT("Cover.g"):TEXT("0."))+TEXT(";");
+        if (Rain) Shared+=Solid?TEXT("c*=lerp(1.,.58,Rain);"):Fallen?TEXT("c*=lerp(1.,.62,Rain);"):TEXT("c*=lerp(1.,.88,Rain);");
+        // Shoots and sticks are bare young bark, still darker than a leaf.
+        if (Twig) Shared+=TEXT("c*=.66;");
         if (Solid) Shared+=TEXT("c=lerp(c,Cushion*float3(.36,.46,.25),Cover.g);");
         if (Duff) Shared+=TEXT("float3 duff=Duff*1.18;duff=lerp(dot(duff,float3(.33,.45,.22)).xxx,duff,.62)*float3(.60,.57,.53);c=lerp(c,duff,Cover.r);");
         else if (Cover) Shared+=TEXT("c=lerp(c,float3(.066,.052,.034),Cover.r);");
         Shared+=TEXT("float L=max(dot(c,float3(.2126,.7152,.0722)),.0015);")
             TEXT("c=lerp(c,L*lerp(float3(1.14,.99,.68),float3(.82,1.11,.44),green),Pull)*clamp(pow(L/Mid,-Flat),.55,1.75);")
             TEXT("c*=lerp(float3(1.09,1.02,.90),float3(.77,.90,.79),Land.b);");
+        if (Ground) Shared+=TEXT("c*=1.-.42*smoothstep(.2,.75,1.-saturate(Open));");
         Shared+=Cover?TEXT("return c*Cover.b;"):TEXT("return c;");
         auto* Seat=Code(-150,-330,*Shared);
         Input(Seat,"Albedo",Color);
         Input(Seat,"Land",Land);
         if (Cover) Input(Seat,"Cover",Cover);
+        if (Rain) Input(Seat,"Rain",Rain);
+        if (Ground) Input(Seat,"Open",Open);
         if (Duff) Input(Seat,"Duff",Duff);
         if (Cushion) Input(Seat,"Cushion",Cushion);
         D->BaseColor.Connect(0,Seat);
         if (Through) Through->Inputs[0].Input.Connect(0,Seat);
-        if (Solid)
+        if (Rain)
         {
-            // Soil and moss are matte, whatever they lie on.
+            // Soil and moss are matte, whatever they lie on. Bark has no
+            // roughness scan: its dark furrows hold more moisture than its
+            // ridges.
             UMaterialExpression* Old=nullptr;
             if (!D->Roughness.UseConstant) Old=D->Roughness.Expression;
             auto* Matte=Code(-120,60,*((Old?FString():FString::Printf(TEXT("const float Under=%.3f;"),D->Roughness.Constant))+
-                TEXT("return lerp(Under,.86,max(Cover.r,Cover.g)*.9);")),CMOT_Float1);
+                (Bark?TEXT("float dry=lerp(.60,.93,saturate(dot(Albedo,float3(1.3,1.6,.8))));"):TEXT("float dry=Under;"))+
+                (Solid?TEXT("return lerp(lerp(dry,.33,Rain*.85),.86,max(Cover.r,Cover.g)*.9);"):
+                    TEXT("return lerp(lerp(dry,.35,Rain),.86,Cover.r);"))),CMOT_Float1);
             if (Old) Input(Matte,"Under",Old,D->Roughness.OutputIndex);
+            if (Bark) Input(Matte,"Albedo",Color);
+            Input(Matte,"Rain",Rain);
             Input(Matte,"Cover",Cover);
             D->Roughness.UseConstant=false;
             D->Roughness.Connect(0,Matte);
+            if (Film)
+            {
+                auto* Gloss=Code(-120,240,TEXT("return lerp(.26,.42,Rain);"),CMOT_Float1);
+                Input(Gloss,"Rain",Rain);
+                D->Specular.UseConstant=false;
+                D->Specular.Connect(0,Gloss);
+            }
         }
     }
     M->PostEditChange();

@@ -85,7 +85,7 @@ struct FReader
             UE_LOG(LogTemp,Fatal,TEXT("Missing %s. Run npm run bake."),*Path);
         int32 Size;
         FMemory::Memcpy(&Size,File.GetData(),4);
-        check(Size>0 && Size<256*1024*1024);
+        check(Size>0 && Size<512*1024*1024);
         Bytes.SetNumUninitialized(Size);
         if (!FCompression::UncompressMemory(NAME_Zlib,Bytes.GetData(),Size,File.GetData()+4,File.Num()-4))
             UE_LOG(LogTemp,Fatal,TEXT("Invalid archive %s"),*Path);
@@ -158,6 +158,7 @@ void AddContactFields(UMaterialParameterCollection* Fields)
 }
 
 #include "ValleyMaterials.inl"
+#include "Airborne.inl"
 
 UMaterial* Material(FString Name,float Rough,bool Skin=false,bool Plant=false,bool River=false,UMaterialParameterCollection* Fields=nullptr)
 {
@@ -1127,6 +1128,7 @@ void Populate(UWorld* World)
     R.Finish();
     World->SpawnActor<APlayerStart>(Forest->Spawn+FVector(0,0,100),FRotator::ZeroRotator);
     PlantSaplings(Forest,Scans.FindChecked(TEXT("figtwig")),Scans.FindChecked(TEXT("figleaf")));
+    Airborne(Forest);
     // The bank gets roughly 102 klux incident sunlight above the canopy.
     // Meter the editor viewport as well as the player's actual camera.
     auto* Meter=World->SpawnActor<APostProcessVolume>();
@@ -1223,6 +1225,8 @@ int32 UPrimalBakeCommandlet::Main(const FString& Params)
         for (const TCHAR* Key:PrimalBake::ScanNames) PrimalBake::ValleyMaterial(Key,Fields);
         for (const TCHAR* Key:PrimalBake::LeafNames) PrimalBake::ValleyMaterial(Key,Fields);
         for (const TCHAR* Key:PrimalBake::FigNames) PrimalBake::ValleyMaterial(Key,Fields);
+        PrimalBake::AirMaterial(false);
+        PrimalBake::AirMaterial(true);
         return 0;
     }
     if (FParse::Param(*Params,TEXT("ContactOnly")))

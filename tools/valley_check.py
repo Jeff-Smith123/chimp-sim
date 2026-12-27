@@ -38,7 +38,7 @@ def check_plot(name, p, n, c, f, uv, rows):
         if name=='figfall':
             # Every curled blade is placed on the highest part of the
             # matching triangle, measured at every vertex of its own grid.
-            clearance=world[:,1]-valley.floor_at(world[:,0],world[:,2])
+            clearance=world[:,1]-valley.surface_at(world[:,0],world[:,2])
             low=clearance.reshape(-1,valley.kibale.fall_rows*valley.kibale.fall_cols).min(axis=1)
             assert low.min()>-.0001 and low.max()<.0032, 'floating or buried litter'
             print(len(low),'fallen blades, maximum contact gap %.2f mm'%(low.max()*1000))
@@ -101,9 +101,23 @@ def read_bake(path, validate_plot=False):
     assert number() == valley.seed
     for expected in (valley.spawn, valley.height, valley.water, valley.trees):
         assert blob() == expected.tobytes(), 'Gameplay record changed'
+    sheets = []
     for expected, _, _, _ in valley.ground:
-        p, *_ = mesh()
+        p, n, _, f = mesh()
         assert np.array_equal(p[:len(expected)], expected), 'Terrain changed'
+        a,b,d = p[f].transpose(1,0,2)
+        face = np.cross(b-a,d-a)
+        flat = abs(face[:,1]) > .02*np.linalg.norm(face,axis=1)
+        sheets.append((p[f][flat].mean(1),abs(face[flat,1])/2,np.sign(face[flat,1]),p[f][flat].reshape(-1,3)))
+    middle, area, facing, corners = [np.concatenate(v) for v in zip(*sheets)]
+    # One closed sheet over the whole map, all facing the same way.
+    assert abs(area.sum()-384.**2) < .5, 'Holes or overlaps in the ground'
+    assert abs(facing.sum()) == len(facing), 'Inverted ground'
+    offset = corners[:,1]-valley.floor_at(corners[:,0],corners[:,2])
+    assert abs(offset).max() < .0195, 'Ground too far from the walking surface'
+    if validate_plot:
+        assert abs(corners[:,1]-valley.surface_at(corners[:,0],corners[:,2])).max() < .0002, 'Relief mismatch'
+        print('Ground relief %.1f to %.1f mm over %d triangles'%(offset.min()*1000,offset.max()*1000,len(area)))
     river, *_ = mesh()
     flow, depth = array(2), array(4)
     assert np.array_equal(flow, valley.river[4])
@@ -167,6 +181,7 @@ if __name__ == '__main__':
         # newest maps. Test it on its own terms.
         valley.out = valley.root/'tests/valley'
         valley.kibale.fall_rows, valley.kibale.fall_cols = 12, 5
+        valley.surface_at = valley.floor_at
         print('No local bake. Underfoot.png and Land.png are not tested.')
     print('Testing', valley.out)
     river, current = read_bake(valley.out/'scene.bin',validate_plot=True)

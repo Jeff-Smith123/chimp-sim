@@ -146,6 +146,52 @@ def sample_triangles(grid,x,z):
 def floor_at(x,z):
     return sample_triangles(height,x,z)
 
+def surface_at(x,z):
+    """The rendered ground. Differs from floor_at only in the study plot."""
+    return floor_at(x,z)+kibale.relief(x,z)
+
+def plot_ground(p,n,c,f,shades,near):
+    """Replace the 1.5 m triangles of the study plot by modelled soil.
+
+    Every fine vertex starts on the coarse triangle it replaces and moves by
+    kibale.relief, which is zero along the outer border. The tile holding the
+    middle of the plot takes all of it. The old vertices stay in place for
+    the collision record.
+    """
+    lo=np.ceil(kibale.origin/1.5-1e-6)*1.5
+    hi=np.floor((kibale.origin+kibale.extent)/1.5+1e-6)*1.5
+    xz=p[:,[0,2]]
+    centre=xz[f].mean(1)
+    # Also drops the seam strips of tile_edges that cross the plot.
+    f=f[~np.all((centre>lo)&(centre<hi),axis=1)]
+    if not np.all((xz.min(0)<=(lo+hi)/2)&(xz.max(0)>(lo+hi)/2)): return p,n,c,f
+    count=36
+    nx,nz=np.rint((hi-lo)/1.5*count).astype(int)+1
+    x,z=np.meshgrid(np.linspace(lo[0],hi[0],nx),np.linspace(lo[1],hi[1],nz))
+    e=.021
+    rise=kibale.relief(x,z)
+    soft=np.stack([sample_triangles(shades[k],x,z) for k in range(5)],-1)
+    slope=np.stack([kibale.relief(x-e,z)-kibale.relief(x+e,z),np.zeros_like(x),
+                    kibale.relief(x,z-e)-kibale.relief(x,z+e)],-1)/(2*e)
+    normal=unit(soft[:,:,:3]+slope)
+    d,idx=near.query(np.stack([x.ravel(),z.ravel()],1))
+    ao=np.clip(.43+(d-trees[idx,3])*.24,.4,1.).reshape(x.shape)
+    # Hollows see less sky.
+    ao=np.clip(ao*(1.+9.*np.minimum(rise,0.)),0.,1.)
+    tint=np.stack([soft[:,:,3],soft[:,:,4],ao,np.ones_like(ao)],-1)
+    fine=np.stack([x,floor_at(x,z)+rise,z],-1)
+    a=(np.arange(nz-1)[:,None]*nx+np.arange(nx-1)).ravel()
+    cells=np.vstack([np.stack([a,a+1,a+nx],1),np.stack([a+1,a+nx+1,a+nx],1)])
+    # A strip below the border hides any gap after simplification.
+    ring=np.r_[np.arange(nx),np.arange(1,nz)*nx+nx-1,(nz-1)*nx+np.arange(nx-2,-1,-1),np.arange(nz-2,0,-1)*nx]
+    low=np.arange(len(ring))+nx*nz
+    b,g=np.roll(ring,-1),np.roll(low,-1)
+    skirt=np.vstack([np.stack([ring,b,low],1),np.stack([b,g,low],1)])
+    flat=lambda v:v.reshape(-1,v.shape[-1])
+    base=len(p)
+    return (np.vstack([p,flat(fine),flat(fine)[ring]-[0,.135,0]]),np.vstack([n,flat(normal),flat(normal)[ring]]),
+            np.vstack([c,flat(tint),flat(tint)[ring]]),np.vstack([f,cells+base,skirt+base]))
+
 def tile_edges(p,n,c,f):
     """Seal the gaps between independently simplified 48 m tiles.
 
@@ -510,12 +556,13 @@ def build():
     norm=unit(np.stack([-dx,np.ones_like(dx),-dz],2))
     bank=distance_transform_edt(np.pad(water< -100,((0,1),(0,1)),mode='edge'))
     kd=cKDTree(trees[:,[0,2]])
+    shades=np.stack([*norm.transpose(2,0,1),np.clip(1.-bank*.63,0,1),np.clip((.92-norm[:,:,1])*3,0,1)])
     for p,_,_,f in ground:
         x,z=np.rint(p[:,[0,2]]/1.5+128).astype(int).T
         d,idx=kd.query(p[:,[0,2]])
         ao=np.clip(.43+(d-trees[idx,3])*.24,.4,1.)
         colors=np.stack([np.clip(1.-bank[z,x]*.63,0,1),np.clip((.92-norm[z,x,1])*3,0,1),ao,np.ones_like(d)],1)
-        p,n,colors,f=tile_edges(p,norm[z,x],colors,f)
+        p,n,colors,f=plot_ground(*tile_edges(p,norm[z,x],colors,f),shades,kd)
         array(p);array(n);array(colors);array(f,'<i4')
     # Consolidate coincident river corners and smooth their lighting across
     # cells while keeping the water levels used by the swimmer unchanged.
@@ -666,7 +713,7 @@ def build():
     canopy.backdrop(Model,add,seed,floor_at)
     riverbank(add,segments,kd)
     river_grove.populate(add,scan,seed,spawn,trees,kd,segments,floor_at,water_at,water)
-    kibale.populate(Model,add,models,seed,spawn,trees,floor_at,out)
+    kibale.populate(Model,add,models,seed,spawn,trees,surface_at,out)
     river_grove.shore_map(out,models,water_at,reach,sample_triangles)
     river_grove.land_map(out,floor_at,kibale.macro)
     # Ground contact shadows under stones, plants and wood at 18.75 cm per texel.
