@@ -490,7 +490,7 @@ UMaterial* GuardHair(bool Western=false)
             return C;
         };
         D->BaseColor.Connect(0,Fiber(-350,CMOT_Float3,
-            TEXT("float grey=saturate(floor(Coord.x)/15.); float3 dye=lerp(float3(.024,.020,.018),float3(.315,.298,.257),grey*grey); ")
+            TEXT("float grey=saturate(floor(Coord.x)/15.); float3 dye=lerp(float3(.027,.0215,.018),float3(.315,.298,.257),grey*grey*grey); ")
             TEXT("float w=saturate(Damp*(.75+.54*Strand.g)); ")
             TEXT("return dye*(.49+.85*Strand.g+.49*Strand.b)*(1.-.54*w);")));
         D->OpacityMask.Connect(0,Fiber(-80,CMOT_Float1,
@@ -526,7 +526,9 @@ UMaterial* GuardHair(bool Western=false)
         Clump->Code=TEXT("return -Weight*(Tangent*WidthLength.x*.43+(Up*.14+float3(0,0,.085))*WidthLength.y);");
         D->WorldPositionOffset.Connect(0,Clump);
         D->Specular.UseConstant=true;
-        D->Specular.Constant=.37f;
+        // A broad card reflects like a sheet, not a bundle of thin fibres.
+        // Keep its sheen below the pigment, or black fur turns grey in sun.
+        D->Specular.Constant=.13f;
         M->PostEditChange();
         Save(M);
         return M;
@@ -854,7 +856,7 @@ static UStaticMesh* BankSapling(UStaticMesh* Source,const TCHAR* Label,UMaterial
             auto LeafCorner=[&](int K,int N)
             {
                 const double T=K/16.,S=(N-3)/3.;
-                const FVector Normal=(-Axis*(Fall+.81-1.62*T)-Side*(Roll+.36*S)+FVector::UpVector).GetSafeNormal();
+                const FVector Normal=(-Axis*(Fall+.26-.52*T)-Side*(Roll+.36*S)+FVector::UpVector).GetSafeNormal();
                 const FVector2D UV((Tile%4+.5+.48*S)/4.,(Tile/4+.019+.962*T)/4.);
                 const float Light=Green*(.69f+.31f*float(T));
                 return Corner(Ids[K][N],Normal,UV,FVector4f((.04f+.037f*Young)*Light,
@@ -872,7 +874,7 @@ static UStaticMesh* BankSapling(UStaticMesh* Source,const TCHAR* Label,UMaterial
                 for (int N=0;N<7;++N)
                 {
                     const double S=(N-3)/3.;
-                    const double Rise=L*(Fall*T+.81*T*(1.-T))+Width*(Roll*S+.18*S*S);
+                    const double Rise=L*(Fall*T+.26*T*(1.-T))+Width*(Roll*S+.18*S*S);
                     const FVector Blade=P+Axis*(L*T)+Side*(S*Width)+FVector(0,0,Rise);
                     checkf(!Blade.ContainsNaN(),TEXT("Invalid leaf coordinate in %s"),Label);
                     Ids[K][N]=B.AppendVertex(Blade);

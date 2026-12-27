@@ -174,7 +174,14 @@ def groom(points, normals, triangles, lengths, joints, weights, pivots, juvenile
     shoulder = ramp(.68,1.04,root[:,1])*ramp(-.32,.04,root[:,2])
     beard = ramp(pivots['c_lipLwr'][2]-.14,pivots['c_lipLwr'][2]-.055,root[:,2])*ramp(.91,.84,root[:,1])
     prob = area*ramp(.00055,.0035,lengths[triangles].mean(1))*(.87+1.28*shoulder+2.85*face+9.*beard)
-    ids = triangles[rng.choice(len(tri),35800 if juvenile else 39300,p=prob/prob.sum())]
+    # Close the thin coat over the chest, belly and the backs of the legs,
+    # where the painted skin otherwise shows as a flat, bare patch.
+    centre = root.T
+    down = ramp(.18,-.55,normals[triangles,1].mean(1))
+    chest = down*ramp(.27,.17,abs(centre[0]))*ramp(.47,.60,centre[1])*ramp(head[2]-.06,head[2]-.16,centre[2])
+    haunch = ramp(.27,.40,centre[1])*ramp(.86,.70,centre[1])*ramp(-.17,-.29,centre[2])
+    prob *= 1.+2.3*chest+1.1*haunch
+    ids = triangles[rng.choice(len(tri),45800 if juvenile else 52300,p=prob/prob.sum())]
     # A second pass places narrow flyaway fibres into the outer coat.
     # Sample the skinned surface again so they have distinct follicles.
     x0,y0,z0=root.T
@@ -236,6 +243,8 @@ def groom(points, normals, triangles, lengths, joints, weights, pivots, juvenile
     tang = unit(flow-n*(n*flow).sum(1,keepdims=True))
     side = np.cross(tang,n)
     length = np.clip(.008+raw*3.58,.012,.085)*np.clip(1.+.25*noise(),.53,1.63)
+    chest = ramp(.27,.17,abs(x))*ramp(.47,.60,z)*ramp(head[2]-.06,head[2]-.16,f)*ramp(.18,-.55,n[:,1])
+    length *= 1.+.45*chest
     length *= 1.-.11*mantle-.12*face-.05*crown
     length = length*(1-chin)+chin*np.clip(.022+.007*noise(),.009,.041)
     length[special] = (np.clip(.010+.004*noise(),.005,.018)+.009*chin)[special]

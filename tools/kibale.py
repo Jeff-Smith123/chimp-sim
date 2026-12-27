@@ -218,16 +218,18 @@ def blade(m, base, vec, width, bow, roll, colour, rng, sway=.91, n=8, fall=False
         t,s=u[:,None],v[None,:]
         seed=np.dot(base,[193.,225.,46.])
         # Small uneven bites between the lateral ribs, with curled edges.
-        teeth=np.sin(t*63.+.74*s+seed)+.56*np.cos(t*49.-seed)
-        w*=1.-np.maximum(teeth,0.)*.082*s**12
+        teeth=np.sin(t*24.+.74*s+seed)+.56*np.cos(t*17.-seed)
+        w*=1.-np.maximum(teeth,0.)*.06*s**8
         bend+=width*(.016*np.sin(31.*t+seed+2*s)+.014*teeth*s*s)*np.sin(np.pi*t)
         p=spine[:,None,:]+w[:,:,None]*side+bend[:,:,None]*normal
     else:
-        # A living blade has a continuous margin that narrows into its drip
-        # tip. The tiny epiphyte pinnae need fewer points.
+        # A living blade is nearly flat. It has a shallow fold, a drooping
+        # tip and a continuous margin that narrows into the drip tip. The tiny epiphyte pinnae need fewer points.
         u,v=np.linspace(0.,1.,leaf_rows if n>=7 else 10),np.linspace(-1.,1.,leaf_cols if n>=7 else 5)
-        ragged,bend=refold(ragged,t,s,u,v),refold(bend,t,s,u,v)
+        ragged,bend=refold(ragged,t,s,u,v)*.6,refold(bend,t,s,u,v)*.42
         spine=PchipInterpolator(t[:,0],spine)(u)
+        reach=np.linalg.norm(vec)
+        spine-=(4*u*(1-u)*(bow-min(bow,.075*reach))+.11*reach*u**2.4)[:,None]*up
         t,s=u[:,None],v[None,:]
         drip=np.clip((t-.70)/.25,0.,1.)
         span=width*.5*np.maximum(.021,np.sin(np.pi*t)**.68*(1.21-.43*t)*(1.-.58*drip*drip*(3.-2.*drip)))
@@ -471,7 +473,7 @@ def fruit(m, centre, size, rng, height):
     axis=unit(up*rng.uniform(-.52,.84)+side)
     along=radial(a+np.pi/2)
     third=np.cross(axis,along)
-    u=np.linspace(0,tau,29)[None,:]
+    u=np.linspace(0,tau,57)[None,:]
     t=np.array([-.86,-.97,-1.,-.98,-.94,-.79,-.56,-.36,-.14,.07,.21,.41,.56,.73,.86,1.,1.07,1.22,1.27])[:,None]
     radius=np.array([.009,.073,.107,.21,.346,.628,.854,.933,1.,1.,.968,.90,.817,.67,.54,.363,.28,.152,.023])[:,None]
     q=radius*(1.+.031*np.cos(5*u)+.023*np.sin(3*u+t)+.016*np.sin(11*u+2.4*t))

@@ -196,7 +196,10 @@ UMaterial* WesternSurface(const FString& Variant,bool Eyes)
         In(Hand,"Region",Mask);
         auto* Color=Code(-570,TEXT("Melanin, bare skin and short coat"),TEXT(R"(
             float exposed=smoothstep(.016,.117,Base.r);
-            float3 under=Base*lerp(float3(1.18,1.14,1.12),float3(.88,.88,.94),exposed);
+            // The atlas is reddish under the sparse chest coat. Read it as dark
+            // skin and short hair instead of a painted flat patch.
+            float3 shaded=lerp(dot(Base,float3(.33,.45,.22)).xxx,Base,.38)*float3(1.30,1.17,1.08)+.004;
+            float3 under=lerp(shaded,Base*float3(.88,.88,.94),exposed);
             // The new short inner-arm hair lies over a formerly bare
             // patch on the source atlas. Occlude that skin progressively.
             under=lerp(under,min(under,float3(.019,.016,.014)),smoothstep(.07,.96,Region.g)*.87);
@@ -259,6 +262,10 @@ UMaterial* WesternSurface(const FString& Variant,bool Eyes)
         In(Fine,"Hand",Hand);
         In(Fine,"Creases",Lines);
         D->Normal.Connect(0,Fine);
+        auto* Sheen=Code(330,TEXT("Low sheen beneath the coat"),TEXT("return lerp(.42,.14,Region.g);"),CMOT_Float1);
+        In(Sheen,"Region",Mask);
+        D->Specular.UseConstant=false;
+        D->Specular.Connect(0,Sheen);
         auto* Contact=Code(570,TEXT("Fold occlusion"),TEXT("return Region.b*(.22+.78*Cavity.r);"),CMOT_Float1);
         In(Contact,"Region",Mask);
         In(Contact,"Cavity",AO);

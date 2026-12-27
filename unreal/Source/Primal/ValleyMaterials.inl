@@ -240,7 +240,7 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
             TEXT("base=lerp(base,Stones*float3(.54,.51,.43),Mixes.y*.91);")
             TEXT("base=lerp(base,leaves,Path.b*.78); float3 soil=lerp(dot(Clay,float3(.33,.45,.22)).xxx,Clay,.61)*float3(.63,.56,.55)*lerp(1.,.55,Path.g);")
             TEXT("base=lerp(base,soil,Path.r*(.72+.22*saturate(Clay.g*3.)));")
-            TEXT("base*=(1.-saturate(Press.r*(.73+.38*Press.b)))*(1.-.58*Press.g);")
+            TEXT("base*=(1.-saturate(Press.r*(.51+.30*Press.b)))*(1.-.58*Press.g);")
             TEXT("return base*shade*Tint.b*Contacts.r*lerp(1.,.57,Wet);");
         auto* Normal=Code(-320,400,
             TEXT("float3 old=float3(B.x*.927-B.y*.375,B.x*.375+B.y*.927,B.z);")

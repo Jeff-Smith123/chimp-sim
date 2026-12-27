@@ -214,7 +214,7 @@ class Model:
         if smooth:
             # Match the bark scale along the stem to the scale around it.
             girth=tau*max(.08,np.mean(radii))
-            repeat=max(1,round(girth/1.2))
+            repeat=max(1,round(girth/.8))
             along=repeat/girth
         uv=np.stack(np.meshgrid(theta/tau*repeat, -length*along),2)
         c=np.array([col,col,col,1.])*np.clip((p[:,1]+.45)*.53,.40,1.)[:,None,None]

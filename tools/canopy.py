@@ -309,7 +309,7 @@ def fig_roots(detail,brush,centre,idx,base,seed):
         reach=base*(.84+.196*np.sin(np.minimum(t*9,1.57)))+length*t**8
         reach+=.073*np.sin(t*18+phase)+.22*np.exp(-((t-.59)/.13)**2)
         path=np.array([centre(z)+radial(a)*w for z,a,w in zip(y,theta,reach)])
-        detail.tube(path,radius,7,r(.69,1.),.12)
+        detail.tube(path,radius,12,r(.69,1.),.09,smooth=96)
         if j%2:
             start=path[17]
             end=path[22]+radial(angle+1.26)*.65
