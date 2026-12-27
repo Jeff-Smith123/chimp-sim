@@ -180,8 +180,9 @@ def groom(points, normals, triangles, lengths, joints, weights, pivots, juvenile
     down = ramp(.18,-.55,normals[triangles,1].mean(1))
     chest = down*ramp(.27,.17,abs(centre[0]))*ramp(.47,.60,centre[1])*ramp(head[2]-.06,head[2]-.16,centre[2])
     haunch = ramp(.27,.40,centre[1])*ramp(.86,.70,centre[1])*ramp(-.17,-.29,centre[2])
-    prob *= 1.+2.3*chest+1.1*haunch
-    ids = triangles[rng.choice(len(tri),45800 if juvenile else 52300,p=prob/prob.sum())]
+    forearm = ramp(.15,.23,abs(centre[0]))*ramp(.15,.24,centre[1])*ramp(.80,.62,centre[1])*ramp(-.10,.02,centre[2])
+    prob *= 1.+2.3*chest+1.4*haunch+1.5*forearm
+    ids = triangles[rng.choice(len(tri),51800 if juvenile else 60300,p=prob/prob.sum())]
     # A second pass places narrow flyaway fibres into the outer coat.
     # Sample the skinned surface again so they have distinct follicles.
     x0,y0,z0=root.T
@@ -244,7 +245,7 @@ def groom(points, normals, triangles, lengths, joints, weights, pivots, juvenile
     side = np.cross(tang,n)
     length = np.clip(.008+raw*3.58,.012,.085)*np.clip(1.+.25*noise(),.53,1.63)
     chest = ramp(.27,.17,abs(x))*ramp(.47,.60,z)*ramp(head[2]-.06,head[2]-.16,f)*ramp(.18,-.55,n[:,1])
-    length *= 1.+.45*chest
+    length *= 1.+.45*chest+.28*forearms
     length *= 1.-.11*mantle-.12*face-.05*crown
     length = length*(1-chin)+chin*np.clip(.022+.007*noise(),.009,.041)
     length[special] = (np.clip(.010+.004*noise(),.005,.018)+.009*chin)[special]

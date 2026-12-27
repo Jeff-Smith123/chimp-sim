@@ -4,7 +4,7 @@ One 20 m square at the starting bank. Keep the regional random streams,
 heightfield and all of the existing climbable geometry independent of it.
 """
 import numpy as np
-from scipy.ndimage import gaussian_filter
+from scipy.ndimage import gaussian_filter,gaussian_filter1d
 from scipy.interpolate import PchipInterpolator
 from scipy.spatial import cKDTree
 import cv2
@@ -192,10 +192,10 @@ def blade(m, base, vec, width, bow, roll, colour, rng, sway=.91, n=8, fall=False
         span[-2] *= .56
     if fall and rng.random()<.42:
         span[-3] *= rng.uniform(.44,.8)
-    ragged = rng.normal(0,.072 if fall else .034,(n+1,5))
+    ragged = rng.normal(0,.036 if fall else .034,(n+1,5))
     w = s*span*(1.+ragged)
-    if fall:
-        # The blade often tears first along the side veins. Bite one edge
+    if fall and abs(base[0]*7.3)%1<.24:
+        # The blade sometimes tears first along the side veins. Bite one edge
         # into the outer half of the fold while preserving its winding.
         j=1+int(abs(base[0]*18.+base[2]*27.))%(n-1)
         i=4 if base[0]%1>.5 else 0
@@ -303,9 +303,13 @@ def flanges(wood, details, base, surface, ground, rng):
             root_start=p[-13,19]
             q=root_start+(direction+side*branch*r(.37,.92))*t[:,None]*r(.82,1.6)
             q+=side*(.073*np.sin(11*t))[:,None]
-            q[:,1]=ground(base[0]+q[:,0],base[2]+q[:,2])-base[1]+.052-.23*t**2+.046*np.sin(9*t)
+            level=ground(base[0]+q[:,0],base[2]+q[:,2])-base[1]
+            # Ease over the creases between terrain triangles. The first
+            # part swells out of the buttress instead of ending in a cut.
+            q[:,1]=gaussian_filter1d(level,1.7,mode='nearest')+.026-.23*t**2+.024*np.sin(9*t)
+            q[0]-=.16*direction+.11*up
             start=len(wood.color)
-            wood.tube(q,.124*(1.-t)**1.3+.008,11,.74,.15)
+            wood.tube(q,.098*(1.-t)**1.1*np.clip(.45+t*4.,0.,1.)+.008,22,.74,.09,smooth=60)
             wood.color[start:]=np.asarray(wood.color[start:])*[1.,1.,1.,.27]
         # Fused aerial roots follow the same irregular bark samples down.
         heights=np.linspace(r(5.2,7.3),.14,63)

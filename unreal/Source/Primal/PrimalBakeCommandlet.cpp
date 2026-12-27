@@ -490,7 +490,7 @@ UMaterial* GuardHair(bool Western=false)
             return C;
         };
         D->BaseColor.Connect(0,Fiber(-350,CMOT_Float3,
-            TEXT("float grey=saturate(floor(Coord.x)/15.); float3 dye=lerp(float3(.027,.0215,.018),float3(.315,.298,.257),grey*grey*grey); ")
+            TEXT("float grey=saturate(floor(Coord.x)/15.); float3 dye=lerp(float3(.0245,.0205,.0182),float3(.315,.298,.257),grey*grey*grey); ")
             TEXT("float w=saturate(Damp*(.75+.54*Strand.g)); ")
             TEXT("return dye*(.49+.85*Strand.g+.49*Strand.b)*(1.-.54*w);")));
         D->OpacityMask.Connect(0,Fiber(-80,CMOT_Float1,

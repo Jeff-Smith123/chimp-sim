@@ -172,15 +172,19 @@ def limb_curve(p,radii,rows):
     Both ends stay where they were, so roots remain attached and buried."""
     at=np.r_[0,np.linalg.norm(np.diff(p,axis=0),axis=1).cumsum()]
     at/=at[-1]
-    t=np.linspace(0,1,rows)
+    # Extra rows at both ends round off the cut, so no open tube is visible.
+    cap=np.array([0.,.005,.014])
+    t=np.r_[cap,np.linspace(.03,.97,rows-6),1.-cap[::-1]]
     path=make_interp_spline(at,p,k=min(3,len(p)-1))(t)
     r=PchipInterpolator(at,radii)(t)
     phase=np.dot(p[0]+p[-1],[7.1,3.7,5.3])
-    along=unit(np.gradient(path,axis=0))
+    along=unit(np.gradient(path,t,axis=0))
     side=unit(np.cross(along,np.eye(3)[np.argmin(abs(along[rows//2]))]))
     fade=np.sin(np.pi*t)
     path+=(fade*r*(.31*np.sin(9.4*t+phase)+.14*np.sin(21.*t+2*phase)))[:,None]*side
     path+=(fade*r*.24*np.sin(12.7*t+1.7*phase))[:,None]*np.cross(along,side)
+    r[[0,1,2]]*=[.06,.62,.90]
+    r[[-1,-2,-3]]*=[.06,.62,.90]
     r=r*(1.+fade*(.075*np.sin(16.*t+phase)+.045*np.sin(37.*t+phase*.6)))
     return path,r
 class Model:

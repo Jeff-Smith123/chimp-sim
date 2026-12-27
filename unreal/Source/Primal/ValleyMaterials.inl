@@ -228,6 +228,9 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
         auto* Soil=Map(TEXT("red_dirt_mud_01"),Track);
         Input(Color,"Path",Trail);
         Input(Color,"Clay",Soil);
+        // Crumbs of soil a few millimetres across, for low camera angles.
+        auto* Close=Coords(TEXT("return float2(UV.x*2.31-UV.y*.77,UV.y*2.31+UV.x*.77);"));
+        Input(Color,"Crumb",Map(TEXT("red_dirt_mud_01"),Close));
         // Occlusion under the figs, sticks and leaves of the seven metre
         // patch around contact_corner in tools/kibale.py. Black outside it.
         Input(Color,"Press",Map(TEXT("Underfoot"),Coords(TEXT("return (float2(-UV.y,UV.x)-float2(1.,-.5))/7.;"))));
@@ -241,13 +244,16 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
             TEXT("base=lerp(base,leaves,Path.b*.78); float3 soil=lerp(dot(Clay,float3(.33,.45,.22)).xxx,Clay,.61)*float3(.63,.56,.55)*lerp(1.,.55,Path.g);")
             TEXT("base=lerp(base,soil,Path.r*(.72+.22*saturate(Clay.g*3.)));")
             TEXT("base*=(1.-saturate(Press.r*(.51+.30*Press.b)))*(1.-.58*Press.g);")
+            TEXT("base*=lerp(1.,2.*Crumb.g/(Crumb.g+Clay.g+.02),.62);")
             TEXT("return base*shade*Tint.b*Contacts.r*lerp(1.,.57,Wet);");
         auto* Normal=Code(-320,400,
             TEXT("float3 old=float3(B.x*.927-B.y*.375,B.x*.375+B.y*.927,B.z);")
             TEXT("float3 dry=float3(D.x*.897+D.y*.443,D.y*.897-D.x*.443,D.z);")
             TEXT("float3 under=lerp(lerp(A,lerp(old,dry,Deposit),max(W.x,Path.b*.78)),C,W.y);")
-            TEXT("return normalize(lerp(under*float3(1,1,.89),Clay*float3(.72,.72,1),Path.r));"));
+            TEXT("float3 n=lerp(under*float3(1,1,.89),Clay*float3(.72,.72,1),Path.r);n.xy+=float2(Fine.x*.949+Fine.y*.316,Fine.y*.949-Fine.x*.316)*.55;")
+            TEXT("return normalize(n);"));
         Input(Normal,"Path",Trail);
+        Input(Normal,"Fine",Map(TEXT("red_dirt_mud_01"),Close,true));
         Input(Normal,"Clay",Map(TEXT("red_dirt_mud_01"),Track,true));
         Input(Normal,"Deposit",Deposit);
         Input(Normal,"D",Map(TEXT("dry_decay_leaves"),Curl,true));
@@ -421,8 +427,9 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
         if (Alive)
         {
             M->SetShadingModel(MSM_TwoSidedFoliage);
-            auto* Light=Code(-100,880,TEXT("return Leaf*float3(.71,.83,.51);"));
+            auto* Light=Code(-100,880,TEXT("return Leaf*float3(1.17,1.46,.55)*(1.-.52*Veins.g);"));
             Input(Light,"Leaf",Color);
+            Input(Light,"Veins",Grain);
             D->SubsurfaceColor.Connect(0,Light);
             M->MaxWorldPositionOffsetDisplacement=21.f;
             auto* Wind=Code(-420,590,

@@ -21,6 +21,9 @@
 #include "Kismet/KismetMaterialLibrary.h"
 #include "Materials/MaterialParameterCollection.h"
 
+// Lifts form out of the black coat without frosting the upper back.
+static constexpr float CanopyLumens=36.f;
+
 APrimalMode::APrimalMode()
 {
     DefaultPawnClass=APrimalPawn::StaticClass();
@@ -49,7 +52,7 @@ APrimalPawn::APrimalPawn()
     CanopyLight->SetAttenuationRadius(560.f);
     CanopyLight->SetLightColor(FLinearColor(.76f,.866f,1.));
     CanopyLight->SetIntensityUnits(ELightUnits::Lumens);
-    CanopyLight->SetIntensity(58.f);
+    CanopyLight->SetIntensity(CanopyLumens);
     CanopyLight->SetVolumetricScatteringIntensity(0.f);
     CanopyLight->SetIndirectLightingIntensity(0.f);
     View=CreateDefaultSubobject<UCameraComponent>(TEXT("FollowCamera"));
@@ -108,7 +111,7 @@ void APrimalPawn::BeginPlay()
     Valley->IndexTrees();
     const float SunScale=FMath::Exp2(Valley->DaylightStops);
     View->PostProcessSettings.AutoExposureBias=.73f-Valley->DaylightStops;
-    CanopyLight->SetIntensity(58.f*SunScale);
+    CanopyLight->SetIntensity(CanopyLumens*SunScale);
     const TCHAR* Args=FCommandLine::Get();
     int Choice=FParse::Param(Args,TEXT("JuvenileChimp"))?2:FParse::Param(Args,TEXT("FemaleChimp"))?1:0;
     if (FParse::Param(Args,TEXT("ProceduralChimp"))) SelectChimp(-2);
