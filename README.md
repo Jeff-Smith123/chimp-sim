@@ -1,5 +1,7 @@
 # PRIMAL
 
+This branch uses **Unreal Engine 5.9**. For **Unreal Engine 5.3.2**, open the [ue5.3 branch](https://github.com/Jeff-Smith123/chimp-sim/tree/ue5.3) or [download the 5.3 ZIP](https://github.com/Jeff-Smith123/chimp-sim/archive/refs/heads/ue5.3.zip). Keep each version in its own folder.
+
 Chimpanzee simulator for Windows, Unreal Engine **5.9.0**. Clone the repository into a short path such as C:\Primal. The editable RiverValley level, C++ gameplay code and procedural chimp are included. Private imported characters and their texture sources are omitted.
 
 ## Build and play
