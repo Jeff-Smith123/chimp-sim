@@ -1,0 +1,1213 @@
+#include "PrimalPawn.h"
+#include "PrimalForest.h"
+#include "Camera/CameraComponent.h"
+#include "Components/PoseableMeshComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Materials/MaterialInterface.h"
+#include "UnrealClient.h"
+#include "Misc/App.h"
+#include "AudioDevice.h"
+#include "ISubmixBufferListener.h"
+#include "Engine/World.h"
+#include "Engine/SkeletalMesh.h"
+#include "EngineUtils.h"
+#include "Engine/DirectionalLight.h"
+#include "Components/DirectionalLightComponent.h"
+#include "Engine/ExponentialHeightFog.h"
+#include "Components/ExponentialHeightFogComponent.h"
+#if WITH_EDITOR
+#include "Rendering/SkeletalMeshModel.h"
+#include "Rendering/SkeletalMeshLODModel.h"
+
+// Inspect the actual weighted skin on a held frame. Work from the imported
+// body rather than enabling CPU skinning or mesh readback during gameplay.
+static void MeasureGripSkin(const APrimalForest& Valley,int Tree,const FTransform& Actor,
+    const TArray<FTransform>& Pose,const TArray<FVector>& Bind,int Frame)
+{
+    const auto& Ref=Valley.Chimp->GetRefSkeleton();
+    TArray<int> Region;
+    Region.Init(INDEX_NONE,Ref.GetNum());
+    const FName Base[]={"handL","handR","footL","footR"};
+    for (int I=1;I<Ref.GetNum();++I)
+    {
+        Region[I]=Region[Ref.GetParentIndex(I)];
+        for (int R=0;R<4;++R)
+            if (Ref.GetBoneName(I)==Base[R]) Region[I]=R;
+    }
+    const auto& LOD=Valley.Chimp->GetImportedModel()->LODModels[0];
+    TArray<double> Surface[4];
+    FName Lowest[4];
+    double Low[]={DBL_MAX,DBL_MAX,DBL_MAX,DBL_MAX};
+    for (const auto& Section:LOD.Sections)
+    {
+        if (Section.MaterialIndex!=0) continue;
+        for (const auto& V:Section.SoftVertices)
+        {
+            const int Dominant=Section.BoneMap[V.InfluenceBones[0]];
+            const int R=Region[Dominant];
+            if (R<0 || V.UVs[2].X<.48f) continue;
+            FVector Point=FVector::ZeroVector;
+            int Weight=0;
+            for (int I=0;I<MAX_TOTAL_INFLUENCES && V.InfluenceWeights[I];++I)
+            {
+                const int Bone=Section.BoneMap[V.InfluenceBones[I]];
+                Point+=V.InfluenceWeights[I]*Pose[Bone].TransformPosition(FVector(V.Position)-Bind[Bone]);
+                Weight+=V.InfluenceWeights[I];
+            }
+            if (!Weight) continue;
+            FVector World=Actor.TransformPosition(Point/Weight);
+            double Gap=World.Z-Valley.HeightAt(World);
+            if (Tree>=0)
+            {
+                const FVector Radial=World-Valley.Trees[Tree].Base;
+                Gap=Radial.Size2D()-Valley.BarkRadius(Tree,Radial.GetSafeNormal2D(),World.Z);
+            }
+            if (Gap<Low[R]) { Low[R]=Gap; Lowest[R]=Ref.GetBoneName(Dominant); }
+            Surface[R].Add(Gap);
+        }
+    }
+    for (int R=0;R<4;++R)
+    {
+        auto& Gaps=Surface[R];
+        if (Gaps.IsEmpty()) continue;
+        Gaps.Sort();
+        UE_LOG(LogTemp,Display,TEXT("PRIMAL surface sample=%d limb=%s n=%d min=%.3f p01=%.3f p05=%.3f at=%s"),
+            Frame,*Base[R].ToString(),Gaps.Num(),Gaps[0],Gaps[Gaps.Num()/100],Gaps[Gaps.Num()/20],*Lowest[R].ToString());
+    }
+}
+#endif
+
+void APrimalPawn::RunChecks()
+{
+    using M=EPrimalMotion;
+    auto Test=[&](bool Ok,const TCHAR* Name)
+    {
+        UE_LOG(LogTemp,Display,TEXT("PRIMAL %s %s"),Ok?TEXT("PASS"):TEXT("FAIL"),Name);
+        if (!Ok) ++Failures;
+    };
+    auto ContactWorld=[&](int J)
+    {
+        const FName Names[]={TEXT("handL"),TEXT("handR"),TEXT("footL"),TEXT("footR")};
+        FVector Offset=ContactPoint(J,true);
+        FName Support=Names[J];
+        if (J>=2)
+        {
+            Support=J==2?TEXT("toesL"):TEXT("toesR");
+            Offset-=Bind[Id.FindChecked(Support)]-Bind[Id.FindChecked(Names[J])];
+        }
+        FVector Local=Body->GetBoneTransformByName(Support,EBoneSpaces::ComponentSpace).TransformPosition(Offset);
+        return GetActorTransform().TransformPosition(Local);
+    };
+    double Worst=0;
+    int Contacts=0;
+    auto Step=[&](int N,FVector Input=FVector::ZeroVector,bool Sprint=false,bool Jump=false)
+    {
+        for (int I=0;I<N;I++)
+        {
+            Advance(1./60,Input,Sprint,I==0 && Jump);
+            Camera(1./60);
+            for (int J=0;J<4;J++) if (Planted[J])
+            {
+                double Miss=FVector::Distance(ContactWorld(J),Anchors[J]);
+                if (Miss>Worst && Miss>.5)
+                    UE_LOG(LogTemp,Display,TEXT("PRIMAL miss=%.2f S=%.1f phase=%.2f limb=%d mode=%d"),Miss,Speed.Size(),Phase,J,int(Mode));
+                Worst=FMath::Max(Worst,Miss);
+                Contacts++;
+            }
+            for (auto& Bone:Pose) if (!Bone.IsValid()) ++Failures;
+        }
+    };
+    const bool HipControls=Id.Contains(TEXT("hipBlendL")) && Id.Contains(TEXT("hipBlendR"));
+    Test(Pose.Num()==(Western()?(ChimpIndex==0?162:168):HipControls?33:31) && Valley->Trees.Num()==3156,TEXT("locomotion skeleton and forest"));
+    if (Western() && Valley->Boles.Num()>0)
+    {
+        int OffSurface=0;
+        for (int I=0;I<Valley->Trees.Num();++I)
+        {
+            const auto& Tr=Valley->Trees[I];
+            if (!Valley->Boles.IsValidIndex(Tr.Profile)) { ++OffSurface; continue; }
+            // A mesh vertex as seen from the climbing axis must be its own
+            // intersection. Check a different height and direction per tree.
+            const auto& B=Valley->Boles[Tr.Profile];
+            const int Row=1+I%FMath::Max(1,B.Rings.Num()/B.Columns-5);
+            FVector P=Tr.Instance.TransformVector(FVector(B.Rings[Row*B.Columns+(I*7)%(B.Columns-1)]));
+            const double Hit=Valley->BarkRadius(I,P.GetSafeNormal2D(),P.Z+Tr.Base.Z);
+            if (FMath::Abs(Hit-P.Size2D())>.02)
+            {
+                if (OffSurface<3)
+                    UE_LOG(LogTemp,Display,TEXT("PRIMAL bark miss tree=%d shape=%d row=%d col=%d radius=%.4f hit=%.4f expected=%.4f"),
+                        I,Tr.Profile,Row,(I*7)%(B.Columns-1),Tr.Radius,Hit,P.Size2D());
+                ++OffSurface;
+            }
+        }
+        UE_LOG(LogTemp,Display,TEXT("PRIMAL bark samples=%d misses=%d"),Valley->Trees.Num(),OffSurface);
+        Test(OffSurface==0,TEXT("climbing bark profiles"));
+    }
+    if (HipControls)
+    {
+        auto Length=[&](FName A,FName B) { return FVector::Distance(Bind[Id.FindChecked(A)],Bind[Id.FindChecked(B)]); };
+        const double Arm=Length("upperL","foreL")+Length("foreL","handL");
+        const double Leg=Length("thighL","shankL")+Length("shankL","footL");
+        UE_LOG(LogTemp,Display,TEXT("PRIMAL proportions arm=%.2f leg=%.2f index=%.2f"),Arm,Leg,100*Arm/Leg);
+        Test(Arm>1.04*Leg && Arm<1.10*Leg && Length("thighL","hipBlendL")<.01 &&
+            Length("thighR","hipBlendR")<.01,TEXT("adult limb proportions and hip pivots"));
+    }
+    ToggleMenu();
+    Test(Menu,TEXT("pause menu"));
+    ToggleMenu();
+    FVector W=FVector::ForwardVector;
+    ResetPlayer();
+    auto Flexion=[&](const TCHAR* A,const TCHAR* B,const TCHAR* D)
+    {
+        auto Point=[&](const TCHAR* Name) { return Pose[Id.FindChecked(FName(Name))].GetLocation(); };
+        FVector In=Point(B)-Point(A), Out=Point(D)-Point(B);
+        return FMath::RadiansToDegrees(FMath::Acos(In.GetSafeNormal()|Out.GetSafeNormal()));
+    };
+    Step(60);
+    UE_LOG(LogTemp,Display,TEXT("PRIMAL idle elbow flexion L=%.1f R=%.1f knee L=%.1f R=%.1f"),
+        Flexion(TEXT("upperL"),TEXT("foreL"),TEXT("handL")),Flexion(TEXT("upperR"),TEXT("foreR"),TEXT("handR")),
+        Flexion(TEXT("thighL"),TEXT("shankL"),TEXT("footL")),Flexion(TEXT("thighR"),TEXT("shankR"),TEXT("footR")));
+    int Loaded=0, Unsupported=0;
+    double Flex=0,MaxHipStep=0;
+    auto HipZ=[&](){ return Pose[Id.FindChecked(TEXT("hips"))].GetLocation().Z; };
+    for (int I=0;I<45;I++)
+    {
+        double Before=HipZ();
+        Step(1,W);
+        MaxHipStep=FMath::Max(MaxHipStep,FMath::Abs(HipZ()-Before));
+        if (!Planted[0] && !Planted[1] && !Planted[2] && !Planted[3]) ++Unsupported;
+        if (Planted[0]) { Flex+=Flexion(TEXT("upperL"),TEXT("foreL"),TEXT("handL")); ++Loaded; }
+        if (Planted[1]) { Flex+=Flexion(TEXT("upperR"),TEXT("foreR"),TEXT("handR")); ++Loaded; }
+    }
+    UE_LOG(LogTemp,Display,TEXT("PRIMAL walk mean elbow flexion=%.1f hand samples=%d unsupported=%d"),Flex/FMath::Max(1,Loaded),Loaded,Unsupported);
+    Test(Mode==M::Walk,TEXT("knuckle walk"));
+    Test(Loaded>=35 && Unsupported==0 && Flex>20*Loaded && Flex<42*Loaded,TEXT("loaded arm posture and support"));
+    Step(290,W);
+    Test(Tree>=0 && Climbing(),TEXT("attach"));
+    FVector A=Pos;
+    Step(44,FVector::RightVector);
+    Test(Tree>=0 && FVector::Distance(Pos,A)>55,TEXT("orbit"));
+    Step(1,FVector::ZeroVector,false,true);
+    Test(Mode==M::Jump,TEXT("push off"));
+    Step(150);
+    Test(Mode==M::Idle,TEXT("land"));
+    // Exercise the same trunk in both directions and around its circumference.
+    // Measure the solved skinning joints, not just the requested targets.
+    ResetPlayer();
+    Step(310,W);
+    if (Western())
+    {
+        double Miss=0,Slide=0,PeakSwing=0;
+        int Changes[4]={}, Samples=0, MinContacts=4;
+        TArray<double> Fingers;
+        double Deepest=0.,Farthest=0.;
+        const FName Wrists[]={"handL","handR"};
+        const FName Ends[]={"handL","handR","footL","footR"};
+        auto PadWorld=[&](int I)
+        {
+            const FVector Pad=ContactPoint(I,false);
+            return GetActorTransform().TransformPosition(Pose[Id.FindChecked(Ends[I])].TransformPosition(Pad));
+        };
+        for (int K=0;K<224;++K)
+        {
+            FVector Before[4];
+            bool Locked[4];
+            for (int I=0;I<4;++I) { Before[I]=PadWorld(I); Locked[I]=Holds[I].Locked; }
+            Step(1,K<80?W:K<97?FVector::ZeroVector:K<136?FVector::RightVector:
+                K<158?-FVector::RightVector:K<192?-W:W);
+            int Count=0;
+            for (int I=0;I<4;++I)
+            {
+                const double Delta=FVector::Distance(Before[I],PadWorld(I));
+                if (Delta>=16.*BodyScale)
+                    UE_LOG(LogTemp,Display,TEXT("PRIMAL swing frame=%d limb=%d wasLocked=%d locked=%d delta=%.3f scale=%.2f reach=%.3f travel=%.3f"),
+                        K,I,int(Locked[I]),int(Holds[I].Locked),Delta,BodyScale,Holds[I].Reach,ClimbTravel.Size());
+                PeakSwing=FMath::Max(PeakSwing,Delta);
+                if (!Holds[I].Locked) continue;
+                ++Count;
+                if (!Locked[I]) ++Changes[I];
+                else Slide=FMath::Max(Slide,Delta);
+                const double Error=FVector::Distance(PadWorld(I),Holds[I].Point);
+                if (Error>Miss && Error>.5)
+                    UE_LOG(LogTemp,Display,TEXT("PRIMAL reach frame=%d limb=%d error=%.2f"),K,I,Error);
+                Miss=FMath::Max(Miss,Error);
+                ++Samples;
+            }
+            MinContacts=FMath::Min(MinContacts,Count);
+            // Measure the ten terminal pads independently of the wrist
+            // markers. The surface under the fingertips can be several
+            // centimetres away from the tangent at the heel of the hand.
+            if (Tree>=0 && ClimbBlend>.998)
+            {
+                const auto& Ref=Valley->Chimp->GetRefSkeleton();
+                for (const auto& Item:FingerPads)
+                {
+                    const int Joint=Item.Key;
+                    const int Palm=Ref.GetParentIndex(Ref.GetParentIndex(Ref.GetParentIndex(Joint)));
+                    const int Which=Palm==Id.FindChecked(Wrists[0])?0:1;
+                    if (!Holds[Which].Locked) continue;
+                    const FVector P=GetActorTransform().TransformPosition(Pose[Joint].TransformPosition(Item.Value));
+                    const FVector Relative=P-Valley->Trees[Tree].Base;
+                    const double Gap=Relative.Size2D()-Valley->BarkRadius(Tree,Relative.GetSafeNormal2D(),P.Z);
+                    Deepest=FMath::Min(Deepest,Gap);
+                    Farthest=FMath::Max(Farthest,Gap);
+                    Fingers.Add(FMath::Abs(Gap));
+                }
+            }
+        }
+        if (Fingers.Num())
+        {
+            Fingers.Sort();
+            UE_LOG(LogTemp,Display,TEXT("PRIMAL fingers n=%d absMedian=%.3f absP95=%.3f min=%.3f max=%.3f cm"),
+                Fingers.Num(),Fingers[Fingers.Num()/2],Fingers[Fingers.Num()*95/100],Deepest,Farthest);
+        }
+        if (Valley->Boles.Num())
+            Test(FingerPads.Num()==10 && Fingers.Num()>1000 && Fingers[Fingers.Num()*95/100]<.25 &&
+                Deepest>-.9 && Farthest<1.5,TEXT("fingertips on bark"));
+        UE_LOG(LogTemp,Display,TEXT("PRIMAL climb n=%d miss=%.2f slide=%.2f swing=%.2f min=%d changes=%d,%d,%d,%d"),
+            Samples,Miss,Slide,PeakSwing,MinContacts,Changes[0],Changes[1],Changes[2],Changes[3]);
+        Test(Tree>=0 && MinContacts>=2 && Changes[0]>=4 && Changes[1]>=4 && Changes[2]>=4 && Changes[3]>=4,TEXT("alternating trunk support"));
+        Test(Samples>400 && Slide<.5 && Miss<1.,TEXT("fixed climbing holds"));
+        Test(PeakSwing<16.*BodyScale,TEXT("continuous reach through reversals"));
+        const double BeforeFast=Pos.Z;
+        Step(36,W,true);
+        Test(Tree>=0 && Pos.Z-BeforeFast>120.*BodyScale,TEXT("fast climb"));
+    }
+    ResetPlayer();
+    Step(45,W);
+    for (int I=0;I<60;I++)
+    {
+        double Before=HipZ();
+        Step(1);
+        MaxHipStep=FMath::Max(MaxHipStep,FMath::Abs(HipZ()-Before));
+    }
+    UE_LOG(LogTemp,Display,TEXT("PRIMAL walk/stop max hip change per frame=%.2f cm"),MaxHipStep);
+    Test(Mode==M::Idle && MaxHipStep<4,TEXT("smooth walk start and stop"));
+    ResetPlayer();
+    Step(40,W,true);
+    Test(Mode==M::Sprint && Energy<.95,TEXT("sprint and stamina"));
+    Step(1,FVector::ZeroVector,false,true);
+    Test(Mode==M::Jump,TEXT("jump"));
+    Step(17);
+    Test(Mode==M::Fall,TEXT("fall"));
+
+    // Measure a complete walk, gallop and brake on the same patch used
+    // by the tracking shot. Compare consecutive world-space contacts.
+    ResetPlayer();
+    Pos=FVector(8700,6750,0);
+    Pos.Z=Valley->HeightAt(Pos);
+    Step(60);
+    int Flight=0, LongestFlight=0, InAir=0, Hits[4]={};
+    double Slip=0,PeakChange=0,PeakBrake=0;
+    for (int F=0;F<324;++F)
+    {
+        const double Before=HipZ();
+        FVector Old[4];
+        bool Held[4];
+        for (int J=0;J<4;++J) { Held[J]=Planted[J]; if (Held[J]) Old[J]=ContactWorld(J); }
+        Step(1,(F>=12 && F<264)?W:FVector::ZeroVector,F>=162);
+        double Change=FMath::Abs(HipZ()-Before);
+        if (Change>4 && Change>PeakChange) UE_LOG(LogTemp,Display,TEXT("PRIMAL gait peak frame=%d delta=%.2f compression=%.2f"),F,Change,BodyCompression);
+        if (F>=264) PeakBrake=FMath::Max(PeakBrake,Change);
+        PeakChange=FMath::Max(PeakChange,Change);
+        if (F>=204 && F<264)
+        {
+            int Count=0;
+            for (int J=0;J<4;++J) if (Planted[J])
+            {
+                ++Count;
+                if (!Held[J]) ++Hits[J];
+                else Slip=FMath::Max(Slip,FVector::Distance(Old[J],ContactWorld(J)));
+            }
+            if (!Count) { ++InAir; ++Flight; } else InAir=0;
+            LongestFlight=FMath::Max(LongestFlight,InAir);
+        }
+    }
+    UE_LOG(LogTemp,Display,TEXT("PRIMAL gait hits=%d,%d,%d,%d flight=%d longest=%d slip=%.2f hip=%.2f brake=%.2f"),
+        Hits[0],Hits[1],Hits[2],Hits[3],Flight,LongestFlight,Slip,PeakChange,PeakBrake);
+    Test(Flight>0 && LongestFlight<5 && Slip<.5 && Hits[0]>=2 && Hits[1]>=2 && Hits[2]>=2 && Hits[3]>=2,TEXT("sprint contact and flight"));
+    Test(Mode==M::Idle && PeakChange<5 && PeakBrake<4,TEXT("sprint to rest"));
+    ResetPlayer();
+    Step(35,W);
+    Step(20,FVector::RightVector);
+    Step(45);
+    Test(Mode==M::Idle && FMath::Abs(Heading)>65,TEXT("turn and stop"));
+    ResetPlayer();
+    for (int I=0;I<Valley->Water.Num();++I)
+    {
+        FVector P((I/256+.5)*150-19200,19200-(I%256+.5)*150,0);
+        P.Z=Valley->HeightAt(P);
+        if (P.Z+110<Valley->River(P) && (P-Valley->Spawn).Size()<5000) { Pos=P; break; }
+    }
+    Step(40);
+    Test(Mode==M::Swim,TEXT("swim"));
+    if (Western())
+        Test(Moisture[0]>.5f || Moisture[3]>.5f || Moisture[6]>.5f || Moisture[9]>.5f,
+            TEXT("limbs get wet in deep water"));
+    for (int I=0;I<320 && (Mode==M::Swim || Valley->River(Pos)>Valley->HeightAt(Pos));++I) Step(1,W);
+    Test(Mode!=M::Swim && Valley->River(Pos)<=Valley->HeightAt(Pos),TEXT("bank"));
+    ResetPlayer();
+    if (Western())
+        Test(!Moisture.ContainsByPredicate([](float V){return V>.001f;}),TEXT("dry on reset"));
+    for (int I=0;I<Valley->Water.Num();++I)
+    {
+        FVector P((I/256+.5)*150-19200,19200-(I%256+.5)*150,0);
+        P.Z=Valley->HeightAt(P);
+        FVector G=Valley->Gradient(P);
+        if (G.Size()>1.2 && P.Z>Valley->River(P) && P.GetAbs().GetMax()<18800)
+        {
+            Pos=P;
+            Yaw=G.Rotation().Yaw;
+            Step(1,W);
+            if (Mode==M::Rock) break;
+        }
+    }
+    Test(Mode==M::Rock,TEXT("steep climb"));
+    Energy=0;
+    Tired=true;
+    FVector Slope=Valley->Gradient(Pos);
+    Step(1);
+    Test(Mode!=M::Rock && (Speed|Slope)<0,TEXT("slide"));
+    ResetPlayer();
+    Pos.Z+=600;
+    Mode=M::Fall;
+    Step(50);
+    Test(Recovery>0 && Mode==M::Idle,TEXT("landing recovery"));
+    ResetPlayer();
+    Step(290,W);
+    if (Tree>=0) { Pos.Z=Valley->Trees[Tree].Base.Z+Valley->Trees[Tree].Height-1; Step(1,W); }
+    Test(Tree<0 && Lift==400,TEXT("treetop"));
+    ResetPlayer();
+    Fly=true;
+    Time=24;
+    Camera(1./60);
+    Test(View->GetComponentLocation().Z>Valley->HeightAt(View->GetComponentLocation()),TEXT("flythrough"));
+    UE_LOG(LogTemp,Display,TEXT("PRIMAL contacts=%d maxErrorCm=%.3f"),Contacts,Worst);
+    Test(Contacts>100 && Worst<6,TEXT("planted contacts"));
+    ResetPlayer();
+}
+
+void APrimalPawn::CaptureReview()
+{
+    ++Frame;
+    if (Frame==1 && FParse::Param(FCommandLine::Get(),TEXT("FrameSequence")))
+    {
+        // Advance world time (including the wind and water shaders) at
+        // film time even if writing a lossless PNG takes several frames.
+        FApp::SetFixedDeltaTime(1./60.);
+        FApp::SetUseFixedTimeStep(true);
+    }
+    const float SunScale=FMath::Exp2(Valley->DaylightStops);
+    if (Frame==1)
+        for (TActorIterator<ADirectionalLight> It(GetWorld());It;++It)
+            UE_LOG(LogTemp,Display,TEXT("PRIMAL light %s shadows=%d"),*It->GetActorRotation().ToString(),int(It->GetLightComponent()->CastShadows));
+    const bool FigReel=FParse::Param(FCommandLine::Get(),TEXT("FigReel"));
+    if (FigReel || FParse::Param(FCommandLine::Get(),TEXT("TestFig")))
+    {
+        if (Frame==1)
+        {
+            FigPortrait();
+            const double Offset=FVector::Distance(View->GetComponentLocation(),Valley->Spawn+FVector(-551,-22,113));
+            const bool Placed=Photo && !Menu && Offset<.1 && FMath::Abs(View->FieldOfView-23.913f)<.03 &&
+                View->PostProcessSettings.DepthOfFieldFocalDistance>800 && View->PostProcessSettings.DepthOfFieldFstop==8.f;
+            UE_LOG(LogTemp,Display,TEXT("PRIMAL %s fig view error=%.3f cm lens=%.3f deg focus=%.1f cm"),
+                Placed?TEXT("PASS"):TEXT("FAIL"),Offset,View->FieldOfView,View->PostProcessSettings.DepthOfFieldFocalDistance);
+            if (!Placed) ++Failures;
+        }
+        const int F=Frame-61;
+        if (FigReel && F>=0)
+        {
+            // Record the same posed model as play, including breathing,
+            // eye movements and wind. A slow dolly stays clear of the bank.
+            Advance(1./60,FVector::ZeroVector,false,false);
+            Camera(1./60);
+            const double Mix=FMath::SmoothStep(-43.,309.,double(F));
+            const FVector From=Valley->Spawn+FMath::Lerp(FVector(-551,-22,113),FVector(-485,-61,104),Mix);
+            const FVector To=Valley->Spawn+FMath::Lerp(FVector(462,279,121),FVector(438,242,112),Mix);
+            PhotoOrbit=(To-From).Rotation();
+            PhotoPivot=To;
+            PhotoDistance=(PhotoPivot-From).Size();
+            PhotoCamera();
+            if (F<270)
+                FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Fig%04d.png"),F),false,false);
+        }
+        else if (!FigReel && F==0) SavePhoto();
+        if (F==(FigReel?271:5))
+        {
+            TogglePhoto();
+            if (Photo || !View->GetComponentLocation().Equals(PhotoOrigin,.01) ||
+                View->PostProcessSettings.bOverride_DepthOfFieldFocalDistance) ++Failures;
+            UE_LOG(LogTemp,Display,TEXT("PRIMAL REVIEW failures=%d"),Failures);
+            FPlatformMisc::RequestExitWithStatus(false,Failures?1:0);
+        }
+        return;
+    }
+    if (FParse::Param(FCommandLine::Get(),TEXT("PatchStudy")))
+    {
+        // Lock the first composition across art passes. All coordinates are
+        // offsets in centimetres from the actual start on the river bank.
+        // Lens lengths use the horizontal field of a 36 mm sensor.
+        struct FPatchShot { FVector At,Aim; double Lens,Stop; };
+        static const FPatchShot Shots[]={
+            {{-551, -22,113},{462,279,121},85,8},
+            {{-551, -22,113},{462,279,121},85,8}, // same frame without the subject
+            {{ -30,-146,128},{555,393,167},54,7.1},
+            {{ -80, -42, 96},{745, 58,128},48,8},
+            {{ 310, 178,116},{433,318, 39},105,9},
+            {{ 385,  35,101},{576,407, 99},85,8},
+            {{-203, 149,122},{399,188,122},135,5.6},
+            {{-207,-185,114},{490,242,178},38,8},
+            {{ 110, -40,118},{568,378,454},42,8},
+            {{   0,   0,  0},{  0,  0,  0},0,0}  // live chase camera
+        };
+        const bool Angles=FParse::Param(FCommandLine::Get(),TEXT("PatchAngles"));
+        const bool Scout=FParse::Param(FCommandLine::Get(),TEXT("PatchScout"));
+        const bool Wind=FParse::Param(FCommandLine::Get(),TEXT("PatchWind"));
+        const int Hold=Angles?23:Scout?32:Wind?75:84;
+        const int Sample=(Frame-1)/Hold;
+        const int Shot=Angles || Wind?0:Scout?Sample<16?4:Sample<32?5:0:Sample;
+        if (Frame==Hold && !Angles)
+        {
+            int PlantedCount=0;
+            bool Inside=true,HasBark=true;
+            for (TActorIterator<AActor> It(GetWorld());It;++It)
+            {
+                TInlineComponentArray<UInstancedStaticMeshComponent*> Instances;
+                It->GetComponents(Instances);
+                for (auto* Batch:Instances)
+                {
+                    if (!Batch->GetStaticMesh()) continue;
+                    const FString Key=Batch->GetStaticMesh()->GetName();
+                    if (Key!=TEXT("SM_BankFork") && Key!=TEXT("SM_BankStem")) continue;
+                    const auto* Mat=Batch->GetMaterial(0);
+                    const auto* Leaves=Batch->GetMaterial(1);
+                    HasBark &= Mat && Mat->GetName()==TEXT("M_figtwig") && Leaves && Leaves->GetName()==TEXT("M_figleaf");
+                    for (int32 Idx=0;Idx<Batch->GetInstanceCount();++Idx)
+                    {
+                        FTransform World;
+                        if (!Batch->GetInstanceTransform(Idx,World,true)) { Inside=false; continue; }
+                        const FVector P=World.GetLocation();
+                        Inside &= P.X>=-800. && P.X<=1200. && P.Y>=-1700. && P.Y<=300. &&
+                            FMath::Abs(Valley->HeightAt(P)-P.Z-6.)<.3;
+                        ++PlantedCount;
+                    }
+                }
+            }
+            const bool Pass=Inside && HasBark && PlantedCount==16;
+            UE_LOG(LogTemp,Display,TEXT("PRIMAL %s PCG margin count=%d inside=%d bark=%d"),Pass?TEXT("PASS"):TEXT("FAIL"),PlantedCount,int(Inside),int(HasBark));
+            if (!Pass) ++Failures;
+        }
+        if (Wind && Frame>Hold && Frame<=Hold+181)
+        {
+            // The camera and actor stay still. Any change here comes
+            // from the foliage, lighting, water or temporal reconstruction.
+            if (Frame<Hold+181)
+                FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Wind%04d.png"),Frame-Hold-1),false,false);
+            else
+            {
+                UE_LOG(LogTemp,Display,TEXT("PRIMAL REVIEW failures=%d"),Failures);
+                FPlatformMisc::RequestExitWithStatus(false,Failures?1:0);
+            }
+            return;
+        }
+        if (Sample>=(Angles?72:Scout?48:int(UE_ARRAY_COUNT(Shots))))
+        {
+            UE_LOG(LogTemp,Display,TEXT("PRIMAL REVIEW failures=%d"),Failures);
+            FPlatformMisc::RequestExitWithStatus(false,Failures?1:0);
+            return;
+        }
+        if (Angles && (Frame-1)%Hold==0)
+        {
+            for (TActorIterator<ADirectionalLight> It(GetWorld());It;++It)
+            {
+                auto* Lamp=CastChecked<UDirectionalLightComponent>(It->GetLightComponent());
+                if (Lamp->CastShadows)
+                {
+                    It->SetActorRotation(FRotator(-32.-8.*(Sample/12),-165.+30.*(Sample%12),0.));
+                    Lamp->SetIntensity(15.1f*SunScale);
+                    Lamp->SetVolumetricScatteringIntensity(2.2f);
+                }
+                else Lamp->SetIntensity(1.76f*SunScale);
+            }
+        }
+        if (Frame==1 || (!Angles && (Frame-1)%Hold==0))
+        {
+            ResetPlayer();
+            Clock=0;
+            auto S=Shots[Shot];
+            if (Scout)
+            {
+                // Different elevations and azimuths around the same fallen
+                // fruit, colonies of bracket fungi and chimp at the fig.
+                const int Row=(Sample%16)/4, Col=Sample%4;
+                if (Sample<16)
+                {
+                    const double A=2.82+.61*Col;
+                    S.Aim=Row<2?FVector(414,300,36):FVector(373,276,36);
+                    S.At=S.Aim+FVector(126.*FMath::Cos(A),126.*FMath::Sin(A),42.+47.*(Row%2));
+                    S.Lens=Row%2?121.:92.;
+                    S.Stop=10.;
+                }
+                else if (Sample<32)
+                {
+                    S.Aim=Row<2?FVector(547,356,147):FVector(542,359,190);
+                    S.At=S.Aim+FVector(-106.-28.*(Row%2),-98.+29.*Col,-15.+36.*(Row%2));
+                    S.Lens=Row%2?102.:85.;
+                    S.Stop=8.;
+                }
+                else
+                {
+                    S.At=FVector(-533.+48.*(Row%2),-136.+86.*Col,Row<=1?107.:143.);
+                    S.Aim=FVector(438.,220.+(Row%2)*27.,Row<=1?106.:112.);
+                    S.Lens=Row%2?85.:98.;
+                    S.Stop=Row%2?4.5:5.6;
+                }
+            }
+            if (S.Lens>0)
+            {
+                const bool AtFig=Shot==0 || Shot==6 || Shot==7;
+                Pos=Valley->Spawn+(AtFig?FVector(405,208,0):FVector(50,-380,0));
+                Pos.Z=Valley->HeightAt(Pos);
+                Heading=-148.;
+                for (bool& Contact:Planted) Contact=false;
+            }
+            for (int J=0;J<60;++J) Advance(1./60,FVector::ZeroVector,false,false);
+            Camera(1.);
+            auto& PP=View->PostProcessSettings;
+            PP.bOverride_DepthOfFieldFocalDistance=PP.bOverride_DepthOfFieldSensorWidth=PP.bOverride_DepthOfFieldFstop=S.Lens>0;
+            if (S.Lens>0)
+            {
+                const FVector At=Valley->Spawn+S.At;
+                const FVector Axis=(S.Aim-S.At).GetSafeNormal();
+                const FVector Eyes=GetActorTransform().TransformPosition(
+                    (Pose[Id.FindChecked(TEXT("l_eye"))].GetLocation()+Pose[Id.FindChecked(TEXT("r_eye"))].GetLocation())*.5);
+                View->SetWorldLocationAndRotation(At,Axis.Rotation());
+                View->FieldOfView=FMath::RadiansToDegrees(2.*FMath::Atan(18./S.Lens));
+                PP.DepthOfFieldSensorWidth=36.f;
+                PP.DepthOfFieldFstop=S.Stop;
+                PP.DepthOfFieldFocalDistance=Shot==0 || Shot==6 || Shot==7 ? (Eyes-At)|Axis :
+                    Shot==1 ? 924. : (S.Aim-S.At).Size();
+                UE_LOG(LogTemp,Display,TEXT("PRIMAL patch %d lens=%.0f focus=%.1f height=%.1f"),
+                    Shot,S.Lens,PP.DepthOfFieldFocalDistance,At.Z-Valley->HeightAt(At));
+            }
+        }
+        if (Frame%Hold==0)
+            FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Patch%02d.png"),Sample),false,false);
+        return;
+    }
+    if (FParse::Param(FCommandLine::Get(),TEXT("GripStudy")))
+    {
+        constexpr int Hold=30;
+        const int Sample=(Frame-1)/Hold, Which=Sample/6, Shot=Sample%6;
+        if (Which>=3)
+        {
+            UE_LOG(LogTemp,Display,TEXT("PRIMAL REVIEW failures=%d"),Failures);
+            FPlatformMisc::RequestExitWithStatus(false,Failures?1:0);
+            return;
+        }
+        if ((Frame-1)%Hold==0)
+        {
+            if (Shot==0 && !SelectChimp(Which)) { ++Failures; return; }
+            ResetPlayer();
+            for (int J=0;J<55;++J) Advance(1./60,FVector::ZeroVector,false,false);
+            if (Shot>=2)
+            {
+                for (int J=0;J<(Shot>=4?419:323);++J) Advance(1./60,FVector::ForwardVector,false,false);
+                if (Tree<0) ++Failures;
+                for (int J=0;J<26;++J) Advance(1./60,FVector::ZeroVector,false,false);
+            }
+            Camera(1.);
+#if WITH_EDITOR
+            if (Shot%2==0 && FParse::Param(FCommandLine::Get(),TEXT("CheckPads")))
+                MeasureGripSkin(*Valley,Tree,GetActorTransform(),Pose,Bind,Sample);
+#endif
+            const int Limb=Shot%2?2:0;
+            const FName Effector=Limb?TEXT("footL"):TEXT("handL");
+            const FVector Local=Pose[Id.FindChecked(Effector)].TransformPosition(ContactPoint(Limb,!Climbing()));
+            const FVector Target=GetActorTransform().TransformPosition(Local)+FVector(0,0,(Climbing()?-3.:8.)*BodyScale);
+            const FVector Offset=Climbing()?FVector(-38,116,13):FVector(67,98,26);
+            const FVector At=Target+GetActorQuat().RotateVector(Offset)*BodyScale;
+            View->SetWorldLocationAndRotation(At,(Target-At).Rotation());
+            View->FieldOfView=54;
+        }
+        if (Frame%Hold==0)
+            FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Grip%02d.png"),Sample),false,false);
+        return;
+    }
+    if (FParse::Param(FCommandLine::Get(),TEXT("PortraitReel")))
+    {
+        // Keep the lens independent of head rotation so glances and
+        // small motions remain visible. The first blink is in this shot.
+        if (Frame==1)
+        {
+            if (!Western()) { FPlatformMisc::RequestExitWithStatus(false,1); return; }
+            ResetPlayer();
+            if (FParse::Param(FCommandLine::Get(),TEXT("InShade")))
+            {
+                Pos=FVector(8700,6750,0);
+                Pos.Z=Valley->HeightAt(Pos);
+            }
+            Clock=0;
+        }
+        Advance(1./60,FVector::ZeroVector,false,false);
+        Camera(1./60);
+        const int F=Frame-37;
+        const double T=FMath::SmoothStep(-28.,243.,double(F));
+        const double Angle=.79-.86*T;
+        const double Range=158.-24.*T;
+        const FVector Centre=Pos+FVector(ChimpIndex==2?65:54,0,101)*BodyScale;
+        const FVector At=Centre+FVector(Range*FMath::Cos(Angle),Range*FMath::Sin(Angle),14.-17.*T)*BodyScale;
+        const FVector Eyes=GetActorTransform().TransformPosition(
+            (Pose[Id.FindChecked(TEXT("l_eye"))].GetLocation()+Pose[Id.FindChecked(TEXT("r_eye"))].GetLocation())*.5);
+        const FVector Aim=FMath::Lerp(Centre,Eyes-FVector(0,0,5*BodyScale),.29);
+        View->SetWorldLocationAndRotation(At,(Aim-At).Rotation());
+        View->FieldOfView=ChimpIndex==2?47:40;
+        auto& PP=View->PostProcessSettings;
+        PP.bOverride_DepthOfFieldFocalDistance=PP.bOverride_DepthOfFieldFstop=true;
+        PP.bOverride_DepthOfFieldSensorWidth=true;
+        PP.DepthOfFieldSensorWidth=36.f;
+        PP.DepthOfFieldFstop=ChimpIndex==2?5.6f:4.f;
+        PP.DepthOfFieldFocalDistance=FVector::Distance(At,Eyes);
+        if (F>=0 && F<216 && (F%12==0 || (F>=103 && F<=121) || !FParse::Param(FCommandLine::Get(),TEXT("SamplePortrait"))))
+            FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Face%04d.png"),F),false,false);
+        if (F==217) FPlatformMisc::RequestExitWithStatus(false,0);
+        return;
+    }
+    if (FParse::Param(FCommandLine::Get(),TEXT("PortraitStudy")))
+    {
+        constexpr int Hold=34;
+        const int Sample=(Frame-1)/Hold, Which=Sample/6, Angle=Sample%6;
+        if (Which>=3)
+        {
+            UE_LOG(LogTemp,Display,TEXT("PRIMAL REVIEW failures=%d"),Failures);
+            FPlatformMisc::RequestExitWithStatus(false,Failures?1:0);
+            return;
+        }
+        if ((Frame-1)%Hold==0)
+        {
+            if (Angle==0 && !SelectChimp(Which)) { ++Failures; return; }
+            ResetPlayer();
+            Clock=0;
+            if (Angle<=1 || Angle==4)
+            {
+                Pos=FVector(8700,6750,0);
+                Pos.Z=Valley->HeightAt(Pos);
+            }
+            for (int J=0;J<60;++J) Advance(1./60,FVector::ZeroVector,false,false);
+            Camera(1);
+            const auto& Head=Pose[Id.FindChecked(TEXT("head"))];
+            const FVector Target=Head.TransformPosition(FVector(19,0,-4));
+            const FVector FaceOffsets[]={{118,5,2},{88,83,11},{108,45,8},{65,-103,6}};
+            const FVector Aim=Angle<4?Target:Angle==4?FVector(-7,0,85):FVector(12,0,59);
+            const FVector Offset=Angle<4?Head.GetRotation().RotateVector(FaceOffsets[Angle]):
+                Angle==4?FVector(-211,99,38):FVector(116,305,8);
+            auto World=GetActorTransform();
+            const FVector At=World.TransformPosition(Aim+Offset);
+            View->SetWorldLocationAndRotation(At,(World.TransformPosition(Aim)-At).Rotation());
+            View->FieldOfView=Angle<4?(Which==2?44:37):Angle==4?44:52;
+            auto& PP=View->PostProcessSettings;
+            PP.bOverride_DepthOfFieldFocalDistance=true;
+            PP.bOverride_DepthOfFieldFstop=true;
+            PP.bOverride_DepthOfFieldSensorWidth=true;
+            PP.DepthOfFieldSensorWidth=36.f;
+            PP.DepthOfFieldFstop=4.f;
+            PP.DepthOfFieldFocalDistance=Angle<4?FVector::Distance(At,World.TransformPosition(
+                Pose[Id.FindChecked(Angle==3?TEXT("r_eye"):TEXT("l_eye"))].GetLocation())):0.;
+        }
+        if (Frame%Hold==0)
+            FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Portrait%02d.png"),Sample),false,false);
+        return;
+    }
+    if (FParse::Param(FCommandLine::Get(),TEXT("ClimbReel")))
+    {
+        if (Frame==1)
+        {
+            ResetPlayer();
+            for (int J=0;J<305;++J) Advance(1./60,FVector::ForwardVector,false,false);
+        }
+        const int F=Frame-21;
+        const FVector Stick=F<0?FVector::ZeroVector:F<105?FVector::ForwardVector:F<128?FVector::ZeroVector:
+            F<166?FVector::RightVector:F<255?-FVector::ForwardVector:FVector::ZeroVector;
+        Advance(1./60,Stick,false,false);
+        Camera(1./60);
+        const double Angle=FMath::Lerp(1.88,3.97,FMath::SmoothStep(63.,202.,double(F)));
+        FVector At=Pos+GetActorQuat().RotateVector(FVector(421*FMath::Cos(Angle),421*FMath::Sin(Angle),105)*BodyScale);
+        View->SetWorldLocationAndRotation(At,(Pos+FVector(0,0,104)*BodyScale-At).Rotation());
+        View->FieldOfView=58;
+        if (F>=0 && F<270 && (F%6==0 || !FParse::Param(FCommandLine::Get(),TEXT("SampleClimb"))))
+            FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Climb%04d.png"),F),false,false);
+        if (F==271)
+        {
+            if (Tree<0) ++Failures;
+            UE_LOG(LogTemp,Display,TEXT("PRIMAL REVIEW failures=%d"),Failures);
+            FPlatformMisc::RequestExitWithStatus(false,Failures?1:0);
+        }
+        return;
+    }
+    const bool WaterReel=FParse::Param(FCommandLine::Get(),TEXT("WaterReel"));
+    if (WaterReel || FParse::Param(FCommandLine::Get(),TEXT("WaterStudy")))
+    {
+        // Enter and leave the river under the character's own power. The
+        // final two stills hold a single pose on shore to isolate drying.
+        constexpr int Length=575;
+        const int F=(Frame-1)%Length, Which=(Frame-1)/Length;
+        if (Which>=(WaterReel?1:3))
+        {
+            UE_LOG(LogTemp,Display,TEXT("PRIMAL REVIEW failures=%d"),Failures);
+            FPlatformMisc::RequestExitWithStatus(false,Failures?1:0);
+            return;
+        }
+        if (F==0)
+        {
+            if (WaterReel?!Western():!SelectChimp(Which))
+            {
+                FPlatformMisc::RequestExitWithStatus(false,1);
+                return;
+            }
+            ResetPlayer();
+            Clock=0;
+            NoseClearance=1.e6;
+            PeakWet=CrownWet=0.;
+            SwimFrames=0;
+        }
+        if (F<500)
+        {
+            const double Input=F<40?0.:F<229?-1.:F<244?0.:F<448?1.:0.;
+            Advance(1./60,FVector::ForwardVector*Input,false,false);
+            Camera(1./60);
+            for (const FName N:{FName("l_nose"),FName("r_nose")})
+            {
+                const FVector Tip=GetActorTransform().TransformPosition(Pose[Id.FindChecked(N)].GetLocation());
+                if (Valley->River(Tip)>Valley->HeightAt(Tip))
+                {
+                    if (Tip.Z-Valley->River(Tip)<NoseClearance && FParse::Param(FCommandLine::Get(),TEXT("RiverLog")))
+                        UE_LOG(LogTemp,Display,TEXT("PRIMAL nostril model=%d frame=%d state=%d swim=%.2f tip=%.2f depth=%.2f difference=%.2f"),
+                            ChimpIndex,F,int(Mode),SwimBlend,Tip.Z-Valley->River(Tip),Valley->River(Pos)-Pos.Z,Valley->River(Tip)-Valley->River(Pos));
+                    NoseClearance=FMath::Min(NoseClearance,Tip.Z-Valley->River(Tip));
+                }
+            }
+            if (Mode==EPrimalMotion::Swim) ++SwimFrames;
+            PeakWet=FMath::Max(PeakWet,double(Moisture[1]));
+            CrownWet=FMath::Max(CrownWet,double(Moisture[23]));
+        }
+        if (F==533)
+        {
+            const float BankWet=Moisture[1];
+            // Fast-forward just the material response in this test.
+            for (int I=0;I<360;++I) UpdateCoat(1./8);
+            const bool Pass=Mode==EPrimalMotion::Idle && SwimFrames>10 && NoseClearance>0.
+                && NoseClearance<200 && PeakWet>.85 && CrownWet<.24 && BankWet>.33f && Moisture[1]<.01f;
+            if (!Pass) ++Failures;
+            UE_LOG(LogTemp,Display,TEXT("PRIMAL %s river coat model=%d swim=%d nose=%.2f cm peak=%.2f crown=%.2f bank=%.2f dry=%.2f"),
+                Pass?TEXT("PASS"):TEXT("FAIL"),ChimpIndex,SwimFrames,NoseClearance,PeakWet,CrownWet,BankWet,Moisture[1]);
+        }
+        const FVector At=F<465 ? Valley->Spawn+FVector(-525,183,34) :
+            Pos+FVector(207,215,84)*BodyScale;
+        const FVector Aim=Pos+FVector(F<465?0.:21.,0.,F<465?78.:64.)*BodyScale;
+        View->SetWorldLocationAndRotation(At,(Aim-At).Rotation());
+        View->FieldOfView=F<465?(ChimpIndex==2?42:55):53;
+        if (FParse::Param(FCommandLine::Get(),TEXT("NoCaptures"))) return;
+        if (WaterReel && F<464)
+            FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Swim%04d.png"),F),false,false);
+        else if (!WaterReel && ((F>=90 && F<=420 && F%30==0) || F==528 || F==573))
+            FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Coat%d_%03d.png"),Which,F),false,false);
+        return;
+    }
+    if (FParse::Param(FCommandLine::Get(),TEXT("BankStudy")))
+    {
+        // World coordinates relative to the spawn, in cm. Hold a range
+        // of grazing and top-down angles before testing a live crossing.
+        struct FBankCamera { FVector Offset,Aim; float Lens; };
+        static const FBankCamera Shots[]={
+            {{-495,  15, -52},{-808,-245, -18}, 63},
+            {{-554,-374, -69},{-680, 190, -62}, 68},
+            {{-515, 185, 252},{-584,-204, -83}, 72},
+            {{-410,  42, 162},{-730, 285,-102}, 53},
+            {{-514,-126, -37},{-251,-391, -40}, 60},
+            {{-156, -82,  31},{  33,-232,  22}, 57},
+            {{-198, 245,  62},{ 218,  16, 114}, 67},
+            {{ 635, 225, 320},{-752,-165, 116}, 79}
+        };
+        constexpr int Hold=50;
+        const int F=Frame-1-int(UE_ARRAY_COUNT(Shots))*Hold;
+        if (F<0)
+        {
+            if (Frame==1) ResetPlayer();
+            const auto& Shot=Shots[(Frame-1)/Hold];
+            View->SetWorldLocationAndRotation(Valley->Spawn+Shot.Offset,(Shot.Aim-Shot.Offset).Rotation());
+            View->FieldOfView=Shot.Lens;
+            if (Frame%Hold==0) FScreenshotRequest::RequestScreenshot(
+                FString::Printf(TEXT("Bank%02d.png"),(Frame-1)/Hold),false,false);
+            return;
+        }
+        if (F==0) ResetPlayer();
+        Advance(1./60,-FVector::ForwardVector,false,false);
+        Camera(1./60);
+        const FVector At=Valley->Spawn+FVector(-487,274,64);
+        View->SetWorldLocationAndRotation(At,(Pos+FVector(0,0,59)-At).Rotation());
+        View->FieldOfView=53;
+        if (F>=90 && F<=240 && F%30==0)
+            FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Wade%03d.png"),F),false,false);
+        if (F==246)
+        {
+            if (WakeCount<2 || Pos.X>Valley->Spawn.X-450) ++Failures;
+            UE_LOG(LogTemp,Display,TEXT("PRIMAL crossing travel=%.0f cm wakes=%d"),Valley->Spawn.X-Pos.X,WakeCount);
+            UE_LOG(LogTemp,Display,TEXT("PRIMAL REVIEW failures=%d"),Failures);
+            FPlatformMisc::RequestExitWithStatus(false,Failures?1:0);
+        }
+        return;
+    }
+    if (FParse::Param(FCommandLine::Get(),TEXT("RiverRun")))
+    {
+        // Fixed steps keep this traversal identical on slow and fast GPUs.
+        // Skip startup frames in the CSV. Include on-foot and vertical travel.
+        if (Frame==1) ResetPlayer();
+        Advance(1./60,Frame>120?FVector::ForwardVector:FVector::ZeroVector,false,false);
+        Camera(1./60);
+        if (Frame==460 || Frame==700)
+            UE_LOG(LogTemp,Display,TEXT("PRIMAL river traversal frame=%d tree=%d height=%.0f"),Frame,Tree,Pos.Z-Valley->HeightAt(Pos));
+        if (Frame>=920) FPlatformMisc::RequestExitWithStatus(false,0);
+        return;
+    }
+    if (FParse::Param(FCommandLine::Get(),TEXT("ForestStudy")))
+    {
+        // The same stills under different levels, lighting and quality settings.
+        constexpr int FramesPerView=42;
+        const int I=(Frame-1)/FramesPerView;
+        if (I>=22)
+        {
+            if (Photo) TogglePhoto();
+            if (View->PostProcessSettings.bOverride_DepthOfFieldFocalDistance || Photo) ++Failures;
+            UE_LOG(LogTemp,Display,TEXT("PRIMAL REVIEW failures=%d"),Failures);
+            FPlatformMisc::RequestExitWithStatus(false,Failures?1:0);
+            return;
+        }
+        if ((Frame-1)%FramesPerView==0)
+        {
+            if (Photo)
+            {
+                const FVector Prior=PhotoOrigin;
+                TogglePhoto();
+                if (Photo || !Prior.Equals(View->GetComponentLocation(),.01) ||
+                    !FMath::IsNearlyEqual(PhotoStartExposure,View->PostProcessSettings.AutoExposureBias)) ++Failures;
+            }
+            ResetPlayer();
+            for (int J=0;J<55;++J) Advance(1./60,FVector::ZeroVector,false,false);
+            if (I==4 || I==5 || I==14)
+                for (int J=0;J<(I==5?680:355);++J) Advance(1./60,FVector::ForwardVector,false,false);
+            if (I==10 || I==11 || I==13)
+            {
+                Pos=FVector(8700,6750,0);
+                Pos.Z=Valley->HeightAt(Pos);
+                for (int J=0;J<60;++J) Advance(1./60,FVector::ZeroVector,false,false);
+            }
+            Camera(1);
+            auto Shot=[&](FVector Offset,FVector Aim,float Fov){
+                const FVector At=Pos+Offset;
+                View->SetWorldLocationAndRotation(At,(Pos+Aim-At).Rotation());
+                View->FieldOfView=Fov;
+            };
+            if (I==1) Shot({310,204,114},{8,0,74},46);
+            if (I==2) Shot({-296,54,110},{196,0,410},79);
+            if (I==3) Shot({-260,-12,110},{-140,0,2200},90);
+            if (I==4) Shot(GetActorQuat().RotateVector({-311,-221,146}),{0,0,65},57);
+            if (I==5) Shot(GetActorQuat().RotateVector({-406,93,164}),{0,0,141},78);
+            if (I>=6 && I<=8)
+            {
+                Fly=true;
+                Time=I==6?.1:I==7?24.:38.;
+                Camera(1./60);
+            }
+            if (I==9) Shot({-1450,2450,5090},{625,-950,3850},65);
+            if (I==10) Shot({365,245,97},{10,0,76},42);
+            if (I==11) Shot({-275,0,142},{215,80,250},70);
+            if (I==19) Shot({-435,370,10},{-695,-210,-41},72);
+            if (I==20) Shot({92,313,95},{-127,-158,49},64);
+            if (I==21) Shot({109,-267,64},{-55,128,62},60);
+            if (I>=12 && I<=18)
+            {
+                if (I==15) { Fly=true; Time=33; Camera(1./60); }
+                TogglePhoto();
+                if (I==12) { PhotoOrbit=FRotator(-5,-149,0); PhotoPan=52; PhotoHeight=-13; PhotoLens=33; PhotoDistance=523; }
+                if (I==13) { PhotoOrbit=FRotator(-2,-146,0); PhotoPan=55; PhotoHeight=19; PhotoLens=24; PhotoDistance=390; }
+                if (I==14) { PhotoOrbit=FRotator(-6,34,0); PhotoPan=5; PhotoHeight=8; PhotoLens=44; PhotoDistance=490; PhotoExposureSteps=1; }
+                if (I==15) PhotoLens=58;
+                if (I==16) { PhotoLens=80; PhotoTilt=79; PhotoYaw=15; PhotoSharp=true; }
+                if (I==17) { PhotoLens=67; PhotoTilt=33; PhotoYaw=-27; PhotoSharp=true; }
+                if (I==18) { PhotoOrbit=FRotator(-4,-157,0); PhotoPan=53; PhotoHeight=29; PhotoLens=20; PhotoDistance=365; }
+                PhotoCamera();
+                if (!Photo || PhotoSharp!=(Fly || I==16 || I==17) ||
+                    (!PhotoSharp && View->PostProcessSettings.DepthOfFieldFocalDistance<=0)) ++Failures;
+                if (I==16 && View->GetComponentRotation().Pitch<60.) ++Failures;
+                if (I==14 && View->PostProcessSettings.AutoExposureBias<PhotoStartExposure+.32f) ++Failures;
+            }
+        }
+        if (I==18 && Frame%FramesPerView==FramesPerView-4 && FParse::Param(FCommandLine::Get(),TEXT("TestPhotoSave"))) SavePhoto();
+        if (Frame%FramesPerView==0)
+            FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Forest%02d.png"),I),false,false);
+        return;
+    }
+    if (FParse::Param(FCommandLine::Get(),TEXT("ValleyReel")))
+    {
+        // Two shots at the actual player start. Allow the camera and TAA to settle.
+        const int F=Frame-31;
+        if (Frame==1)
+        {
+            ResetPlayer();
+            for (int I=0;I<60;++I) Advance(1./60,FVector::ZeroVector,false,false);
+        }
+        Advance(1./60,F>=75 && F<269?FVector::ForwardVector:FVector::ZeroVector,false,false);
+        Camera(1./60);
+        if (F<145)
+        {
+            const double T=FMath::SmoothStep(0.,162.,double(F));
+            const double Angle=.46+1.03*T;
+            FVector At=Pos+FVector(315*FMath::Cos(Angle),315*FMath::Sin(Angle),142-40*T);
+            View->SetWorldLocationAndRotation(At,(Pos+FVector(7+24*T,0,68)-At).Rotation());
+            View->FieldOfView=53+8*T;
+        }
+        if (F>=0 && F<300 && (!FParse::Param(FCommandLine::Get(),TEXT("SampleValley")) || F%15==0))
+            FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Valley%04d.png"),F),false,false);
+        if (F>=301) FPlatformMisc::RequestExitWithStatus(false,0);
+        return;
+    }
+    if (FParse::Param(FCommandLine::Get(),TEXT("SunStudy")))
+    {
+        const bool Backlight=FParse::Param(FCommandLine::Get(),TEXT("Backlight"));
+        constexpr int Step=20;
+        int Sample=(Frame-1)/Step;
+        if (Sample>=(Backlight?60:24)) { FPlatformMisc::RequestExitWithStatus(false,0); return; }
+        if (Frame==1)
+        {
+            ResetPlayer();
+            for (int I=0;I<60;++I) Advance(1./60,FVector::ZeroVector,false,false);
+            Camera(1);
+            if (Backlight)
+            {
+                for (TActorIterator<ADirectionalLight> It(GetWorld());It;++It)
+                {
+                    auto* L=CastChecked<UDirectionalLightComponent>(It->GetLightComponent());
+                    if (!L->CastShadows) { L->SetIntensity(1.62f*SunScale); continue; }
+                    L->SetIntensity(11.5f*SunScale);
+                    L->SetLightColor(FLinearColor(1,.805f,.567f));
+                    L->SetVolumetricScatteringIntensity(2.2f);
+                }
+                for (TActorIterator<AExponentialHeightFog> It(GetWorld());It;++It)
+                {
+                    auto* Fog=It->GetComponent();
+                    Fog->SetFogDensity(.105f);
+                    Fog->SetVolumetricFogScatteringDistribution(.73f);
+                    Fog->SetVolumetricFogDistance(7500);
+                }
+            }
+        }
+        if ((Frame-1)%Step==0)
+        {
+            int Index=Sample/2;
+            const double Azimuth[]={-90,-75,-45,-15,10,40,65,90,115,135,165,-115};
+            const double Altitude[]={60,51,51,60,60,60,60,51,38,37,43,60};
+            for (TActorIterator<ADirectionalLight> It(GetWorld());It;++It)
+                if (It->GetLightComponent()->CastShadows)
+                    It->SetActorRotation(Backlight?FRotator(-44.-5.*(Index/6),110.+9.*(Index%6),0):FRotator(-Altitude[Index],Azimuth[Index],0));
+            if (Sample%2==0) Camera(1);
+            else
+            {
+                FVector At=Pos+FVector(260,175,142);
+                View->SetWorldLocationAndRotation(At,(Pos+FVector(0,0,64)-At).Rotation());
+                View->FieldOfView=53;
+            }
+        }
+        if (Frame%Step==0) FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%02d.png"),Backlight?TEXT("Beam"):TEXT("Light"),Sample),false,false);
+        return;
+    }
+    // Only inspect the game's own master bus, never the OS or microphone.
+    if ((Frame==1 || Frame==315) && FParse::Param(FCommandLine::Get(),TEXT("CheckMix")) &&
+        FParse::Param(FCommandLine::Get(),TEXT("GaitReel")))
+    {
+        if (FAudioDevice* Device=GetWorld()->GetAudioDeviceRaw())
+        {
+            // Otherwise the mixer can suspend a silent bus and give zero samples.
+            struct FKeepMixActive final : ISubmixBufferListener
+            {
+                virtual bool IsRenderingAudio() const override { return true; }
+                virtual void OnNewSubmixBuffer(const USoundSubmix*,float*,int32,int32,int32,double) override {}
+            };
+            static TSharedRef<ISubmixBufferListener,ESPMode::ThreadSafe> Listener=MakeShared<FKeepMixActive,ESPMode::ThreadSafe>();
+            if (Frame==1)
+            {
+                Device->RegisterSubmixBufferListener(Listener,Device->GetMainSubmixObject());
+                Device->StartRecording(nullptr,6.f);
+            }
+            else
+            {
+                float Channels=0,Rate=0,Peak=0;
+                const auto& Samples=Device->StopRecording(nullptr,Channels,Rate);
+                Device->UnregisterSubmixBufferListener(Listener,Device->GetMainSubmixObject());
+                for (float Sample:Samples) Peak=FMath::Max(Peak,FMath::Abs(Sample));
+                UE_LOG(LogTemp,Display,TEXT("PRIMAL master mix samples=%d channels=%.0f rate=%.0f peak=%.9f"),
+                    Samples.Num(),Channels,Rate,Peak);
+            }
+        }
+    }
+    if (FParse::Param(FCommandLine::Get(),TEXT("WesternReview")))
+    {
+        const int Which=(Frame-1)/60, F=(Frame-1)%60;
+        if (F==0 && !GIsEditor && FParse::Param(FCommandLine::Get(),TEXT("TestGraphics")))
+        {
+            // Exercise the same live changes as the menu, including the return to Balanced.
+            if (Which>0) CycleGraphics();
+            const bool Lumen=View->PostProcessSettings.ReflectionMethod==EReflectionMethod::Lumen;
+            if (Lumen!=(Graphics!=EPrimalGraphics::Balanced)) ++Failures;
+        }
+        if (Which>=3)
+        {
+            UE_LOG(LogTemp,Display,TEXT("PRIMAL REVIEW failures=%d"),Failures);
+            FPlatformMisc::RequestExitWithStatus(false,Failures?1:0);
+            return;
+        }
+        if (F==0)
+        {
+            if (!SelectChimp(Which)) { ++Failures; return; }
+            RunChecks();
+            ResetPlayer();
+            // Movement tests advance time. Keep the comparison photos at
+            // the same point between blinks for all three characters.
+            Clock=0;
+            Pos=FVector(8700,6750,0);
+            Pos.Z=Valley->HeightAt(Pos);
+            for (int I=0;I<60;++I) Advance(1./60,FVector::ZeroVector,false,false);
+            Camera(1./60);
+        }
+        const FVector Locations[]={FVector(8,328,77),FVector(310,184,100),FVector(-283,182,92),FVector(165,45,119)};
+        const int Angle=F/15;
+        FVector At=Pos+Locations[Angle]*BodyScale;
+        FVector AimAt=Angle==3?Pose[Id.FindChecked(TEXT("head"))].GetLocation()+FVector(18,0,-5):FVector(3,0,66);
+        View->SetWorldLocationAndRotation(At,(Pos+AimAt*BodyScale-At).Rotation());
+        View->FieldOfView=Angle==3?45:50;
+        if (F%15==14) FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Western%d_%d.png"),Which,Angle),false,false);
+        return;
+    }
+    // Hold a real climbing pose and the first loaded frame after a drop
+    // long enough for the renderer to settle for a skinning review.
+    if (FParse::Param(FCommandLine::Get(),TEXT("HipReview")))
+    {
+        if (Frame==1 || Frame==32)
+        {
+            ResetPlayer();
+            if (Frame==1)
+            {
+                for (int I=0;I<335;++I) Advance(1./60,FVector::ForwardVector,false,false);
+                if (Tree<0 || !Climbing()) { ++Failures; UE_LOG(LogTemp,Error,TEXT("PRIMAL FAIL climbing pose")); }
+            }
+            else
+            {
+                Pos.Z+=600;
+                Mode=EPrimalMotion::Fall;
+                for (int I=0;I<60 && Landing==0;++I) Advance(1./60,FVector::ZeroVector,false,false);
+                if (Landing<=.5) { ++Failures; UE_LOG(LogTemp,Error,TEXT("PRIMAL FAIL landing pose")); }
+            }
+            Camera(1./60);
+            const FVector Offset=Frame==1 ? FVector(-295,-198,122) : FVector(-189,259,121);
+            const FVector At=Pos+GetActorQuat().RotateVector(Offset);
+            View->SetWorldLocationAndRotation(At,(Pos+FVector(0,0,67)-At).Rotation());
+            View->FieldOfView=57;
+        }
+        if (Frame==29 || Frame==60)
+            FScreenshotRequest::RequestScreenshot(Frame==29?TEXT("HipClimb.png"):TEXT("HipLanding.png"),false,false);
+        if (Frame==63) FPlatformMisc::RequestExitWithStatus(false,Failures?1:0);
+        return;
+    }
+    // Optional fixed-step tracking shot across a clear patch of the valley.
+    // Capture full cycles, including the change of gait and braking.
+    if (FParse::Param(FCommandLine::Get(),TEXT("GaitReel")))
+    {
+        if (Frame==1)
+        {
+            ResetPlayer();
+            Pos=FVector(8700,6750,0);
+            Pos.Z=Valley->HeightAt(Pos);
+            for (int I=0;I<60;++I) Advance(1./60,FVector::ZeroVector,false,false);
+        }
+        int F=Frame-25;
+        Advance(1./60,(F>=12 && F<264)?FVector::ForwardVector:FVector::ZeroVector,F>=162,false);
+        Camera(1./60);
+        bool Rear=FParse::Param(FCommandLine::Get(),TEXT("RearGait"));
+        FVector At=Pos+(Rear?FVector(-319,162,142):FVector(38,353,100))*BodyScale;
+        View->SetWorldLocationAndRotation(At,(Pos+FVector(4,0,68)*BodyScale-At).Rotation());
+        View->FieldOfView=51;
+        if (FParse::Param(FCommandLine::Get(),TEXT("CloseGait")))
+        {
+            // Stay inside the line of trunks that crosses the side camera.
+            const double S=FMath::SmoothStep(126.,189.,double(F));
+            At=Pos+FVector(76-138*S,224+18*S,83+9*S)*BodyScale;
+            View->SetWorldLocationAndRotation(At,(Pos+FVector(4+9*S,0,66)*BodyScale-At).Rotation());
+            View->FieldOfView=68;
+        }
+        const bool Portrait=FParse::Param(FCommandLine::Get(),TEXT("CoatReel"));
+        if (Portrait)
+        {
+            const double T=FMath::SmoothStep(0.,155.,double(F));
+            const FVector Near=FVector(169,84,116);
+            const FVector Far=FVector(84,324,92);
+            At=Pos+FMath::Lerp(Near,Far,T)*BodyScale;
+            FVector Face=Pose[Id.FindChecked(TEXT("head"))].GetLocation()+FVector(9,0,-4);
+            FVector Aim=Pos+FMath::Lerp(Face,FVector(4,0,68),T)*BodyScale;
+            View->SetWorldLocationAndRotation(At,(Aim-At).Rotation());
+            View->FieldOfView=45+6*T;
+        }
+        const bool Sample=F==50 || F==55 || F==80 || F==100 || F==190 || F==193 || F==223 || F==225;
+        if (F>=0 && F<324 && (Sample || !FParse::Param(FCommandLine::Get(),TEXT("SampleGait"))))
+            FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%04d.png"),Portrait?TEXT("Coat"):Rear?TEXT("Rear"):TEXT("Gait"),F),false,false);
+        if (F==325) FPlatformMisc::RequestExitWithStatus(false,Failures?1:0);
+        return;
+    }
+    if (Frame==1)
+    {
+        RunChecks();
+        // Allow terrain tilt and the standing pose to settle as in live play.
+        for (int I=0;I<60;I++) Advance(1./60,FVector::ZeroVector,false,false);
+    }
+    if (Frame==2 || Frame==16)
+    {
+        FVector At=Pos+(Frame==2?FVector(0,315,82):FVector(310,0,84));
+        View->SetWorldLocationAndRotation(At,(Pos+FVector(0,0,68)-At).Rotation());
+        View->FieldOfView=53;
+    }
+    if (Frame==15) FScreenshotRequest::RequestScreenshot(TEXT("PrimalSide.png"),false,false);
+    if (Frame==29) FScreenshotRequest::RequestScreenshot(TEXT("PrimalFront.png"),false,false);
+    if (Frame==30) { View->FieldOfView=78; Camera(1); }
+    if (Frame==60)
+    {
+        FVector At=Pos+FVector(260,175,142);
+        View->SetWorldLocationAndRotation(At,(Pos+FVector(0,0,64)-At).Rotation());
+        View->FieldOfView=53;
+    }
+    if (Frame==92)
+    {
+        FVector At=Pos+FVector(158,46,142);
+        View->SetWorldLocationAndRotation(At,(Pos+FVector(55,0,Western()?106:119)-At).Rotation());
+        View->FieldOfView=42;
+    }
+    if (Frame==99) FScreenshotRequest::RequestScreenshot(TEXT("PrimalFace.png"),false,false);
+    if (Frame==100) ResetPlayer();
+    if (Frame>100 && Frame<=315) { Advance(1./60,FVector::ForwardVector,Frame>188,false); Camera(1./60); }
+    if (Frame>=146 && Frame<=180)
+    {
+        FVector At=Pos+FVector(57,300,118);
+        View->SetWorldLocationAndRotation(At,(Pos+FVector(0,0,67)-At).Rotation());
+        View->FieldOfView=55;
+    }
+    if (Frame==171 || Frame==176 || Frame==180)
+        FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Stride%d.png"),Frame),false,false);
+    if (Frame==345) { Fly=true; Time=24; Camera(1./60); }
+    if (Frame==385) { ResetPlayer(); Menu=true; }
+    if (Frame==391) FScreenshotRequest::RequestScreenshot(TEXT("PrimalMenu.png"),true,false);
+    if (Frame==42 || Frame==91 || Frame==144 || Frame==330 || Frame==380)
+        FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Primal%d.png"),Frame),false,false);
+    if (Frame==400)
+    {
+        UE_LOG(LogTemp,Display,TEXT("PRIMAL REVIEW failures=%d"),Failures);
+        FPlatformMisc::RequestExitWithStatus(false,Failures?1:0);
+    }
+}

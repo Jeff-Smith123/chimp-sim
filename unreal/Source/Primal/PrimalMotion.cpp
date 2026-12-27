@@ -1,0 +1,209 @@
+#include "PrimalPawn.h"
+#include "PrimalForest.h"
+
+using EMove = EPrimalMotion;
+
+void APrimalPawn::ResetPlayer()
+{
+    Pos=Valley->Spawn;
+    Focus=Pos+FVector(0,0,80*BodyScale);
+    Heading=Yaw=Time=Phase=Lift=Cooldown=Recovery=Landing=BodyCompression=Gallop=Bank=PreviousSpeed=Braking=0;
+    Pitch=6.5;
+    Boom=Zoom=389;
+    Energy=1;
+    ClimbAxis=ClimbTravel=FVector2D::ZeroVector;
+    WasClimbing=false;
+    ClimbPhase=ClimbPower=ClimbTransition=0;
+    Fly=Tired=false;
+    Speed=Outward=FVector::ZeroVector;
+    Tree=-1;
+    Mode=EMove::Idle;
+    Bucket=APrimalForest::Cell(Pos);
+    Valley->Query(Pos,Nearby);
+    ClimbBlend=SwimBlend=AirBlend=Roll=Lean=0;
+    LastWake=-10;
+    WakeCount=0;
+    ResetCoat();
+    for (bool& P:Planted) P=false;
+    Advance(1./60,FVector::ZeroVector,false,false);
+    Camera(1);
+}
+
+void APrimalPawn::Release(double Up)
+{
+    Mode=EMove::Jump;
+    Tree=-1;
+    Cooldown=.43;
+    Lift=Up;
+    Speed=Outward*260;
+}
+
+void APrimalPawn::Advance(double Dt,FVector Stick,bool Run,bool Jump)
+{
+    const FVector Start=Pos;
+    if (Bucket!=APrimalForest::Cell(Pos))
+    {
+        Bucket=APrimalForest::Cell(Pos);
+        Valley->Query(Pos,Nearby);
+    }
+    auto Blend=[Dt](double Rate){return 1-FMath::Exp(-Dt*Rate);};
+    auto Turn=[&](FVector Dir,double Rate)
+    {
+        Heading+=FMath::FindDeltaAngleDegrees(Heading,Dir.Rotation().Yaw)*Blend(Rate);
+    };
+    Stick=Stick.GetClampedToMaxSize(1);
+    const FVector Wish=Stick.RotateAngleAxis(Yaw,FVector::UpVector);
+    const FVector G=Valley->Gradient(Pos);
+    const FVector Hill=G.GetSafeNormal();
+    const double Slope=G.Size();
+    const double H=Valley->HeightAt(Pos), Level=Valley->River(Pos);
+    // Use the height of the selected animal. A juvenile is already under
+    // water by the time an adult can no longer wade. A small hysteresis
+    // keeps the animation stable along shallow banks.
+    const double FloatDepth=(ChimpIndex==2?69.:76.)*BodyScale;
+    const double WadeLimit=FloatDepth+8.*BodyScale;
+    const double StandDepth=FloatDepth-2.*BodyScale;
+    ClimbTravel=FVector2D::ZeroVector;
+    Recovery=FMath::Max(0.,Recovery-Dt);
+    Landing=FMath::Max(0.,Landing-3.1*Dt);
+    Cooldown=FMath::Max(0.,Cooldown-Dt);
+    if (Recovery>0 && !Climbing()) Jump=false;
+    if (!Airborne() && Mode!=EMove::Climb)
+    {
+        if (Level-H>(Mode==EMove::Swim?StandDepth:WadeLimit)) Mode=EMove::Swim;
+        else if (Mode==EMove::Swim) { Mode=EMove::Idle; Pos.Z=H; Lift=0; }
+    }
+    if (!Climbing() && Mode!=EMove::Swim && !Jump && Cooldown<=0 && !Wish.IsZero())
+    {
+        double Best=1.e9;
+        for (int I:Nearby)
+        {
+            auto& T=Valley->Trees[I];
+            FVector Gap=Pos-T.Base;
+            if (Gap.Z < -60 || Gap.Z>T.Height-10) continue;
+            Gap.Z=0;
+            double D=Gap.Size();
+            if (D<1 || D>T.Radius+92 || D>=Best || (Wish|Gap)>-.5*D) continue;
+            Tree=I;
+            Outward=Gap/D;
+            Best=D;
+        }
+        if (Tree>=0) { Mode=EMove::Climb; Speed=FVector::ZeroVector; Lift=0; }
+    }
+    if (Mode==EMove::Rock && (Slope<.84 || Tired)) { Mode=EMove::Idle; Cooldown=.35; }
+    if (!Airborne() && Mode!=EMove::Swim && Tree<0 && Slope>1.19 &&
+        (Wish|Hill)>.55 && Cooldown<=0 && !Tired) Mode=EMove::Rock;
+    if (Mode==EMove::Climb)
+    {
+        const auto& T=Valley->Trees[Tree];
+        double R=T.Radius+35*BodyScale;
+        const bool Fast=Run && !Tired;
+        const double Step=Dt*BodyScale*(Tired?.58:1);
+        double Up=Stick.X*(Fast?220:144)*Step, Across=Stick.Y*(Fast?150:132)*Step;
+        Outward=Outward.RotateAngleAxis(-FMath::RadiansToDegrees(Across/R),FVector::UpVector);
+        Pos=T.Base+Outward*FMath::Lerp((Start-T.Base).Size2D(),R,Blend(16));
+        double Floor=Valley->HeightAt(Pos);
+        Pos.Z=FMath::Max(Start.Z+Up,Floor);
+        Turn(-Outward,24);
+        ClimbTravel=FVector2D(Pos.Z-Start.Z,Across*T.Radius/R);
+        Energy-=Dt*(Stick.IsZero()?.015:Fast?.1:.065);
+        if (Jump) Release(320);
+        else if (Pos.Z>=T.Base.Z+T.Height) { Release(400); Speed=Outward*180; }
+        else if (Up<0 && Pos.Z<=Floor+5) { Tree=-1; Cooldown=.3; Mode=EMove::Idle; Pos.Z=Floor; }
+    }
+    else if (Mode==EMove::Rock)
+    {
+        Outward=-Hill;
+        if (Jump) Release(320);
+        else
+        {
+            Pos+=(Hill*Stick.X/FMath::Sqrt(1+G.SizeSquared())+(FVector::UpVector^Hill)*Stick.Y)*160*Dt;
+            Pos.Z=Valley->HeightAt(Pos);
+            Heading=Hill.Rotation().Yaw;
+            Speed=FVector::ZeroVector;
+            ClimbTravel=FVector2D(Stick.X*160*Dt,Stick.Y*160*Dt);
+            Energy-=Dt*(Stick.IsZero()?.05:.22);
+        }
+    }
+    else
+    {
+        if (Mode==EMove::Swim)
+        {
+            Speed=FMath::Lerp(Speed,Wish*250,Blend(2.4));
+            // Sample under the chest as well as the pelvis. On the rising
+            // side of a wave or sloped section of river the face reaches
+            // higher water before the root of the skeleton does.
+            const FVector Forward=FRotator(0,Heading,0).Vector();
+            const double Front=Valley->River(Pos+Forward*(51.*BodyScale));
+            const double Surface=Level+FMath::Clamp(Front-Level,0.,16.*BodyScale);
+            Pos.Z=FMath::Lerp(Pos.Z,Surface-FloatDepth,Blend(11));
+            Energy-=Dt*.03;
+        }
+        else if (Airborne() || Jump)
+        {
+            if (!Airborne()) Lift=450;
+            Speed=(Speed+Wish*600*Dt).GetClampedToMaxSize(FMath::Max(400.,Speed.Size()));
+            Lift-=1800*Dt;
+            Pos.Z+=Lift*Dt;
+            Mode=Lift>0?EMove::Jump:EMove::Fall;
+        }
+        else
+        {
+            bool Sprint=Run && !Tired && !Stick.IsZero() && Recovery<=0;
+            FVector Goal=Wish*(Sprint?(ChimpIndex==2?455:585):165)*(1-.72*FMath::SmoothStep(.57,1.17,Slope)*FMath::Max(0.,Wish|Hill));
+            double Rate=Goal.Size()<Speed.Size()?8:(Sprint?3.8:5.5);
+            if (Recovery>0) Rate*=.3;
+            if (Slope>1.19) { Goal-=Hill*FMath::Max(0.,Goal|Hill); Rate*=.25; }
+            Speed=FMath::Lerp(Speed,Goal,Blend(Rate));
+            if (Slope>1.19) Speed=(Speed-Hill*1200*FMath::Sin(FMath::Atan(Slope))*Dt).GetClampedToMaxSize(1000);
+            Energy+=Dt*(Sprint?-.16:.13);
+            Mode=Speed.Size()>12?(Sprint?EMove::Sprint:EMove::Walk):EMove::Idle;
+        }
+        Pos+=Speed*Dt;
+        for (int I:Nearby)
+        {
+            auto& T=Valley->Trees[I];
+            FVector Gap=Pos-T.Base;
+            if (Gap.Z>T.Height) continue;
+            Gap.Z=0;
+            double D=Gap.Size(), R=T.Radius+32*BodyScale;
+            if (D<R) Pos+=Gap.GetSafeNormal()*(R-D);
+        }
+        if (Speed.Size()>12) Turn(Speed,12);
+        double Floor=Valley->HeightAt(Pos), Water=Valley->River(Pos);
+        if (Mode!=EMove::Swim)
+        {
+            if (Water-Floor>WadeLimit && Pos.Z<Water) { Mode=EMove::Swim; Speed*=.4; Lift=0; }
+            else if (Airborne())
+            {
+                if (Pos.Z<=Floor && Lift<=0)
+                {
+                    Pos.Z=Floor;
+                    Landing=FMath::Clamp(-Lift/1100,0.,1.);
+                    if (Lift < -500)
+                    {
+                        double Impact=FMath::Clamp((-Lift-500)/800,0.,1.);
+                        Recovery=.2+.4*Impact;
+                        Speed*=.85-.5*Impact;
+                    }
+                    Lift=0;
+                    Mode=EMove::Idle;
+                }
+            }
+            else if (Pos.Z-Floor>31) Mode=EMove::Fall;
+            else Pos.Z=Floor;
+        }
+        // Limit the initial dip on steep entries and after switching from
+        // a larger character in deep water.
+        if (Mode==EMove::Swim)
+            Pos.Z=FMath::Max3(Pos.Z,Floor,Water-WadeLimit);
+    }
+    Pos.X=FMath::Clamp(Pos.X,-19000.,19000.);
+    Pos.Y=FMath::Clamp(Pos.Y,-19000.,19000.);
+    Energy=FMath::Clamp(Energy,0.,1.);
+    if (Energy<=0) Tired=true;
+    else if (Energy>=.15) Tired=false;
+    SetActorLocationAndRotation(Pos,FRotator(0,Heading,0));
+    Animate(Dt,(Pos-Start).Size2D());
+    UpdateCoat(Dt);
+}

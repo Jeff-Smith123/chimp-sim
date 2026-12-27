@@ -1,0 +1,456 @@
+"""The riverbank fig study. Local metres use the valley's X, up, Z convention.
+
+One 20 m square at the starting bank. Keep the regional random streams,
+heightfield and all of the existing climbable geometry independent of it.
+"""
+import numpy as np
+from scipy.ndimage import gaussian_filter
+import cv2
+if __package__:
+    from .canopy import on_bark
+else:
+    from canopy import on_bark
+
+up = np.array([0., 1., 0.])
+tau = np.pi * 2
+origin = np.array([-3., -8.])  # metres, shared with M_ForestFloor
+extent = 20.
+fig = 1616
+
+
+def unit(x):
+    return x / np.maximum(np.linalg.norm(x, axis=-1, keepdims=True), 1.e-10)
+
+
+def radial(a):
+    return np.array([np.sin(a), 0., np.cos(a)])
+
+
+def track(d):
+    """Signed bend of the game trail measured to the right of the spawn."""
+    return 1.92*np.exp(-((d-4.18)/2.07)**2) + .57*np.exp(-((d-8.14)/3.15)**2) + .17*np.sin(d*1.7)
+
+
+def width(d):
+    return .58 + .18*np.cos(.71*d+.84) + .09*np.cos(d*2.35-.73)
+
+
+def venation(out):
+    """Sixteen leaf vein networks. The same relief drives the normal,
+    waxy cuticle and chlorophyll loss, including ragged decaying margins."""
+    rng=np.random.default_rng(5311)
+    n=512
+    u=(np.arange(n)+.5)/n
+    y,x=np.meshgrid(u,2*u-1,indexing='ij')
+    atlas=np.zeros((4*n,4*n,3),np.uint8)
+    normals=np.zeros_like(atlas)
+    for index in range(16):
+        def noise(k):
+            field=gaussian_filter(rng.normal(size=x.shape),k)
+            return field/max(field.std(),1.e-9)
+        blotch=noise(9.)
+        speck=noise(1.67)
+        grain=noise(.41)
+        rib=.009*np.sin(y*14.+index)*np.sin(np.pi*y)
+        radius=np.abs(x-rib)
+        central=np.exp(-(radius/(.039-.032*y))**2)
+        distance=y+np.sign(x)*rng.uniform(-.023,.023)-radius*.19-radius**3*.058
+        distance=distance*rng.uniform(7.,13.)+.041*blotch+.19*np.sin(8*y+index)
+        veins=np.exp(-(np.sin(np.pi*distance)/.115)**2)*(1.-.65*radius)
+        fine=np.exp(-(np.sin(np.pi*(distance*2.93+1.53*radius+.064*speck))/.18)**2)
+        wrinkle=(.084*blotch+.029*speck+.007*grain)
+        height=central*.96+.31*veins+.047*fine+wrinkle+.021*grain
+        gy,gx=np.gradient(height)
+        # Heights are authored in the local UV orientation of each folded
+        # blade. The narrow central ridge stays rounded down the leaf.
+        normal=unit(np.stack([-1.42*gx,-.94*gy,np.ones_like(x)],2))
+        rim=np.clip((radius-.76+wrinkle*1.13)*3.2,0,1)
+        spotting=np.clip((blotch+.48*speck+.27*grain-1.91)*2.7,0,1)
+        holes=np.clip(.9*spotting+.46*rim+.42*np.maximum(0,rim*blotch),0,1)
+        ribs=np.clip(.81*central+.44*veins+.17*fine,0,1)
+        pigment=np.clip(.5+.074*speck+.049*grain+.11*blotch-.27*holes,0,1)
+        a,b=divmod(index,4)
+        at=np.s_[a*n:(a+1)*n,b*n:(b+1)*n]
+        atlas[at]=np.rint(np.stack([holes,ribs,pigment],2)*255).astype(np.uint8)
+        normals[at]=np.rint((.5+.5*normal[:,:,::-1])*255).astype(np.uint8)
+    for key,a in [('Lamina',atlas),('LaminaNormals',normals)]:
+        if not cv2.imwrite(str(out/(key+'.png')),a):
+            raise IOError(key)
+
+
+def trail_map(out, spawn, rng):
+    # Sample the exact plant exclusion field, with disturbances in metres.
+    # Red is exposed mineral soil, green is damp soil, blue is leaf drift.
+    n = 1024
+    scale = extent / n
+    u = (np.arange(n)+.5)*scale
+    x,z = np.meshgrid(u+origin[0]-spawn[0], u+origin[1]-spawn[2])
+    def noise(radius):
+        field = gaussian_filter(rng.normal(size=x.shape), radius/scale)
+        return field/field.std()
+    cloud = noise(.22)
+    grains = noise(.024)
+    scatter = noise(.067)
+    margin = np.clip(np.minimum(u,extent-u)*1.4-.16,0,1)
+    fade = np.outer(margin,margin) * np.clip((z+.88)*1.26,0,1) * np.clip((12.7-z)*.43,0,1)
+    dist = abs(-x-track(z)) - width(z)
+    edge = dist + .082*cloud + .067*scatter + .033*grains
+    bare = np.clip(.63-1.9*edge,0,1)
+    damp = np.clip(.29+.16*cloud-.12*scatter+.056*grains-.17*z/5,0,1)
+    drift = np.exp(-((edge-.41)/.55)**2)*np.clip(.61+.21*cloud+.14*scatter,0,1)
+    data = np.stack([drift,damp*bare,bare],axis=2)*fade[:,:,None]
+    assert np.all(data[[0,-1]] == 0) and np.all(data[:,[0,-1]] == 0)
+    if not cv2.imwrite(str(out/'FigFloor.png'),np.rint(255*data).astype(np.uint8)):
+        raise IOError('Failed to write ground masks')
+
+
+def open_trail(models, spawn):
+    # Thin just the movable ground scatter. Retain all trunks, roots, crowns
+    # and large deadwood so that the original routes and grips stay valid.
+    soft = {'fern','grass','shoot','herb','tuft','shrub','litter','sapling','sapleaf','palm',
+            'fern_02','nettle_plant','shrub_sorrel_01','periwinkle_plant','dry_branches_medium_01'}
+    removed=0
+    for i,(name,mesh,rows) in enumerate(models):
+        if name=='rock_moss_set_01':
+            # A small cluster of automatic bank rocks intrudes into the
+            # worn corridor. Keep the grouping on either side of it.
+            side,d=spawn[0]-rows[:,3],rows[:,11]-spawn[2]
+            border=(side>2.04)&(side<3.44)&(d>1.62)&(d<3.8)
+            removed+=border.sum()
+            models[i]=(name,mesh,rows[~border])
+            continue
+        if name not in soft:
+            continue
+        x,z = rows[:,3],rows[:,11]
+        d,side = z-spawn[2],spawn[0]-x
+        reach = np.hypot(rows[:,0],rows[:,8])
+        limit = .7 if name in ('palm','sapling','sapleaf') else .12 if name in ('shoot','tuft','grass','litter') else .44
+        edge = abs(side-track(d)) - width(d)
+        worn = edge < np.minimum(1.22,limit*reach)+.11*np.sin(d*13+side*11)
+        front = (d<3.85) & (abs(side-(.9+.30*d))<.72+.51*reach)
+        # Let some short plants grow through in the foreground.
+        if name in ('shoot','tuft','grass','litter'):
+            front &= reach>1.21
+        clear = (d>-.73) & (d<11.68) & (worn | front) & (abs(side)<5.)
+        removed+=clear.sum()
+        models[i]=(name,mesh,rows[~clear])
+    return removed
+
+
+def blade(m, base, vec, width, bow, roll, colour, rng, sway=.91, n=8, fall=False):
+    """Closed outline, curled margin, folded midrib and a tapered drip tip.
+    Each vertex carries distance from the petiole for the wind material.
+    """
+    unit_d = unit(vec)
+    flat = unit(np.cross(vec,up))
+    side = flat*np.cos(roll)+np.cross(unit_d,flat)*np.sin(roll)
+    normal = unit(np.cross(side,unit_d))
+    t = np.linspace(0,1,n+1)[:,None]
+    s = np.array([-1.,-.53,0.,.53,1.])[None,:]
+    span = width*.5*np.maximum(.021, np.sin(np.pi*t)**.68*(1.21-.43*t))
+    if n>=7:
+        span[-2] *= .56
+    if fall and rng.random()<.42:
+        span[-3] *= rng.uniform(.44,.8)
+    w = s*span*(1.+rng.normal(0,.072 if fall else .034,(n+1,5)))
+    if fall:
+        # The blade often tears first along the side veins. Bite one edge
+        # into the outer half of the fold while preserving its winding.
+        j=1+int(abs(base[0]*18.+base[2]*27.))%(n-1)
+        i=4 if base[0]%1>.5 else 0
+        w[j,i]=w[j,1 if i==0 else 3]*1.12
+    bend = (.18*s*s+.14*s*np.sin(6*t)+.087*abs(s))*span
+    bend += (s*s*span)*rng.uniform(.042,.27)*np.sin(13*t+rng.uniform(0,6))
+    bend += w*(t-.25)*rng.uniform(-.44,.44)
+    if fall:
+        bend += width*(.22*s*s+.17*t**4)*rng.uniform(-.26,1.13)
+    spine=base+t*vec+4*t*(1-t)*(up*bow+flat*width*rng.uniform(-.14,.14))
+    p=spine[:,None,:]+w[:,:,None]*side+bend[:,:,None]*normal
+    normals=unit(np.cross(np.gradient(p,axis=1),np.gradient(p,axis=0)))
+    # Stable atlas choice, independent of how many other plants are built.
+    tile=int(abs(np.dot(base,[93.717,41.235,22.549])+width*182.))%16
+    uv=(np.stack(np.broadcast_arrays(.5+.48*s,.019+.962*t),2)+[tile%4,tile//4])/4
+    c=np.zeros(p.shape[:2]+(4,))
+    c[:,:,:3]=np.array(colour)*((.81+.19*t)*(.955-.063*s*s))[:,:,None]
+    c[:,:,3]=t*sway if not fall else (tile%5)*.19+.064
+    m.grid(p,normals,uv,np.clip(c,0,1))
+    return p
+
+
+def fig_surface(models, tree):
+    """A position sampler on the placed bole, including its rotation and lean."""
+    for kind,mesh,rows in models:
+        if kind!='trunk':
+            continue
+        index=np.where(abs(rows[:,3]-tree[0])+abs(rows[:,11]-tree[2])<.0001)[0]
+        if not index.size:
+            continue
+        transform=rows[index[0],:12].reshape(3,4)[:,:3]
+        turn=np.arctan2(transform[0,2],transform[0,0])
+        pts=np.array(mesh.p[:21*33]).reshape(21,33,3)
+        return lambda y,a:on_bark(pts,y/transform[1,1],a-turn)@transform.T
+    raise ValueError('Missing anchor tree in source valley')
+
+
+def flanges(wood, details, base, surface, ground, rng):
+    """Thin, fluted buttress walls merging into sinuous surface roots."""
+    r=rng.uniform
+    for k,(angle,length,rise,lean) in enumerate([
+        (1.78,2.99,3.18,-.43),(2.35,2.39,2.32,.45),(3.13,3.16,3.87,.44),
+        (4.21,2.54,2.17,-.26),(5.32,2.98,2.81,.29),(.63,2.33,1.88,-.26)]):
+        direction,side=radial(angle),radial(angle+tau/4)
+        t=np.linspace(0,1,47)[:,None]
+        s=np.linspace(-1,1,39)[None,:]
+        # Two weathered faces meet at a rounded, wandering ridge. Sweep the
+        # cross section all the way under the measured ground on both sides.
+        ridge=rise*(1-t)**3.15+.34*(1-t)+.095*np.sin(t*12.5+k*.64)*(1-t)
+        ridge+=.087*np.sin(5*t+k)*np.sin(t*np.pi)
+        h=ridge*(1.-np.abs(s)**1.54)-.29*np.abs(s)**3-.092*t**7
+        h+=.062*np.sin(7*s+5*t+k)*np.sin(t*tau)*(1.-abs(s))
+        breadth=(.123+.213*(1-t)**2+.12*t**2)*(.76+.18*np.sin(t*14+k))
+        wave=lean*np.sin(np.pi*t)*t+.052*np.sin(t*10.+k*4.3)
+        offset=wave+breadth*s*(.54+.89*abs(s)**3)
+        offset+=.02*np.sin(t*18.+k+h*3.1+s*8.)+.042*np.sin(2*h+t*6+k)
+        offset+=.009*np.cos(15*h+13*t+3*s+k)*s
+        dist=.48+t*(length-.48)+.22*s*s*(1.-t)
+        p=dist[:,:,None]*direction+offset[:,:,None]*side
+        floor=ground(base[0]+p[:,:,0],base[2]+p[:,:,2])-base[1]
+        p[:,:,1]=h+floor
+        normals=unit(np.cross(np.gradient(p,axis=1),np.gradient(p,axis=0)))
+        if np.mean(normals[:,19,1])<0: normals=-normals
+        # Keep physical UV density near the sloped top and on the vertical
+        # surfaces. The arc across both faces follows the growth direction.
+        u=dist*.54+.049*np.sin(h*2.61+t*4.4)
+        v=-h*.51+.07*t-.14*s
+        uv=np.stack([u,v],2)
+        c=np.empty(p.shape[:2]+(4,))
+        c[:,:,:3]=np.clip((.73+.1*np.cos(8*t+7*s+k))*(.57+.45*np.clip(h*2.7,0,1)),.24,1)[:,:,None]*[1.,.99,.98]
+        c[:,:,3]=np.clip(1.-abs(s)*2.6+.25*np.sin(4*t+k),0,1)
+        wood.grid(p,normals,uv,c)
+        # Roots emerge from the toe and divide. Embed their ends under the
+        # actual triangles to avoid hovering between the large terrain cells.
+        for branch in (-1,1):
+            t=np.linspace(0,1,19)
+            root_start=p[-13,19]
+            q=root_start+(direction+side*branch*r(.37,.92))*t[:,None]*r(.82,1.6)
+            q+=side*(.073*np.sin(11*t))[:,None]
+            q[:,1]=ground(base[0]+q[:,0],base[2]+q[:,2])-base[1]+.052-.23*t**2+.046*np.sin(9*t)
+            start=len(wood.color)
+            wood.tube(q,.124*(1.-t)**1.3+.008,11,.74,.15)
+            wood.color[start:]=np.asarray(wood.color[start:])*[1.,1.,1.,.27]
+        # Fused aerial roots follow the same irregular bark samples down.
+        heights=np.linspace(r(5.2,7.3),.14,63)
+        a=angle+.18*np.sin(.79*heights+.4*k)+.06*np.sin(2.*heights)
+        vine=np.stack([surface(y,b) for y,b in zip(heights,a)])
+        t=np.linspace(0,1,len(a))
+        vine += np.stack([radial(b) for b in a])*(.056+.138*t**4)[:,None]
+        start=len(wood.color)
+        wood.tube(vine,.061+.073*t**2+.014*np.sin(14*t+k),13,r(.63,.91),.12)
+        wood.color[start:]=np.asarray(wood.color[start:])*[1.,.99,.94,.19]
+        for j in (-1,1):
+            pos=vine+side*(.079*j+.048*np.sin(heights*3))[:,None]+direction*.033
+            details.tube(pos,np.linspace(.013,.032,len(a)),7,.78,.09)
+
+
+def climb(details, foliage, accents, surface, rng):
+    r=rng.uniform
+    # Long hanging liana anchored twice. Lateral sine waves break the even
+    # curve of its own weight. Smaller strands hang free of the trunk.
+    for i,(low,x,y,a,b,slack) in enumerate([
+        (1.63,5.1,6.18,1.52,2.9,.89),(.77,3.91,5.32,2.06,2.25,1.21),
+        (2.97,4.71,5.6,2.71,3.58,.67),(1.18,2.37,4.36,3.68,3.59,.82)]):
+        t=np.linspace(0,1,75)[:,None]
+        first,last=surface(x,a),surface(y,b)
+        centre=first+(last-first)*t
+        swing=np.sin(t*np.pi)
+        centre+=swing*(slack*radial((a+b)*.5)+.124*np.sin(t*11+i)*radial(a+np.pi*.5))
+        centre[:,1]+=(low-(x+y)/2)*swing[:,0]
+        centre+=.037*swing*np.sin(t*20+i)*radial(b)
+        thick=r(.013,.029)
+        details.tube(centre,(1.+.16*np.sin(17*t[:,0]))*thick,9,.86,.09)
+        # A much finer stem twines around the woody support.
+        phase = t*10*np.pi
+        mate=centre+thick*1.2*(np.cos(phase)*radial(a)+np.sin(phase)*radial(a+np.pi/2))*swing
+        details.tube(mate,np.full(len(t),.0049),6,.71)
+        for j in range(5,69,3):
+            if rng.random()>.61:
+                continue
+            axis=radial(r(0,tau))
+            blade(foliage,mate[j],axis*r(.11,.24)+up*r(-.093,.1),r(.068,.144),.026,r(-.92,.91),
+                  np.array([.097,.181,.047])*r(.7,1.3),rng,.53,7)
+    for i in range(10):
+        # Ferns and epiphytes rooted in a shaded crevice.
+        a=r(1.63,3.91)
+        origin=surface(r(.87,5.81),a)
+        for j in range(rng.integers(6,14)):
+            v=radial(a+r(-1.09,1.09))
+            length=r(.19,.57)
+            blade(foliage,origin,v*length+up*r(-.22,.22),length*r(.126,.27),r(.061,.195),r(-.72,.73),
+                  np.array([.107,.198,.052])*r(.63,1.36),rng,.83,11)
+    # Earth tubes fork along the surface of the host tree. Not floating
+    # straight cylinders between endpoints that may have different radii.
+    for k in range(4):
+        heights=np.linspace(-.04,r(1.08,2.72),88)
+        phase=r(0,tau)
+        a=2.66+(-1)**k*.024*k+.034*np.sin(8*heights+phase)+.029*np.sin(3*heights+k)
+        a+=.006*np.sin(33*heights+phase)+(.37 if k>1 else 0.)*np.maximum(heights-.64,0.)
+        points=np.stack([surface(h,b) for h,b in zip(heights,a)])
+        radii=(.012+.013*rng.random(len(a)))*np.linspace(1.,.66,len(a))
+        start=len(accents.p)
+        accents.tube(points,radii,7,.89,.17)
+        accents.color[start:]=np.asarray(accents.color[start:])*[.29,.115,.049,.013]
+    # Shelf fungi with pale rims and ochre rings on a damp scar.
+    for j in range(16):
+        a=r(1.84,2.17) if j<10 else r(3.26,3.44)
+        at=surface(r(.42,1.57) if j<10 else r(1.68,2.37),a)-.014*radial(a)
+        size=r(.049,.153)
+        t=np.linspace(-1.43,1.43,21)[None,:]
+        s=np.array([.036,.24,.55,.73,.85,.95,1.,.98,.74,.39,.06])[:,None]
+        distance=size*s*(1.+.078*np.sin(6*t)+.053*np.cos(9*t+j))
+        p=at+distance[:,:,None]*(np.cos(t)[:,:,None]*radial(a)+np.sin(t)[:,:,None]*radial(a+tau/4))
+        p[:,:,1]+=size*(np.array([.17,.19,.17,.15,.126,.096,.064,-.012,-.05,-.09,-.11])[:,None]+.051*np.sin(7*t+j)*s)
+        normals=unit(np.cross(np.gradient(p,axis=1),np.gradient(p,axis=0)))
+        if normals[1,10,1]<0: normals=-normals
+        col=np.array([[.092,.05,.031],[.23,.102,.042],[.13,.064,.032],[.29,.14,.061],
+                      [.18,.086,.041],[.43,.26,.14],[.59,.481,.288],[.42,.29,.166],
+                      [.29,.196,.115],[.159,.102,.061],[.077,.045,.03]])
+        uv=np.stack(np.broadcast_arrays((t+1.43)/2.86,np.linspace(0,1,len(s))[:,None]),2)
+        accents.grid(p,normals,uv,np.c_[col*r(.61,1.15),np.full(len(s),.29)][:,None,:])
+
+
+def saplings(wood, leaves, rng, ground, base):
+    """Asymmetric side shoots with alternately attached, pendent blades."""
+    r=rng.uniform
+    for idx,(d,side,h) in enumerate([
+        (3.15,.33,2.67),(4.74,-.18,1.21),(6.72,2.16,3.78),(3.29,4.77,1.93),
+        (8.16,2.32,1.37),(7.6,4.64,1.79),(1.93,-1.97,2.36),(4.86,-2.11,3.11),
+        (8.35,-2.81,2.22),(9.73,3.82,2.66),(6.04,6.24,3.44),(4.1,7.22,1.44),
+        (5.75,-4.96,2.71),(9.36,-5.1,3.17),(7.74,6.73,3.36),(8.96,.87,2.12)]):
+        origin=np.array([-side,ground(base[0]-side,base[2]+d)-base[1],d])
+        lean=radial(r(0,tau))*.155+up
+        t=np.linspace(0,1,15)[:,None]
+        shoot=origin+h*t*(lean+.038*np.sin(7*t+idx)*radial(idx))-.15*up
+        wood.tube(shoot,h*(.012+.012*(1-t[:,0])**1.67)*.68,9,r(.62,.97),.12)
+        for j in range(4,15):
+            if j<8 and r(0,1)>.51: continue
+            a=idx*4.+j*2.39996+r(-.69,.69)
+            axis=radial(a)
+            reach=r(.18,.59)*np.sqrt(h)
+            t=np.linspace(0,1,rng.integers(5,9))[:,None]
+            twig=shoot[j]+reach*(axis*t+up*(t*r(.23,.67)+t*(1-t)*.39))
+            twig+=.022*np.sin(6*t)*radial(a+1.57)
+            wood.tube(twig,.004+reach*(1-t[:,0])*.012,6,.74,.04)
+            for p in range(1,len(twig)):
+                new=(j>11 and p>=len(twig)-2)
+                v=radial(a+(-1)**p*r(.53,1.41))
+                size=r(.143,.362)*(.73 if new else 1.)
+                vec=size*(v+up*r(-.87,.23))
+                green=np.array([.061,.126,.043])
+                if new:green=np.array([.25,.103,.043]) if idx%3==1 else np.array([.15,.246,.079])
+                blade(leaves,twig[p],vec,size*r(.29,.57),size*r(.1,.37),r(-.94,.94),green*r(.66,1.21),rng,.92,7)
+
+
+def fruit(m, centre, size, rng):
+    # Pear-shaped receptacle, darker ostiole and narrowing neck, irregular
+    # pigmentation as fallen figs ripen. Dimensions are in metres.
+    a=rng.uniform(0,tau)
+    side=radial(a)
+    axis=unit(up*rng.uniform(-.52,.84)+side)
+    along=radial(a+np.pi/2)
+    third=np.cross(axis,along)
+    u=np.linspace(0,tau,14)[None,:]
+    t=np.array([-.96,-1.,-.94,-.79,-.56,-.14,.21,.56,.86,1.07,1.22,1.27])[:,None]
+    radius=np.array([.016,.107,.346,.628,.854,1.,.968,.817,.54,.28,.152,.023])[:,None]
+    q=radius*(1.+.031*np.cos(5*u)+.023*np.sin(3*u+t))
+    p=centre+size*(t[:,:,None]*axis+q[:,:,None]*(np.cos(u)[:,:,None]*along+np.sin(u)[:,:,None]*third))
+    normals=unit(np.cross(np.gradient(p,axis=1),np.gradient(p,axis=0)))
+    normals[:,0]=normals[:,-1]=unit(normals[:,0]+normals[:,-1])
+    uv=np.stack(np.broadcast_arrays(u/tau,t*.42+.45),2)
+    col=np.array([[.328,.068,.013],[.39,.15,.029],[.13,.016,.008],[.124,.087,.024],[.241,.14,.033],
+                  [.077,.021,.013],[.17,.18,.052]])[rng.integers(7)]
+    value=np.clip(.23+.75*(normals[:,:,1]+.68),.19,1.2)
+    c=col*value[:,:,None]*(1.+rng.normal(0,.105,p.shape))
+    c[:2]*=.19
+    c[-2:]=[.086,.066,.028]
+    m.grid(p,normals,uv,np.dstack([np.clip(c,0,1),np.full(p.shape[:2],.9)]))
+
+
+def floor_detail(litter, wood, forms, base, ground, rng):
+    r=rng.uniform
+    # Taper the fan of a fallen leaf into a fine petiole and press the low
+    # points onto the actual terrain triangle. Some windrows overlap.
+    def height(x,z):
+        return ground(base[0]+x,base[2]+z)-base[1]
+    tones=np.array([[.216,.104,.046],[.38,.21,.066],[.12,.061,.03],[.302,.16,.043],
+                    [.141,.134,.035],[.081,.056,.027],[.25,.129,.073],[.083,.12,.041]])
+    for i in range(1430):
+        d=r(.19,10.76)
+        side=track(d)+(-1)**i*(width(d)+r(-.26,.9)+.21*np.sin(d*2.7))
+        if i%3==0:
+            d=r(.44,9.71)
+            side=r(-3.4,6.48)
+        if i%5==0:
+            d=rng.normal(4.38,.94)
+            side=rng.normal(3.19,1.04)
+        if np.hypot(side-4.35,d-5.87)<.96:continue
+        q=np.array([-side,height(-side,d),d])
+        axis=radial(r(0,tau))
+        size=r(.047,.178) if i%9 else r(.19,.379)
+        colour=tones[rng.integers(len(tones))]*r(.37,.94)
+        n=len(litter.p)
+        p=blade(litter,q,axis*size,size*r(.32,.61),r(-.009,.012),r(-.34,.34),colour,rng,0.,11,True)
+        terrain=height(p[:,:,0],p[:,:,2])
+        p[:,:,1]+=np.max(terrain-p[:,:,1]) + r(.0006,.0031)
+        litter.p[n:]=p.reshape(-1,3)
+        if i%5==0:
+            a=p[0,2]
+            wood.tube([a,a-axis*.044+up*.006,a-axis*.059-up*.014],[.0019,.0014,.0009],4,.93)
+    # Finer debris around the edge. Branches have a taper and one broken fork.
+    for i in range(77):
+        d=r(.49,10.7)
+        side=track(d)+(-1)**i*(width(d)+r(-.24,1.94))
+        t=np.linspace(0,1,10)
+        axis=radial(r(0,tau))
+        q=np.array([-side,0,d])+t[:,None]*axis*r(.18,.91)
+        q+=np.sin(t*6.6)[:,None]*radial(i)*.028
+        radius=r(.006,.028)*(1.2-t)
+        q[:,1]=height(q[:,0],q[:,2])+radius*.42+.013*np.sin(t*7+i)
+        wood.tube(q,radius,7,r(.57,.97),.14)
+        wood.tube([q[3],q[4]+radial(i)*.049+up*.016,q[5]+radial(i)*.115+up*.029],
+                  radius[[4,6,9]],6,.63)
+    occupied=[]
+    for d,side,n in [(4.39,3.16,12),(3.71,2.93,7),(4.93,2.79,8),(3.14,3.48,4),
+                     (5.84,2.11,5),(4.15,4.87,13),(6.13,3.18,9),(3.37,1.75,4)]:
+        for _ in range(n):
+            x,z=rng.normal([-side,d],.236)
+            radius=r(.014,.033)
+            if any(np.hypot(xx-x,zz-z)<size+radius for xx,zz,size in occupied):continue
+            occupied.append((x,z,radius))
+            fruit(forms,np.array([x,height(x,z)+.835*radius,z]),radius,rng)
+
+
+def populate(Model, add, models, seed, spawn, trees, floor_at, out):
+    """Build a single study beside tree 1616. Append meshes after every old
+    prototype so that their instancing seeds and asset names remain stable.
+    """
+    base=trees[fig,:3].astype(float)
+    assert np.linalg.norm(base-spawn-[-4.35,.47,5.87])<.032, 'Check the starting bank'
+    trail_map(out, spawn, np.random.default_rng(seed+308))
+    venation(out)
+    removed=open_trail(models, spawn)
+    wood,cord,canopy,litter,forms,shoots=[Model() for _ in range(6)]
+    bark=fig_surface(models,base)
+    flanges(wood,cord,base,bark,floor_at,np.random.default_rng(seed+149))
+    climb(cord,canopy,forms,bark,np.random.default_rng(seed+318))
+    # Put attachments and the forest floor in a common local frame.
+    for mesh in (wood,cord,canopy,forms):
+        mesh.p=list(np.asarray(mesh.p)+base-spawn)
+    saplings(shoots,canopy,np.random.default_rng(seed+475),floor_at,spawn)
+    floor_detail(litter,shoots,forms,spawn,floor_at,np.random.default_rng(seed+207))
+    for kind,m in [('figwood',wood),('figcord',cord),('figleaf',canopy),('figfall',litter),
+                   ('figform',forms),('figtwig',shoots)]:
+        pts=np.array(m.p)+spawn
+        assert np.all((pts[:,[0,2]]>=origin) & (pts[:,[0,2]]<=origin+extent)),kind
+        add(kind,m,*[np.array([c]) for c in spawn],0.,1.,1.,1.)
+    print('Kibale study:',removed,'understory instances cleared and',
+          sum(len(m.f) for m in (wood,cord,canopy,litter,forms,shoots)),'new source triangles')

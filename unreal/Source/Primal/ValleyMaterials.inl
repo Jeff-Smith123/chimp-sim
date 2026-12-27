@@ -1,0 +1,573 @@
+// Included inside PrimalBake. The textures are generated or imported once,
+// then referenced by cooked assets. No file access in the shipped runtime.
+constexpr const TCHAR* ScanNames[]={
+    TEXT("rock_moss_set_01"),TEXT("tree_stump_01"),TEXT("dead_tree_trunk_02"),
+    TEXT("rock_moss_set_02"),TEXT("rock_face_02"),TEXT("root_cluster_01"),TEXT("dry_branches_medium_01")
+};
+constexpr const TCHAR* LeafNames[]={
+    TEXT("fern_02"),TEXT("nettle_plant"),TEXT("periwinkle_plant"),TEXT("shrub_sorrel_01")
+};
+constexpr const TCHAR* FigNames[]={
+    TEXT("figleaf"),TEXT("figfall"),TEXT("figform"),TEXT("figwood"),TEXT("figtwig")
+};
+bool IsLeafScan(const FString& Name)
+{
+    for (auto* Plant:LeafNames) if (Name==Plant) return true;
+    return false;
+}
+bool IsSolidScan(const FString& Name)
+{
+    for (auto* Scan:ScanNames) if (Name==Scan) return true;
+    return false;
+}
+
+UTexture2D* ValleyTexture(FString Name,bool Normal=false)
+{
+    const bool LeafScan=IsLeafScan(Name);
+    const bool Shore=Name==TEXT("Waterline");
+    const bool Trail=Name==TEXT("FigFloor");
+    const bool Veins=Name==TEXT("Lamina");
+    const bool Atlas=Name==TEXT("Botany") || Name==TEXT("Canopy") || Veins || Trail || Shore || (LeafScan && !Normal);
+    FString Suffix=Normal?TEXT("_nor_dx"):TEXT("_Diffuse");
+    FString Key=TEXT("Environment/T_")+Name+(Atlas?FString():Suffix);
+    // Loading a previous version of a material can also load its obsolete
+    // textures. Only reuse maps that were imported during this bake.
+    static TMap<FString,TWeakObjectPtr<UTexture2D>> Imported;
+    if (auto* Existing=Imported.FindRef(Key).Get()) return Existing;
+    FString File=FPaths::ProjectDir()/(Atlas?FString(TEXT("Intermediate/Valley/"))+Name+TEXT(".png"):TEXT("../assets/forest/")+Name+Suffix+TEXT(".jpg"));
+    if (Name==TEXT("Ripples") || Name==TEXT("Contacts") || Name.EndsWith(TEXT("Normals")) || Name.EndsWith(TEXT("_orm")))
+        File=FPaths::ProjectDir()/TEXT("Intermediate/Valley")/(Name+TEXT(".png"));
+    if (LeafScan)
+        File=FPaths::ProjectDir()/TEXT("Intermediate/Valley")/(Name+(Normal?TEXT("_nor_dx.png"):TEXT("_leaf.png")));
+    if (IsSolidScan(Name))
+        File=Normal?FPaths::ProjectDir()/TEXT("Intermediate/Valley")/(Name+TEXT("_nor_dx.png")):
+            FPaths::ProjectDir()/TEXT("../assets/forest")/Name/TEXT("textures")/(Name+TEXT("_diff_2k.jpg"));
+    FImage Image;
+    if (!FImageUtils::LoadImage(*File,Image)) UE_LOG(LogTemp,Fatal,TEXT("Missing %s"),*File);
+    auto* T=Asset<UTexture2D>(Key);
+    T->Source.Init(Image);
+    T->SRGB=!Normal && !Shore && !Trail && !Veins && Name!=TEXT("Contacts") && !Name.EndsWith(TEXT("_orm"));
+    if (Trail) { T->AddressX=TA_Clamp; T->AddressY=TA_Clamp; }
+    T->CompressionSettings=Normal?TC_Normalmap:TC_Default;
+    T->CompressionNoAlpha=!Atlas;
+    if (Shore)
+    {
+        // An exact RG byte pair is needed for millimetre water heights.
+        T->CompressionSettings=TC_VectorDisplacementmap;
+        T->MipGenSettings=TMGS_NoMipmaps;
+        T->Filter=TF_Bilinear;
+        T->AddressX=TA_Clamp;
+        T->AddressY=TA_Clamp;
+    }
+    if (Name==TEXT("Canopy") || (LeafScan && !Normal))
+    {
+        // Keep the fine sprays visible in distant crowns as mips average out
+        // the tiny gaps between leaves. Only the mask is rescaled.
+        T->bDoScaleMipsForAlphaCoverage=true;
+        T->AlphaCoverageThresholds=FVector4(0,0,0,LeafScan?.32:.37);
+    }
+    // Keep leaf silhouettes sharp as soon as the first camera becomes active.
+    T->NeverStream=Atlas || Name==TEXT("forest_leaves_03") || Name==TEXT("brown_mud_leaves_01");
+    T->LODGroup=Normal?TEXTUREGROUP_WorldNormalMap:TEXTUREGROUP_World;
+    T->PostEditChange();
+    Save(T);
+    Imported.Add(Key,T);
+    return T;
+}
+
+UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
+{
+    const bool Ground=Name==TEXT("ForestFloor"), Water=Name==TEXT("River");
+    const bool Branches=Name==TEXT("Branches");
+    const bool Buttress=Name==TEXT("figwood");
+    const bool Twig=Name==TEXT("figtwig");
+    const bool CutLeaf=Name==TEXT("figleaf") || Name==TEXT("figfall");
+    const bool Bark=Name==TEXT("Bark") || Branches || Buttress, Rock=Name==TEXT("Stone");
+    const bool Crown=Name==TEXT("Canopy");
+    const bool LeafScan=IsLeafScan(Name), SolidScan=IsSolidScan(Name);
+    const bool Leaves=Crown || LeafScan || Name==TEXT("Greenery") || Name==TEXT("Litter");
+    auto* M=Asset<UMaterial>(TEXT("Materials/M_")+Name);
+    M->SetUsageByFlag(MATUSAGE_InstancedStaticMeshes,!Ground && !Water);
+    // The commandlet runs without a viewport. Persist the shader usage
+    // before saving, since editor auto-detection happens after this bake.
+    M->SetUsageByFlag(MATUSAGE_Nanite,Ground || Rock || (Bark && !Branches) || SolidScan || CutLeaf || Twig || Name==TEXT("figform"));
+    if (CutLeaf || Twig || Name==TEXT("Bark")) M->SetUsageByFlag(MATUSAGE_Voxels,true);
+    M->TwoSided=true;
+    auto* D=M->GetEditorOnlyData();
+    // Some graph nodes do not export their C++ classes to game modules.
+    auto EngineInput=[&](const TCHAR* Path,int X,int Row){
+        auto* Type=LoadClass<UMaterialExpression>(nullptr,Path);
+        if (!Type) UE_LOG(LogTemp,Fatal,TEXT("Unavailable material input %s"),Path);
+        auto* E=NewObject<UMaterialExpression>(M,Type);
+        E->MaterialExpressionEditorX=X;
+        E->MaterialExpressionEditorY=Row;
+        M->GetExpressionCollection().AddExpression(E);
+        return E;
+    };
+    auto* UV=Node<UMaterialExpressionTextureCoordinate>(M,-1800,0);
+    auto* Tint=Node<UMaterialExpressionVertexColor>(M,-1800,180);
+    auto* Variation=!Ground && !Water?EngineInput(TEXT("/Script/Engine.MaterialExpressionPerInstanceRandom"),-1800,-230):nullptr;
+    auto* Point=Node<UMaterialExpressionWorldPosition>(M,-1800,360);
+    Point->WorldPositionShaderOffset=WPT_ExcludeAllShaderOffsets;
+    auto* Clock=Node<UMaterialExpressionTime>(M,-1800,550);
+    int Y=720;
+    auto Param=[&](FName Key){
+        auto* P=Node<UMaterialExpressionCollectionParameter>(M,-1800,Y);
+        Y+=140;
+        P->Collection=Fields;
+        P->ParameterName=Key;
+        P->ParameterId=Fields->GetParameterId(Key);
+        return P;
+    };
+    auto* ActorPos=Param(TEXT("Chimp"));
+    auto Code=[&](int X,int Row,const TCHAR* HLSL,ECustomMaterialOutputType Type=CMOT_Float3){
+        auto* C=Node<UMaterialExpressionCustom>(M,X,Row);
+        C->Description=Name;
+        C->Code=HLSL;
+        C->Inputs.Reset();
+        C->OutputType=Type;
+        return C;
+    };
+    auto Input=[](UMaterialExpressionCustom* C,FName Key,UMaterialExpression* E,int Output=0){
+        auto& I=C->Inputs.AddDefaulted_GetRef();
+        I.InputName=Key;
+        I.Input.Connect(Output,E);
+    };
+    int TY=-800;
+    auto Map=[&](FString AssetName,UMaterialExpression* Coord,bool Normal=false){
+        auto* S=Node<UMaterialExpressionTextureSample>(M,-850,TY);
+        TY+=330;
+        S->Texture=ValleyTexture(AssetName,Normal);
+        S->SamplerType=Normal?SAMPLERTYPE_Normal:!S->Texture->SRGB?SAMPLERTYPE_LinearColor:SAMPLERTYPE_Color;
+        S->Coordinates.Connect(0,Coord);
+        return S;
+    };
+    auto Coords=[&](const TCHAR* HLSL){
+        auto* C=Code(-1300,TY,HLSL,CMOT_Float2);
+        Input(C,TEXT("UV"),UV);
+        Input(C,TEXT("TimeSec"),Clock);
+        return C;
+    };
+    auto* Color=Code(-370,-330,TEXT("return Tint;"));
+    Input(Color,TEXT("Tint"),Tint);
+    Input(Color,TEXT("Point"),Point);
+    D->BaseColor.Connect(0,Color);
+    D->Roughness.UseConstant=true;
+    D->Roughness.Constant=.78f;
+    UMaterialExpressionTextureSample* Shore=nullptr;
+    UMaterialExpressionCustom* Wet=nullptr;
+    if (Ground || Water || SolidScan || Rock || (Bark && !Branches))
+    {
+        // 7 pixels per 150 cm cell. The origin is the centre of pixel
+        // 1024, exactly as in river_grove.shore_map.
+        auto* BankUV=Code(-1400,-960,TEXT("return (float2(-Point.y,Point.x)*(7./150.)+1024.5)/2048.;"),CMOT_Float2);
+        Input(BankUV,"Point",Point);
+        Shore=Map(TEXT("Waterline"),BankUV);
+        if (!Water)
+        {
+            Wet=Code(-660,1620,
+                TEXT("float h=dot(MapRG.xy,float2(6528.,25.5))-3200.;float2 p=Point.xy;")
+                TEXT("float edge=sin(p.x*.13+sin(p.y*.09))+sin(p.y*.21-p.x*.04)+.53*sin(p.y*.8+p.x*.63);")
+                TEXT("return MapRG.b*(1.-smoothstep(2.,26.,Point.z-h+edge*3.4));"),CMOT_Float1);
+            Input(Wet,"Point",Point);
+            Input(Wet,"MapRG",Shore);
+            Input(Color,"Wet",Wet);
+        }
+    }
+    if (SolidScan)
+    {
+        M->TwoSided=false;
+        auto* Maps=Map(Name+TEXT("_orm"),UV);
+        Input(Color,"Base",Map(Name,UV));
+        Input(Color,"Maps",Maps);
+        Input(Color,"Age",Variation);
+        Color->Code=TEXT("float3 tone=lerp(float3(.86,.89,.78),float3(1.12,.98,.85),Age);")
+            TEXT("return Base*lerp(.49,.91,Maps.r)*tone*lerp(1.,.47,Wet);");
+        D->Normal.Connect(0,Map(Name,UV,true));
+        D->Roughness.UseConstant=false;
+        auto* Film=Code(-350,135,TEXT("return lerp(clamp(R,.42,.95),.156+.142*R,Wet);"),CMOT_Float1);
+        Input(Film,"R",Maps,2);
+        Input(Film,"Wet",Wet);
+        D->Roughness.Connect(0,Film);
+        D->AmbientOcclusion.Connect(1,Maps);
+    }
+    if (Ground)
+    {
+        auto* A=Coords(TEXT("return UV*.39;"));
+        auto* B=Coords(TEXT("return float2(UV.x*.47+UV.y*.19,UV.y*.47-UV.x*.19);"));
+        auto* C=Coords(TEXT("return UV*.59;"));
+        auto* Factor=Code(-1040,1860,
+            TEXT("float2 u=Point.xy*.01; float n=sin(u.x*.91+sin(u.y*1.4))+sin(u.y*1.87+sin(u.x*2.4))+sin(dot(u,float2(.27,.51)))*1.3; ")
+            TEXT("float f=smoothstep(-1.22,1.32,n+.85*(Detail.g-Detail.r)+.33*sin(u.x*6.8+u.y*3.7)); return float3(f,smoothstep(.20,1.,Tint.r+.12*n),Tint.g);"));
+        Input(Factor,"Point",Point);
+        Input(Factor,"Tint",Tint);
+        auto* Mud=Map(TEXT("brown_mud_leaves_01"),A);
+        Input(Factor,"Detail",Mud);
+        Input(Color,"Mixes",Factor);
+        Input(Color,"Mud",Mud);
+        Input(Color,"Contacts",Map(TEXT("Contacts"),Coords(TEXT("return float2(-UV.y,UV.x)/384.+.5;"))));
+        auto* Curl=Coords(TEXT("return float2(UV.x*.466-UV.y*.23,UV.y*.466+UV.x*.23);"));
+        auto* Dry=Map(TEXT("dry_decay_leaves"),Curl);
+        auto* Litter=Map(TEXT("forest_leaves_03"),B);
+        auto* Deposit=Code(-710,2180,
+            TEXT("float2 p=Point.xy*.01;float valley=sin(dot(p,float2(.79,-.38))+sin(p.x*1.48))+sin(p.y*1.13);")
+            TEXT("float rim=1.-smoothstep(.08,.29,Old.g);return smoothstep(.30,1.37,valley+rim*.49+New.r*.84)*.85;"),CMOT_Float1);
+        Input(Deposit,"Point",Point);
+        Input(Deposit,"Old",Litter);
+        Input(Deposit,"New",Dry);
+        Input(Color,"Dry",Dry);
+        Input(Color,"Deposit",Deposit);
+        Input(Color,"Litter",Litter);
+        Input(Color,"Stones",Map(TEXT("river_small_rocks"),C));
+        Input(Color,"Dirt",Map(TEXT("forest_ground_04"),Coords(TEXT("return UV*.287;"))));
+        // Coordinates in the twenty metre plot in tools/kibale.py. The
+        // texture's black borders clamp to zero outside the study.
+        auto* Plot=Coords(TEXT("return (float2(-UV.y,UV.x)+float2(3.,8.))*.05;"));
+        auto* Trail=Map(TEXT("FigFloor"),Plot);
+        auto* Track=Coords(TEXT("return UV*.47;"));
+        auto* Soil=Map(TEXT("red_dirt_mud_01"),Track);
+        Input(Color,"Path",Trail);
+        Input(Color,"Clay",Soil);
+        Input(Color,"ActorPos",ActorPos);
+        for (FName K:{FName("HandL"),FName("HandR"),FName("FootL"),FName("FootR")}) Input(Color,K,Param(K));
+        Color->Code=TEXT("float3 p=Point.xyz-ActorPos.xyz;float shade=lerp(.33,1.,smoothstep(7.,94.,length(p*float3(1,1,.74))));")
+            TEXT("float4 pads[4]={HandL,HandR,FootL,FootR}; [unroll] for(int j=0;j<4;j++){float3 d=(Point.xyz-pads[j].xyz)*float3(1,1,1.65);float f=saturate(1.-dot(d,d)*pads[j].w);shade*=1.-.81*f*f;}")
+            TEXT("float3 leaves=lerp(Litter*1.18,Dry*float3(.88,1.11,1.08),Deposit);")
+            TEXT("float3 base=lerp(Mud*float3(.78,.74,.69),leaves,Mixes.x); base=lerp(base,Dirt*.76,saturate(Mixes.z+.24*Mixes.y));")
+            TEXT("base=lerp(base,Stones*float3(.54,.51,.43),Mixes.y*.91);")
+            TEXT("base=lerp(base,leaves,Path.b*.78); float3 soil=Clay*float3(.78,.67,.89)*lerp(1.,.55,Path.g);")
+            TEXT("base=lerp(base,soil,Path.r*(.87+.10*saturate(Clay.g*3.)));")
+            TEXT("return base*shade*Tint.b*Contacts.r*lerp(1.,.57,Wet);");
+        auto* Normal=Code(-320,400,
+            TEXT("float3 old=float3(B.x*.927-B.y*.375,B.x*.375+B.y*.927,B.z);")
+            TEXT("float3 dry=float3(D.x*.897+D.y*.443,D.y*.897-D.x*.443,D.z);")
+            TEXT("float3 under=lerp(lerp(A,lerp(old,dry,Deposit),max(W.x,Path.b*.78)),C,W.y);")
+            TEXT("return normalize(lerp(under*float3(1,1,.89),Clay*float3(.72,.72,1),Path.r));"));
+        Input(Normal,"Path",Trail);
+        Input(Normal,"Clay",Map(TEXT("red_dirt_mud_01"),Track,true));
+        Input(Normal,"Deposit",Deposit);
+        Input(Normal,"D",Map(TEXT("dry_decay_leaves"),Curl,true));
+        Input(Normal,"W",Factor);
+        Input(Normal,"A",Map(TEXT("brown_mud_leaves_01"),A,true));
+        Input(Normal,"B",Map(TEXT("forest_leaves_03"),B,true));
+        Input(Normal,"C",Map(TEXT("river_small_rocks"),C,true));
+        D->Normal.Connect(0,Normal);
+        D->Roughness.UseConstant=false;
+        auto* R=Code(-330,100,TEXT("float dry=.51+.16*W.x+.15*saturate(Soil.r*4.)-.10*W.y;return lerp(lerp(dry,.68,Path.r),.22+.12*Soil.r,max(Wet,Path.g));"),CMOT_Float1);
+        Input(R,"Path",Trail);
+        Input(R,"Wet",Wet);
+        Input(R,"W",Factor);
+        Input(R,"Soil",Mud);
+        D->Roughness.Connect(0,R);
+    }
+    if (Bark || Rock)
+    {
+        FString Layer=Bark?TEXT("tree_bark_03"):TEXT("mossy_rock");
+        Input(Color,"Base",Map(Layer,UV));
+        if (Rock) D->Normal.Connect(0,Map(Layer,UV,true));
+        if (Rock)
+        {
+            Color->Code=TEXT("return Base*Tint*.82*lerp(1.,.57,Wet);");
+            auto* Gloss=Code(-330,120,TEXT("return lerp(.79,.24,Wet);"),CMOT_Float1);
+            Input(Gloss,"Wet",Wet);
+            D->Roughness.UseConstant=false;
+            D->Roughness.Connect(0,Gloss);
+        }
+        else
+        {
+            D->Specular.UseConstant=true;
+            D->Specular.Constant=Branches?.21f:.29f;
+            D->Roughness.Constant=.86f;
+            Input(Color,"Detail",Map(TEXT("bark_brown_02"),Coords(TEXT("return UV*1.42;"))));
+            Input(Color,"Smooth",Map(TEXT("fever_tree_bark"),Coords(TEXT("return UV*.68;"))));
+            Input(Color,"Lichen",Map(TEXT("lichen_rock"),Coords(TEXT("return UV*1.26;"))));
+            Input(Color,"Velvet",Map(TEXT("moss_wood"),Coords(TEXT("return UV*.62;"))));
+            Input(Color,"UV",UV);
+            // Instance age selects a bark family. Contrast and moss then
+            // change continuously within the trunk. Warp only at a low
+            // frequency so that relief and colour remain registered.
+            auto* Grain=Coords(TEXT("return UV*1.073+.033*sin(UV.yx*3.4+Age*17.)+Age*4.29;"));
+            Input(Grain,"Age",Variation);
+            auto* Plates=Map(TEXT("bark_bluegum"),Grain);
+            auto* Speckle=Map(TEXT("japanese_hackberry_bark"),Grain);
+            Input(Color,"Age",Variation);
+            Input(Color,"Plates",Plates);
+            Input(Color,"Speckle",Speckle);
+            auto* Furrows=Code(-320,420,
+                TEXT("float2 n=lerp(A.xy*1.14,B.xy*1.28,smoothstep(.11,.39,Age));")
+                TEXT("n=lerp(n,D.xy*1.27,smoothstep(.41,.53,Age));n=lerp(n,E.xy*1.17,smoothstep(.71,.85,Age));")
+                TEXT("return normalize(float3(n+A.xy*.17,.91));"));
+            Input(Furrows,"A",Map(Layer,UV,true));
+            Input(Furrows,"B",Map(TEXT("bark_brown_02"),Coords(TEXT("return UV*1.42;")),true));
+            Input(Furrows,"D",Map(TEXT("bark_bluegum"),Grain,true));
+            Input(Furrows,"E",Map(TEXT("japanese_hackberry_bark"),Grain,true));
+            Input(Furrows,"Age",Variation);
+            D->Normal.Connect(0,Furrows);
+            Color->Code=TEXT("float3 p=Point.xyz*.01;float a=sin(p.x*.34+p.y*.45+Age*17.)+.47*sin(p.z*1.1+UV.x*5.); ")
+                TEXT("float b=sin(p.x*.67-p.y*.42+sin(p.z*.86))+.36*sin(p.z*2.+UV.x*13.); ")
+                TEXT("float3 wood=lerp(Base*float3(.63,.6,.58),Detail*1.15,smoothstep(.11,.39,Age));")
+                TEXT("wood=lerp(wood,Plates*float3(1.13,1.16,1.24),smoothstep(.41,.53,Age));")
+                TEXT("wood=lerp(wood,Speckle*float3(1.03,1.04,.94),smoothstep(.71,.85,Age));")
+                TEXT("wood=lerp(wood,min(Smooth,float3(.24,.27,.19)),.41*smoothstep(.21,1.26,a));")
+                TEXT("float l=smoothstep(.083,.19,Lichen.g+.045*b-.05*Age); ")
+                TEXT("float moss=smoothstep(.27,.61,Velvet.g*.89+Speckle.g*.33+.16*a+.091*b+Base.g-Base.r);")
+                TEXT("wood=lerp(wood,Lichen*float3(.94,.99,.88),l*.78); ")
+                TEXT("float3 result=lerp(wood,Velvet*float3(.34,.44,.31)+Speckle*.085,moss*.86)*Tint;");
+            if (Buttress)
+            {
+                Input(Color,"Ridge",Tint,4);
+                Color->Code+=TEXT("float tip=smoothstep(.43,.83,Ridge+.43*Velvet.g+.23*b);")
+                    TEXT("result=lerp(result*float3(1.42,1.21,1.06),Velvet*float3(.57,.72,.35),tip*.81);");
+            }
+            Color->Code+=Branches?TEXT("return result;"):TEXT("return result*lerp(1.,.52,Wet);");
+        }
+    }
+    if (Branches)
+    {
+        M->BlendMode=BLEND_Masked;
+        auto* Clip=Code(-350,670,
+            TEXT("float3 ray=ActorPos.xyz+float3(0,0,72)-EyePos.xyz;float len=max(1.,length(ray));float3 d=Point.xyz-EyePos.xyz;float z=dot(d,ray/len);")
+            TEXT("float r=length(d-ray*z/len);return (len<1150 && z<len-1 && z>0 && r<86+15*z/len)?0.:1.;"),CMOT_Float1);
+        Input(Clip,"Point",Point);
+        Input(Clip,"ActorPos",ActorPos);
+        Input(Clip,"EyePos",Node<UMaterialExpressionCameraPositionWS>(M,-1300,990));
+        D->OpacityMask.Connect(0,Clip);
+    }
+    if (Twig)
+    {
+        // PVE and the hand-placed lianas have very different UV scales.
+        // Sample bark in physical space on two axes so the grain spans
+        // the continuous forks without a seam or uniform tubular streak.
+        auto* A=Code(-1310,650,TEXT("return float2(Point.x+.17*Point.y,-Point.z+.29*Point.y)/44.;"),CMOT_Float2);
+        auto* B=Code(-1310,960,TEXT("return float2(Point.y-.36*Point.x,-Point.z-.41*Point.x)/67.;"),CMOT_Float2);
+        Input(A,"Point",Point);
+        Input(B,"Point",Point);
+        Input(Color,"Bark",Map(TEXT("bark_brown_02"),A));
+        Input(Color,"Pale",Map(TEXT("japanese_hackberry_bark"),B));
+        Input(Color,"Moss",Map(TEXT("moss_wood"),B));
+        Input(Color,"Age",Variation);
+        Color->Code=TEXT("float3 p=Point.xyz;float v=.5+.27*sin(.048*p.x+.071*p.z+Age*31.)+.2*sin(.083*p.y-.043*p.z);")
+            TEXT("float3 cambium=Bark*float3(.51,.53,.43)+Pale*float3(.22,.196,.143);")
+            TEXT("float3 lichen=Moss*float3(.33,.37,.16);float mask=smoothstep(.135,.41,Moss.g+.16*v-.09*Age);")
+            TEXT("return lerp(cambium,lichen,mask*.68)*(.63+.49*v);");
+        D->Roughness.Constant=.79f;
+        D->Specular.UseConstant=true;
+        D->Specular.Constant=.21f;
+    }
+    if (Name==TEXT("figform"))
+    {
+        // Earth galleries, thin ochre brackets and fruit. Vertex alpha
+        // distinguishes rough caps, dry soil and waxy fruit skins.
+        Input(Color,"Coord",UV);
+        Input(Color,"Finish",Tint,4);
+        Color->Code=TEXT("float2 p=Coord*float2(37.,19.);float2 cell=floor(p);")
+            TEXT("float randCell=frac(sin(dot(cell,float2(13.77,51.25)))*12637.1);")
+            TEXT("float spot=1.-smoothstep(.055,.23,length(frac(p)-.5));")
+            TEXT("float weight=1.-smoothstep(.14,.89,length(fwidth(p)));")
+            TEXT("return Tint*(.96+.21*randCell*weight)+spot*weight*step(.79,randCell)*Finish*float3(.33,.17,.068);");
+        auto* Surface=Code(-190,440,TEXT("return lerp(.86,.32,Finish);"),CMOT_Float1);
+        Input(Surface,"Finish",Tint,4);
+        D->Roughness.UseConstant=false;
+        D->Roughness.Connect(0,Surface);
+    }
+    if (CutLeaf)
+    {
+        // Each folded blade carries a separate vein pattern. Colour,
+        // surface relief, damp edges and the backlit midrib share the map.
+        const bool Alive=Name==TEXT("figleaf");
+        auto* Grain=Map(TEXT("Lamina"),UV);
+        Input(Color,"Grain",Grain);
+        D->Normal.Connect(0,Map(TEXT("LaminaNormals"),UV,true));
+        if (Alive)
+            Color->Code=TEXT("float3 blade=Tint*float3(.77,.82,.64)*(.36+1.18*Grain.r);")
+                TEXT("blade*=lerp(float3(1,1,1),float3(.96,.46,.24),Grain.b);")
+                TEXT("return blade+Grain.g*float3(.081,.083,.024);");
+        else
+        {
+            Input(Color,"Damp",Tint,4);
+            Color->Code=TEXT("float3 dead=Tint*float3(.91,.72,.61)*(.17+1.19*Grain.r);")
+                TEXT("dead*=1.-.62*Grain.b;return (dead+Grain.g*float3(.057,.037,.018))*(1.-Damp*.5);");
+        }
+        auto* Cuticle=Code(-240,310,Alive?TEXT("return .54-.29*Grain.r+.15*Grain.b;"):
+            TEXT("return lerp(.82-.26*Grain.r,.21+.18*Grain.b,Damp);"),CMOT_Float1);
+        Input(Cuticle,"Grain",Grain);
+        if (!Alive) Input(Cuticle,"Damp",Tint,4);
+        D->Roughness.UseConstant=false;
+        D->Roughness.Connect(0,Cuticle);
+        D->Specular.UseConstant=true;
+        D->Specular.Constant=Alive?.28f:.18f;
+        if (Alive)
+        {
+            M->SetShadingModel(MSM_TwoSidedFoliage);
+            auto* Light=Code(-100,880,TEXT("return Leaf*float3(.71,.83,.51);"));
+            Input(Light,"Leaf",Color);
+            D->SubsurfaceColor.Connect(0,Light);
+            M->MaxWorldPositionOffsetDisplacement=21.f;
+            auto* Wind=Code(-420,590,
+                TEXT("float3 d=Point.xyz-Actor.xyz;float bend=(1.-smoothstep(12.,72.,length(d.xy)))*(1.-smoothstep(67.,146.,abs(d.z)));")
+                TEXT("float sweep=sin(TimeSec*1.43+dot(Point.xyz,float3(.0072,.012,.009)));")
+                TEXT("float tremor=.24*sin(TimeSec*3.52+Point.z*.044+Point.y*.031);")
+                TEXT("return Tip*(float3(1.64,.89,.72)*(sweep+tremor)+float3(d.xy/max(1.,length(d.xy)),-.49)*bend*18.);"));
+            Input(Wind,"Actor",ActorPos);
+            Input(Wind,"Point",Point);
+            Input(Wind,"TimeSec",Clock);
+            Input(Wind,"Tip",Tint,4);
+            D->WorldPositionOffset.Connect(0,Wind);
+        }
+    }
+    if (Leaves)
+    {
+        auto* Atlas=Map(LeafScan?Name:FString(Crown?TEXT("Canopy"):TEXT("Botany")),UV);
+        M->BlendMode=BLEND_Masked;
+        M->OpacityMaskClipValue=Crown?.37f:.32f;
+        Input(Color,"Blade",Atlas);
+        Color->Code=Name==TEXT("Litter")?TEXT("return Blade.g*Tint*float3(.96,.65,.39);"):
+            TEXT("float var=.73+.23*sin(dot(Point.xy,float2(.024,.035))+Point.z*.011);return Blade*Tint*float3(.86,1.02,.75)*var;");
+        if (!Crown) D->Normal.Connect(0,Map(LeafScan?Name:FString(TEXT("BotanyNormals")),UV,true));
+        if (LeafScan)
+        {
+            Input(Color,"Age",Variation);
+            Color->Code=TEXT("float3 hue=lerp(float3(.60,.86,.81),float3(1.18,1.06,.65),smoothstep(.13,.95,Age));")
+                TEXT("return Blade*Tint*lerp(hue,float3(1.06,.87,.91),saturate((Blade.r-Blade.g)*9.));");
+        }
+        if (Crown)
+        {
+            D->Normal.Connect(0,Map(TEXT("CanopyNormals"),UV,true));
+            Color->Code=TEXT("float3 p=Point.xyz*.01; float light=.74+.19*sin(dot(p,float3(.72,.38,.49))+sin(p.y*1.63))+.08*sin(p.x*2.73+p.y*2.2); ")
+                TEXT("float fresh=.5+.5*sin(p.x*.21+p.y*.28+sin(p.z*.43)); ")
+                TEXT("return Blade*Tint*light*lerp(float3(.72,.78,.94),float3(1.14,.95,.82),fresh);");
+            auto* Spec=Code(-340,150,TEXT("return .22;"),CMOT_Float1);
+            D->Specular.Connect(0,Spec);
+        }
+        // Feather the line of sight instead of carving a cylinder through every
+        // spray. Keep the distant canopy mask and its shadow coverage intact.
+        auto* Clip=Code(-330,280,
+            TEXT("float3 ray=ActorPos.xyz+float3(0,0,72)-EyePos.xyz;float len=max(1.,length(ray));")
+            TEXT("float3 d=Point.xyz-EyePos.xyz;float z=dot(d,ray/len);float lift=ActorPos.w;")
+            TEXT("if(len>=1150 || z<0 || z>len+65) return Mask;")
+            TEXT("float r=length(d-ray*z/len);float end=len-7+lift*40;")
+            TEXT("float width=48+16*z/len+lift*38;")
+            TEXT("float fade=(1.-smoothstep(width,width+44+lift*27,r))*(1.-smoothstep(end-19,end+28,z));")
+            TEXT("fade=max(fade,1.-smoothstep(30.,116.,length(d)));")
+            TEXT("float2 pixel=floor(Parameters.SvPosition.xy)+View.StateFrameIndexMod8*5.588238;")
+            TEXT("float threshold=frac(52.982*frac(dot(pixel,float2(.06711056,.00583715))));")
+            TEXT("return fade>threshold?0.:Mask;"),CMOT_Float1);
+        Input(Clip,"Mask",Atlas,4);
+        Input(Clip,"Point",Point);
+        Input(Clip,"ActorPos",ActorPos);
+        Input(Clip,"EyePos",Node<UMaterialExpressionCameraPositionWS>(M,-1350,920));
+        D->OpacityMask.Connect(0,Clip);
+        if (Name!=TEXT("Litter"))
+        {
+            M->SetShadingModel(MSM_TwoSidedFoliage);
+            if (Crown)
+            {
+                // Diffuse skylight reaching the undersides of overlapping sprays.
+                auto* Sky=Code(-120,890,TEXT("return Vegetation*float3(.044,.055,.064);"));
+                Input(Sky,"Vegetation",Color);
+                D->EmissiveColor.Connect(0,Sky);
+                auto* Back=Code(-390,480,TEXT("return Light*.69;"));
+                Input(Back,"Light",Color);
+                D->SubsurfaceColor.Connect(0,Back);
+            }
+            else D->SubsurfaceColor.Connect(0,Color);
+            auto* Breeze=Code(-370,650,
+                TEXT("float3 d=Point.xyz-ActorPos.xyz;float f=(1.-smoothstep(16.,85.,length(d.xy)))*(1.-smoothstep(72.,162.,abs(d.z)));")
+                TEXT("float gust=sin(TimeSec*1.68+Point.x*.006+Point.z*.021)+.34*sin(Point.y*.027+TimeSec*2.61);")
+                TEXT("return Tip*(float3(2.25,1.36,.47)*gust+float3(d.xy/max(1.,length(d.xy)),-.54)*f*44);"));
+            if (Crown)
+                Breeze->Code=TEXT("float3 p=Point.xyz*.01; float wave=sin(TimeSec*1.19+dot(p,float3(.21,.41,.029))); ")
+                    TEXT("float flutter=sin(p.y*2.73+TimeSec*2.71+p.x*2.1);return Tip*float3(5.73,3.86,1.87)*(wave+.32*flutter);");
+            Input(Breeze,"ActorPos",ActorPos);
+            Input(Breeze,"Point",Point);
+            Input(Breeze,"TimeSec",Clock);
+            Input(Breeze,"Tip",Tint,4);
+            D->WorldPositionOffset.Connect(0,Breeze);
+            D->Roughness.Constant=Crown?.61:.495;
+        }
+    }
+    if (Water)
+    {
+        // Keep the actual river bed visible. The volume attenuates red
+        // light most quickly, while blackwater still absorbs some blue.
+        M->SetShadingModel(MSM_SingleLayerWater);
+        M->RefractionMethod=RM_PixelNormalOffset;
+        D->Refraction.Connect(0,Code(-330,940,TEXT("return 1.095;"),CMOT_Float1));
+        auto* Volume=Node<UMaterialExpressionSingleLayerWaterMaterialOutput>(M,380,600);
+        Volume->ScatteringCoefficients.Connect(0,Code(-96,1020,TEXT("return float3(.00118,.00168,.00139);")));
+        Volume->AbsorptionCoefficients.Connect(0,Code(-96,1160,TEXT("return float3(.018,.013,.015);")));
+        Volume->PhaseG.Connect(0,Code(-96,1300,TEXT("return .18;"),CMOT_Float1));
+
+        // Offset two samples along the flow channel with a half-cycle
+        // stagger. Each map resets only while its weight is zero.
+        auto* Flow=Node<UMaterialExpressionTextureCoordinate>(M,-1800,-360);
+        Flow->CoordinateIndex=1;
+        // Low swells move the silhouette at the bank. Keep the amplitude
+        // below one centimetre so the contact grid stays representative.
+        // WPO also keeps this material on its own UE 5.3 depth pass shader.
+        auto* Swell=Code(-480,820,
+            TEXT("float2 p=UV-Flow*.21*sin(TimeSec*1.3+dot(UV,float2(.43,.71))); ")
+            TEXT("float a=dot(p,float2(.86,1.4))-.92*TimeSec; float b=dot(p,float2(-1.62,.93))+.64*TimeSec;")
+            TEXT("return float3(0,0,.48*sin(a)+.27*sin(b+sin(a)));"));
+        Input(Swell,"UV",UV);
+        Input(Swell,"Flow",Flow);
+        Input(Swell,"TimeSec",Clock);
+        D->WorldPositionOffset.Connect(0,Swell);
+        auto Current=[&](const TCHAR* Offset)
+        {
+            auto* C=Coords(Offset);
+            Input(C,"Flow",Flow);
+            Input(C,"Wake",Shore,4);
+            return Map(TEXT("Ripples"),C,true);
+        };
+        auto* A=Current(TEXT("return (UV-Flow*(frac(TimeSec*.23)-.5)*(.69+.26*Wake))*.19;"));
+        auto* B=Current(TEXT("return (UV-Flow*(frac(TimeSec*.23+.5)-.5)*(.69+.26*Wake))*.19+.43;"));
+        auto* C=Map(TEXT("Ripples"),Coords(TEXT("return UV.yx*.49+TimeSec*float2(-.039,.022);")),true);
+        auto* Waves=Code(-540,460,
+            TEXT("float w=abs(frac(TimeSec*.23)*2.-1.); float2 r=lerp(A.xy,B.xy,w)*(.235+.24*Eddy)+C.yx*(.071+.081*Eddy);")
+            TEXT("float4 rings[4]={Wake0,Wake1,Wake2,Wake3}; float spray=0.;")
+            TEXT("[unroll] for(int j=0;j<4;j++){float4 q=rings[j];float age=TimeSec-q.z;float2 d=Point.xy-q.xy;")
+            TEXT("float l=length(d);float t=l-age*95.;float m=q.w*saturate(age*12.)*saturate(1.-age*.62)*saturate(1.-abs(t+8.)/27.);")
+            TEXT("r+=d/max(l,1.)*(m*sin(t*.33)*.163);spray+=m*m;}")
+            TEXT("return float3(r,saturate(spray));"));
+        Input(Waves,"TimeSec",Clock);
+        Input(Waves,"Point",Point);
+        Input(Waves,"A",A);
+        Input(Waves,"B",B);
+        Input(Waves,"C",C);
+        Input(Waves,"Eddy",Shore,4);
+        for (const TCHAR* Wake:{TEXT("Wake0"),TEXT("Wake1"),TEXT("Wake2"),TEXT("Wake3")})
+            Input(Waves,Wake,Param(Wake));
+        auto* N=Code(-250,430,TEXT("return normalize(float3(Waves.xy,1.));"));
+        Input(N,"Waves",Waves);
+        D->Normal.Connect(0,N);
+        auto* Foam=Code(-650,-320,
+            TEXT("float gap=max(0.,Bed-Z);float rim=1.-smoothstep(0.,10.+16.*Eddy,gap);")
+            TEXT("float noise=abs(B.x-C.y*.51)+.28*abs(C.x);float flecks=smoothstep(.24,.68,noise);")
+            TEXT("return saturate(flecks*((.13+.62*Eddy)*rim+.047*Eddy+Waves.z*.93));"),CMOT_Float1);
+        Input(Foam,"Bed",EngineInput(TEXT("/Script/Engine.MaterialExpressionSceneDepthWithoutWater"),-1340,1180));
+        Input(Foam,"Z",Node<UMaterialExpressionPixelDepth>(M,-1340,1360));
+        Input(Foam,"B",A);
+        Input(Foam,"C",C);
+        Input(Foam,"Eddy",Shore,4);
+        Input(Foam,"Waves",Waves);
+        Input(Color,"Foam",Foam);
+        Color->Code=TEXT("return lerp(float3(.008,.022,.014),float3(.54,.61,.52),sqrt(Foam));");
+        auto* Cover=Code(-220,-90,TEXT("return .026+.83*Foam;"),CMOT_Float1);
+        Input(Cover,"Foam",Foam);
+        D->Opacity.Connect(0,Cover);
+        auto* Gloss=Code(-240,150,TEXT("return .108+.093*Eddy+.37*Foam;"),CMOT_Float1);
+        Input(Gloss,"Foam",Foam);
+        Input(Gloss,"Eddy",Shore,4);
+        D->Roughness.UseConstant=false;
+        D->Roughness.Connect(0,Gloss);
+        D->Specular.UseConstant=true;
+        D->Specular.Constant=.28f;
+        auto* Bed=Code(-96,1450,TEXT("float f=smoothstep(.013,.089,abs(Waves.x+Waves.y*.72));return float3(.97,1.,.91)*(.94+.16*f);"));
+        Input(Bed,"Waves",Waves);
+        Volume->ColorScaleBehindWater.Connect(0,Bed);
+    }
+    M->PostEditChange();
+    Save(M);
+    return M;
+}

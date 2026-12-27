@@ -1,0 +1,137 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/GameModeBase.h"
+#include "GameFramework/HUD.h"
+#include "PrimalPawn.generated.h"
+
+class APrimalForest;
+class UPoseableMeshComponent;
+class UCameraComponent;
+class URectLightComponent;
+
+enum class EPrimalGraphics : uint8 { Balanced, High, Cinematic };
+
+UCLASS()
+class APrimalMode : public AGameModeBase
+{
+    GENERATED_BODY()
+public:
+    APrimalMode();
+};
+
+UCLASS()
+class APrimalHUD : public AHUD
+{
+    GENERATED_BODY()
+public:
+    virtual void DrawHUD() override;
+};
+
+enum class EPrimalMotion : uint8 { Idle, Walk, Sprint, Jump, Fall, Climb, Rock, Swim };
+
+UCLASS()
+class APrimalPawn : public APawn
+{
+    GENERATED_BODY()
+public:
+    APrimalPawn();
+    virtual void BeginPlay() override;
+    virtual void Tick(float Dt) override;
+    virtual void SetupPlayerInputComponent(UInputComponent* Input) override;
+    UPROPERTY(VisibleAnywhere) TObjectPtr<UPoseableMeshComponent> Body;
+    UPROPERTY(VisibleAnywhere) TObjectPtr<UCameraComponent> View;
+    UPROPERTY(VisibleAnywhere) TObjectPtr<URectLightComponent> CanopyLight;
+    UPROPERTY() TObjectPtr<APrimalForest> Valley;
+
+    EPrimalMotion Mode=EPrimalMotion::Idle;
+    bool Climbing() const { return Mode==EPrimalMotion::Climb || Mode==EPrimalMotion::Rock; }
+    bool Airborne() const { return Mode==EPrimalMotion::Jump || Mode==EPrimalMotion::Fall; }
+    bool Menu=false, Fly=false, Review=false, Photo=false;
+    double Energy=1, Intro=9;
+    int ChimpIndex=-1;
+    int PlayLimit=60;
+    const TCHAR* GraphicsName() const;
+    bool Western() const { return ChimpIndex>=0; }
+private:
+    bool SelectChimp(int Choice);
+    double BodyScale=1;
+    void ToggleMenu();
+    EPrimalGraphics Graphics=EPrimalGraphics::Balanced;
+    void CycleGraphics();
+    void ApplyRendering();
+    void ResetPlayer();
+    void Advance(double Dt,FVector Stick,bool Run,bool Jump);
+    void Animate(double Dt,double Travel);
+    void ClimbContacts(double Dt);
+    void Camera(double Dt);
+    void WaterTrail();
+    void ResetCoat();
+    void UpdateCoat(double Dt);
+    TArray<int32> CoatBones;
+    TArray<float> Moisture;
+    int32 WakeCount=0;
+    float LastWake=-10;
+    void TogglePhoto();
+    void FigPortrait();
+    void PhotoCamera();
+    void SavePhoto();
+    FVector PhotoPivot, PhotoOrigin;
+    FRotator PhotoOrbit, PhotoStartRotation;
+    double PhotoDistance=390, PhotoLens=46, PhotoHeight=0, PhotoPan=0, PhotoTilt=0, PhotoYaw=0;
+    float PhotoStartFov=68, PhotoStartExposure=0;
+    int32 PhotoExposureSteps=0;
+    bool PhotoSharp=false;
+    float PhotoAperture=0.f;
+    void RunChecks();
+    void CaptureReview();
+    void Release(double Speed);
+    FVector Pos, Speed, Outward, Focus;
+    double Heading=0, Yaw=0, Pitch=18, Zoom=430, Boom=430, Delay=0, Time=0;
+    double Lift=0, Cooldown=0, Landing=0, Recovery=0;
+    // Holds are in world space, independent of the yaw of the follow camera.
+    struct FHold
+    {
+        FVector Point=FVector::ZeroVector, Start=FVector::ZeroVector;
+        FQuat Rotation=FQuat::Identity, From=FQuat::Identity;
+        double Reach=0;
+        bool Locked=false, FromEnd=false;
+    };
+    FHold Holds[4];
+    TMap<int,FVector> FingerPads,ToePads;
+    FVector SupportShift=FVector::ZeroVector;
+    FVector2D ClimbTravel=FVector2D::ZeroVector, ClimbAxis=FVector2D::ZeroVector;
+    double ClimbPhase=0, ClimbPower=0, ClimbTransition=0, ClimbSign=1, StartBlend=0;
+    bool WasClimbing=false;
+    FTransform PreviousEnds[4];
+    bool Tired=false;
+    int32 Tree=-1;
+    TArray<int32> Nearby;
+    FIntPoint Bucket;
+    double Phase=0, Clock=0, ClimbBlend=0, SwimBlend=0, AirBlend=0, Lean=0, Roll=0;
+    // Component-space offsets from wrist/ankle in the unrotated bind pose.
+    FVector ContactPoint(int Limb,bool OnGround) const
+    {
+        if (Western())
+        {
+            if (Limb<2 && !OnGround && Climbing()) return FVector(-1,0,-20);
+            const FName Pads[]={"knuckleL","knuckleR","soleL","soleR"};
+            const FName Ends[]={"handL","handR","footL","footR"};
+            return Bind[Id.FindChecked(Pads[Limb])]-Bind[Id.FindChecked(Ends[Limb])];
+        }
+        if (OnGround) return Limb<2?FVector(1.2,0,-19):FVector(6.2,0,-9.9);
+        return Limb<2?FVector(1.2,0,-18):FVector(6.2,0,-8.8);
+    }
+    double BodyCompression=0, Gallop=0, Bank=0, PreviousSpeed=0, Braking=0;
+    double EarlyRelease[4]={}, LastCycle[4]={};
+    bool Planted[4]={};
+    FVector Anchors[4], SwingDelta[4];
+    TArray<FVector> Bind;
+    TArray<FTransform> Pose;
+    TMap<FName,int32> Id;
+    int32 Frame=0, Failures=0;
+    int32 SwimFrames=0;
+    double NoseClearance=0, PeakWet=0, CrownWet=0;
+    double QuitHeld=0;
+};

@@ -1,0 +1,672 @@
+#include "PrimalPawn.h"
+#include "PrimalCoat.h"
+#include "PrimalForest.h"
+#include "Components/PoseableMeshComponent.h"
+#include "Components/RectLightComponent.h"
+#include "Components/InputComponent.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/SkeletalMeshSocket.h"
+#include "Engine/Canvas.h"
+#include "UnrealClient.h"
+#include "Engine/Engine.h"
+#include "HAL/IConsoleManager.h"
+#include "Scalability.h"
+#include "DynamicRHI.h"
+#include "RHIStats.h"
+#include "GameFramework/GameUserSettings.h"
+#include "Camera/CameraComponent.h"
+#include "EngineUtils.h"
+#include "GameFramework/PlayerController.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "Kismet/KismetMaterialLibrary.h"
+#include "Materials/MaterialParameterCollection.h"
+
+APrimalMode::APrimalMode()
+{
+    DefaultPawnClass=APrimalPawn::StaticClass();
+    HUDClass=APrimalHUD::StaticClass();
+}
+
+APrimalPawn::APrimalPawn()
+{
+    PrimaryActorTick.bCanEverTick=true;
+    Body=CreateDefaultSubobject<UPoseableMeshComponent>(TEXT("Chimp"));
+    RootComponent=Body;
+    Body->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Body->SetLightingChannels(true,true,false);
+    // A broad opening in the canopy gives dark guard hairs a soft highlight.
+    // Keep it aligned to the sky as the animal turns, independent of camera
+    // direction. This light only reaches the character.
+    CanopyLight=CreateDefaultSubobject<URectLightComponent>(TEXT("CanopyOpening"));
+    CanopyLight->SetupAttachment(Body);
+    CanopyLight->SetAbsolute(true,true,true);
+    CanopyLight->SetMobility(EComponentMobility::Movable);
+    CanopyLight->SetCastShadows(false);
+    CanopyLight->SetLightingChannels(false,true,false);
+    CanopyLight->SetWorldRotation(FVector(-113,152,-234).Rotation());
+    CanopyLight->SetSourceWidth(232.f);
+    CanopyLight->SetSourceHeight(176.f);
+    CanopyLight->SetAttenuationRadius(560.f);
+    CanopyLight->SetLightColor(FLinearColor(.76f,.866f,1.));
+    CanopyLight->SetIntensityUnits(ELightUnits::Lumens);
+    CanopyLight->SetIntensity(58.f);
+    CanopyLight->SetVolumetricScatteringIntensity(0.f);
+    CanopyLight->SetIndirectLightingIntensity(0.f);
+    View=CreateDefaultSubobject<UCameraComponent>(TEXT("FollowCamera"));
+    View->SetupAttachment(Body);
+    View->SetAbsolute(true,true,true);
+    View->FieldOfView=78;
+    View->bConstrainAspectRatio=false;
+    auto& PP=View->PostProcessSettings;
+    // Fix metering while the player crosses the patch. Changing focal
+    // length or the depth-of-field aperture must not change exposure.
+    PP.bOverride_AutoExposureMethod=true;
+    PP.AutoExposureMethod=AEM_Manual;
+    PP.bOverride_AutoExposureApplyPhysicalCameraExposure=true;
+    PP.AutoExposureApplyPhysicalCameraExposure=false;
+    PP.bOverride_AutoExposureBias=true;
+    PP.AutoExposureBias=.73f;
+    // Keep the hue separation of warm soil, cool shade and the black coat.
+    PP.bOverride_ColorSaturation=true;
+    PP.ColorSaturation=FVector4(1,1,1,1.02);
+    PP.bOverride_ColorSaturationHighlights=true;
+    PP.ColorSaturationHighlights=FVector4(1.,1.,1.,.92);
+    PP.bOverride_ColorGainShadows=true;
+    PP.ColorGainShadows=FVector4(.98,1.011,1.038,1);
+    PP.bOverride_ColorGainHighlights=true;
+    PP.ColorGainHighlights=FVector4(1.021,1.009,.984,1);
+    PP.bOverride_ColorContrast=true;
+    PP.ColorContrast=FVector4(1,1,1,.987);
+    PP.bOverride_FilmToe=true;
+    PP.FilmToe=.42f;
+    PP.bOverride_AmbientOcclusionIntensity=true;
+    PP.AmbientOcclusionIntensity=1.04f;
+    PP.bOverride_AmbientOcclusionRadiusInWS=true;
+    PP.AmbientOcclusionRadiusInWS=true;
+    PP.bOverride_AmbientOcclusionRadius=true;
+    PP.AmbientOcclusionRadius=57.f;
+    PP.bOverride_Sharpen=true;
+    PP.Sharpen=.19f;
+    PP.bOverride_SceneFringeIntensity=true;
+    PP.SceneFringeIntensity=0.f;
+    PP.bOverride_VignetteIntensity=true;
+    PP.VignetteIntensity=.16f;
+    PP.bOverride_BloomIntensity=true;
+    PP.BloomIntensity=.09f;
+}
+
+void APrimalPawn::BeginPlay()
+{
+    Super::BeginPlay();
+    for (TActorIterator<APrimalForest> It(GetWorld());It;++It) { Valley=*It; break; }
+    if (!Valley || !Valley->Chimp || Valley->Heights.Num()!=257*257 || Valley->Water.Num()!=256*256 || Valley->Flight.Num()<4)
+    {
+        UE_LOG(LogTemp,Error,TEXT("Primal requires the imported RiverValley level."));
+        SetActorTickEnabled(false);
+        return;
+    }
+    Valley->IndexTrees();
+    const float SunScale=FMath::Exp2(Valley->DaylightStops);
+    View->PostProcessSettings.AutoExposureBias=.73f-Valley->DaylightStops;
+    CanopyLight->SetIntensity(58.f*SunScale);
+    const TCHAR* Args=FCommandLine::Get();
+    int Choice=FParse::Param(Args,TEXT("JuvenileChimp"))?2:FParse::Param(Args,TEXT("FemaleChimp"))?1:0;
+    if (FParse::Param(Args,TEXT("ProceduralChimp"))) SelectChimp(-2);
+    else if (FParse::Param(Args,TEXT("LegacyChimp")) || !SelectChimp(Choice)) SelectChimp(-1);
+    Review=FParse::Param(Args,TEXT("PrimalReview"));
+    float SkyFlux=0;
+    if (Review && FParse::Value(Args,TEXT("SkyFlux="),SkyFlux))
+        CanopyLight->SetIntensity(FMath::Max(0.f,SkyFlux)*SunScale);
+    if (FParse::Param(Args,TEXT("CinematicForest"))) Graphics=EPrimalGraphics::Cinematic;
+    else if (FParse::Param(Args,TEXT("HighForest"))) Graphics=EPrimalGraphics::High;
+    if (!GIsEditor) ApplyRendering();
+    // Keep uncapped rendering opt-in on machines without a configured limit.
+    // Leave editor viewports and scripted benchmarks alone.
+    if (!GIsEditor && (!Review || FParse::Param(Args,TEXT("PlayLimit"))))
+    {
+        if (auto* Settings=GEngine->GetGameUserSettings())
+            if (Settings->GetFrameRateLimit()>0) PlayLimit=FMath::RoundToInt(Settings->GetFrameRateLimit());
+        if (!FParse::Param(Args,TEXT("Uncapped"))) GEngine->SetMaxFPS(PlayLimit);
+        else PlayLimit=0;
+        UE_LOG(LogTemp,Display,TEXT("PRIMAL gameplay limit %d"),PlayLimit);
+    }
+    ResetPlayer();
+    if (!Review && FParse::Param(Args,TEXT("FigStart"))) FigPortrait();
+    UE_LOG(LogTemp,Display,TEXT("PRIMAL READY seed=%d bones=%d trunks=%d"),Valley->Seed,Pose.Num(),Valley->Trees.Num());
+}
+
+const TCHAR* APrimalPawn::GraphicsName() const
+{
+    if (Graphics==EPrimalGraphics::Cinematic) return TEXT("Cinematic");
+    if (Graphics==EPrimalGraphics::High) return TEXT("High");
+    return TEXT("Balanced");
+}
+
+void APrimalPawn::CycleGraphics()
+{
+    switch (Graphics)
+    {
+    case EPrimalGraphics::Balanced: Graphics=EPrimalGraphics::High; break;
+    case EPrimalGraphics::High: Graphics=EPrimalGraphics::Cinematic; break;
+    case EPrimalGraphics::Cinematic: Graphics=EPrimalGraphics::Balanced; break;
+    }
+    ApplyRendering();
+}
+
+void APrimalPawn::ApplyRendering()
+{
+    // Keep detail and texture resolution independent of indirect-light
+    // sampling, shadow page density and TSR's internal resolution.
+    const bool Cinematic=Graphics==EPrimalGraphics::Cinematic;
+    const bool High=Graphics==EPrimalGraphics::High;
+    auto Quality=Scalability::GetQualityLevels();
+    Quality.AntiAliasingQuality=Cinematic?3:2;
+    Quality.GlobalIlluminationQuality=Cinematic?3:2;
+    Quality.ShadowQuality=Cinematic?3:2;
+    Quality.ReflectionQuality=Cinematic?3:2;
+    Quality.ResolutionQuality=Cinematic?100.f:High?88.f:76.f;
+    Scalability::SetQualityLevels(Quality);
+    // Match the priority of the quality groups so they can reset these
+    // values on the next switch. Respect higher-priority console overrides.
+    auto Set=[](const TCHAR* Key,float Value)
+    {
+        if (auto* C=IConsoleManager::Get().FindConsoleVariable(Key))
+        {
+            C->Set(Value,ECVF_SetByScalability);
+            return C->GetFloat();
+        }
+        return -1.f;
+    };
+    const float Screen=Set(TEXT("r.ScreenPercentage"),Quality.ResolutionQuality);
+    // Leave enough headroom for VSM, Nanite, the acceleration structures
+    // and TSR history. Respect console overrides and lower-memory cards.
+    FTextureMemoryStats Memory;
+    if (GDynamicRHI) RHIGetTextureMemoryStats(Memory);
+    const int64 VRAM=Memory.DedicatedVideoMemory/(1024*1024);
+    if (VRAM>=5500)
+    {
+        const int Budget=FMath::Min(Cinematic?3072:High?2560:2048,int(VRAM/4));
+        const float Pool=Set(TEXT("r.Streaming.PoolSize"),float(Budget));
+        UE_LOG(LogTemp,Display,TEXT("PRIMAL dedicated %lld MiB, texture budget %.0f MiB"),VRAM,Pool);
+    }
+    // Moving through overlapping crowns is dominated by redrawing shadow
+    // pages. Keep the leaf geometry and ease the page density instead.
+    const float Bias=Set(TEXT("r.Shadow.Virtual.ResolutionLodBiasDirectional"),Cinematic?-.10f:High?.25f:.55f);
+    Set(TEXT("r.Shadow.Virtual.SMRT.RayCountDirectional"),Cinematic?8:4);
+    Set(TEXT("r.Shadow.Virtual.SMRT.SamplesPerRayDirectional"),Cinematic?4:High?3:2);
+    const float Fog=Set(TEXT("r.VolumetricFog.GridPixelSize"),Cinematic?10:High?12:16);
+    // Limit history supersampling separately from the render resolution.
+    Set(TEXT("r.TSR.History.ScreenPercentage"),Cinematic?125:100);
+    Set(TEXT("r.Lumen.ScreenProbeGather.TwoSidedFoliageBackfaceDiffuse"),1);
+    // Reserve reflection rays for smooth surfaces such as water and eyes.
+    Set(TEXT("r.Lumen.Reflections.MaxRoughnessToTrace"),.28f);
+    Set(TEXT("r.Lumen.Reflections.MaxRoughnessToTraceForFoliage"),.20f);
+    View->PostProcessSettings.bOverride_ReflectionMethod=true;
+    View->PostProcessSettings.ReflectionMethod=Graphics==EPrimalGraphics::Balanced?EReflectionMethod::ScreenSpace:EReflectionMethod::Lumen;
+    UE_LOG(LogTemp,Display,TEXT("PRIMAL rendering %s, TSR %.0f%%, shadow bias %.2f, fog grid %.0f"),
+        GraphicsName(),Screen,Bias,Fog);
+}
+
+bool APrimalPawn::SelectChimp(int Choice)
+{
+    const TCHAR* Names[]={TEXT("Western/SK_male"),TEXT("Western/SK_female"),TEXT("Western/SK_juvenile")};
+    if (Choice>=int(UE_ARRAY_COUNT(Names))) return false;
+    if (Choice>=-1)
+    {
+        const FString Path=FString(TEXT("/Game/Primal/Character/"))+(Choice<0?TEXT("SK_Adult"):Names[Choice]);
+        USkeletalMesh* Mesh=FPackageName::DoesPackageExist(Path)?
+            LoadObject<USkeletalMesh>(nullptr,*(Path+TEXT(".")+FPackageName::GetShortName(Path))):nullptr;
+        if (!Mesh && Choice>=0) return false;
+        if (Mesh) Valley->Chimp=Mesh;
+    }
+    ChimpIndex=Choice;
+    BodyScale=Choice==2?.60:Choice==1?.92:1.;
+    UE_LOG(LogTemp,Display,TEXT("PRIMAL character %s"),*Valley->Chimp->GetName());
+    Body->SetSkinnedAssetAndUpdate(Valley->Chimp);
+    Body->SetCustomPrimitiveDataFloat(PrimalCoat::LightScaleIndex,FMath::Exp2(Valley->DaylightStops));
+    SetActorScale3D(FVector(BodyScale));
+    Id.Reset();
+    Bind.Reset();
+    FingerPads.Reset();
+    ToePads.Reset();
+    BodyCompression=0;
+    // A character switch changes both the reach and the local space of the holds.
+    WasClimbing=false;
+    ClimbTransition=0;
+    SupportShift=FVector::ZeroVector;
+    for (int I=0;I<4;++I)
+    {
+        Planted[I]=false;
+        EarlyRelease[I]=0;
+        SwingDelta[I]=FVector::ZeroVector;
+    }
+    const auto& Ref=Valley->Chimp->GetRefSkeleton();
+    Pose.Init(FTransform::Identity,Ref.GetNum());
+    for (int I=0;I<Ref.GetNum();++I)
+    {
+        Id.Add(Ref.GetBoneName(I),I);
+        int Parent=Ref.GetParentIndex(I);
+        Bind.Add(Ref.GetRefBonePose()[I].GetTranslation()+(Parent<0?FVector::ZeroVector:Bind[Parent]));
+    }
+    CoatBones.Reset();
+    if (Western())
+    {
+        for (const auto& Site:PrimalCoat::Sites)
+            CoatBones.Add(Id.FindChecked(Site.Joint));
+        for (const USkeletalMeshSocket* Socket:Valley->Chimp->GetMeshOnlySocketList())
+            if (Socket && Socket->SocketName.ToString().EndsWith(TEXT("_pad")))
+            {
+                auto& Pads=Socket->BoneName.ToString().Contains(TEXT("_rear"))?ToePads:FingerPads;
+                Pads.Add(Id.FindChecked(Socket->BoneName),Socket->RelativeLocation);
+            }
+    }
+    ResetCoat();
+    return true;
+}
+
+void APrimalPawn::SetupPlayerInputComponent(UInputComponent* Input)
+{
+    Super::SetupPlayerInputComponent(Input);
+    Input->BindKey(EKeys::Escape,IE_Pressed,this,&APrimalPawn::ToggleMenu);
+    Input->BindKey(EKeys::P,IE_Pressed,this,&APrimalPawn::ToggleMenu);
+}
+
+void APrimalPawn::ToggleMenu()
+{
+    if (Photo) { TogglePhoto(); return; }
+    Menu=!Menu;
+    QuitHeld=0;
+    if (auto* PC=Cast<APlayerController>(Controller))
+    {
+        PC->SetShowMouseCursor(Menu);
+        if (Menu) PC->SetInputMode(FInputModeGameAndUI());
+        else PC->SetInputMode(FInputModeGameOnly());
+    }
+}
+
+void APrimalPawn::FigPortrait()
+{
+    if (Photo) TogglePhoto();
+    if (Menu) ToggleMenu();
+    ResetPlayer();
+    Clock=0.;
+    Pos=Valley->Spawn+FVector(405,208,0);
+    Pos.Z=Valley->HeightAt(Pos);
+    Heading=-148.;
+    for (bool& Contact:Planted) Contact=false;
+    for (int J=0;J<60;++J) Advance(1./60,FVector::ZeroVector,false,false);
+    Camera(1.);
+    TogglePhoto();
+    const FVector At=Valley->Spawn+FVector(-551,-22,113);
+    PhotoPivot=Valley->Spawn+FVector(462,279,121);
+    PhotoOrbit=(PhotoPivot-At).Rotation();
+    PhotoDistance=(PhotoPivot-At).Size();
+    PhotoLens=FMath::RadiansToDegrees(2.*FMath::Atan(18./85.));
+    PhotoAperture=8.f;
+    PhotoCamera();
+}
+
+void APrimalPawn::TogglePhoto()
+{
+    Photo=!Photo;
+    auto& PP=View->PostProcessSettings;
+    PP.bOverride_DepthOfFieldFocalDistance=Photo;
+    PP.bOverride_DepthOfFieldFstop=Photo;
+    PP.bOverride_DepthOfFieldSensorWidth=Photo;
+    PP.bOverride_DepthOfFieldMinFstop=Photo;
+    if (!Photo)
+    {
+        View->SetWorldLocationAndRotation(PhotoOrigin,PhotoStartRotation);
+        View->FieldOfView=PhotoStartFov;
+        PP.AutoExposureBias=PhotoStartExposure;
+        return;
+    }
+    PhotoStartExposure=PP.AutoExposureBias;
+    PhotoExposureSteps=0;
+    PhotoOrigin=View->GetComponentLocation();
+    PhotoStartRotation=View->GetComponentRotation();
+    PhotoStartFov=View->FieldOfView;
+    PhotoPivot=Fly?PhotoOrigin+PhotoStartRotation.Vector()*3500:Focus;
+    PhotoOrbit=(PhotoPivot-PhotoOrigin).Rotation();
+    PhotoDistance=FVector::Distance(PhotoPivot,PhotoOrigin);
+    PhotoLens=Fly?PhotoStartFov:55.;
+    PhotoSharp=Fly;
+    PhotoAperture=0.f;
+    PhotoPan=PhotoHeight=PhotoTilt=PhotoYaw=0;
+    PhotoCamera();
+}
+
+void APrimalPawn::PhotoCamera()
+{
+    const FVector Right=FRotator(0,PhotoOrbit.Yaw,0).RotateVector(FVector::RightVector);
+    const FVector Target=PhotoPivot+Right*PhotoPan+FVector::UpVector*PhotoHeight;
+    const FVector Direction=PhotoOrbit.Vector();
+    double Distance=PhotoDistance;
+    if (!Fly)
+    {
+        // Retract along the view ray before passing through a nearby trunk.
+        TArray<int32> Candidates;
+        Valley->Query(Target,Candidates);
+        for (int I:Candidates)
+        {
+            const auto& T=Valley->Trees[I];
+            const FVector D=Target-T.Base;
+            const double A=Direction.SizeSquared2D(), B=D.X*Direction.X+D.Y*Direction.Y;
+            const double Disc=B*B-A*(D.SizeSquared2D()-FMath::Square(T.Radius+16.));
+            if (B<=0 || Disc<=0 || A<.0001) continue;
+            const double Hit=(B-FMath::Sqrt(Disc))/A;
+            const double Height=D.Z-Direction.Z*Hit;
+            if (Hit>72 && Height>=0 && Height<T.Height)
+                Distance=FMath::Min(Distance,Hit);
+        }
+    }
+    FVector At=Target-Direction*Distance;
+    At.Z=FMath::Max(At.Z,Valley->HeightAt(At)+16.);
+    FRotator Aim=(Target-At).Rotation();
+    Aim.Pitch=FMath::Clamp(Aim.Pitch+PhotoTilt,-89.,89.);
+    Aim.Yaw+=PhotoYaw;
+    View->SetWorldLocationAndRotation(At,Aim);
+    View->FieldOfView=PhotoLens;
+    FVector Local=Pose[Id.FindChecked(TEXT("head"))].GetLocation()+FVector(12,0,1);
+    if (Western())
+        Local=(Pose[Id.FindChecked(TEXT("l_eye"))].GetLocation()+Pose[Id.FindChecked(TEXT("r_eye"))].GetLocation())*.5;
+    const FVector Head=GetActorTransform().TransformPosition(Local);
+    auto& PP=View->PostProcessSettings;
+    PP.AutoExposureBias=PhotoStartExposure+PhotoExposureSteps/3.f;
+    PP.DepthOfFieldSensorWidth=36.f;
+    PP.DepthOfFieldMinFstop=1.2f;
+    // Stop down long lenses to keep the muzzle and brow in focus together.
+    PP.DepthOfFieldFstop=PhotoAperture>0.f?PhotoAperture:PhotoLens<14.?8.f:PhotoLens<19.?5.6f:PhotoLens<32.?4.f:2.8f;
+    const double FocusDepth=Fly?Distance:((Head-At)|View->GetForwardVector());
+    PP.DepthOfFieldFocalDistance=PhotoSharp?0.f:FMath::Max(30.,FocusDepth);
+}
+
+void APrimalPawn::SavePhoto()
+{
+    if (Photo && !FScreenshotRequest::IsScreenshotRequested())
+        FScreenshotRequest::RequestScreenshot(TEXT("PrimalPhoto"),false,true);
+}
+
+void APrimalPawn::Tick(float Dt)
+{
+    Super::Tick(Dt);
+    if (Review) { CaptureReview(); return; }
+    auto* PC=Cast<APlayerController>(Controller);
+    if (!PC) return;
+    auto Press=[PC](FKey Key){ return PC->WasInputKeyJustPressed(Key); };
+    auto Down=[PC](FKey Key){ return PC->IsInputKeyDown(Key); };
+    if (Menu)
+    {
+        if (Press(EKeys::L)) { FigPortrait(); return; }
+        if (!GIsEditor && Press(EKeys::G)) CycleGraphics();
+        if (!GIsEditor && Press(EKeys::F))
+        {
+            PlayLimit=PlayLimit==60?90:PlayLimit==90?120:PlayLimit==120?0:60;
+            GEngine->SetMaxFPS(PlayLimit);
+        }
+        int Choice=Press(EKeys::One)?0:Press(EKeys::Two)?1:Press(EKeys::Three)?2:-1;
+        if (Choice>=0 && Choice!=ChimpIndex && SelectChimp(Choice))
+        {
+            Animate(0,0);
+            Focus=Pos+FVector(0,0,84*BodyScale);
+            Boom=Zoom*BodyScale;
+            Camera(0);
+        }
+        if (Press(EKeys::R)) { ResetPlayer(); ToggleMenu(); }
+        else if (Press(EKeys::Enter)||Press(EKeys::LeftMouseButton)) ToggleMenu();
+        QuitHeld=Down(EKeys::Q)?QuitHeld+Dt:0;
+        if (QuitHeld>.55) UKismetSystemLibrary::QuitGame(this,PC,EQuitPreference::Quit,false);
+        return;
+    }
+    if (Press(EKeys::F6)) { TogglePhoto(); return; }
+    if (Photo)
+    {
+        float X,Y;
+        PC->GetInputMouseDelta(X,Y);
+        const double Scale=PhotoLens/68.;
+        if (Down(EKeys::RightMouseButton))
+        {
+            PhotoYaw=FRotator::NormalizeAxis(PhotoYaw+X*.17*Scale);
+            PhotoTilt=FMath::Clamp(PhotoTilt+Y*.17*Scale,-130.,130.);
+        }
+        else
+        {
+            PhotoOrbit.Yaw+=X*.16*Scale;
+            PhotoOrbit.Pitch=FMath::Clamp(PhotoOrbit.Pitch+Y*.16*Scale,-84.,85.);
+        }
+        PhotoExposureSteps=FMath::Clamp(PhotoExposureSteps+int(Press(EKeys::X))-int(Press(EKeys::Z)),-9,9);
+        if (Press(EKeys::R)) { PhotoYaw=PhotoTilt=PhotoPan=PhotoHeight=0; PhotoExposureSteps=0; }
+        auto LensAngle=[](double Mm){ return FMath::RadiansToDegrees(2.*FMath::Atan(18./Mm)); };
+        const int Scroll=int(Press(EKeys::MouseScrollDown))-int(Press(EKeys::MouseScrollUp));
+        PhotoLens=FMath::Clamp(PhotoLens+FMath::Min(3.,.066*PhotoLens)*Scroll,LensAngle(200.),94.);
+        if (Press(EKeys::One)) PhotoLens=LensAngle(85.);
+        if (Press(EKeys::Two)) PhotoLens=LensAngle(135.);
+        if (Press(EKeys::Three)) PhotoLens=LensAngle(200.);
+        if (Press(EKeys::V))
+        {
+            const float Current=View->PostProcessSettings.DepthOfFieldFstop;
+            PhotoAperture=Current>=11.f?2.8f:Current>=8.f?11.f:Current>=5.6f?8.f:Current>=4.f?5.6f:4.f;
+            PhotoSharp=false;
+        }
+        const double Travel=FMath::Min(.06f,Dt)*Scale*PhotoDistance;
+        PhotoDistance=FMath::Clamp(PhotoDistance+Travel*(Down(EKeys::S)-Down(EKeys::W)),70.,Fly?8500.:1100.);
+        PhotoHeight=FMath::Clamp(PhotoHeight+.42*Travel*(Down(EKeys::E)-Down(EKeys::Q)),-180.,Fly?5000.:550.);
+        PhotoPan=FMath::Clamp(PhotoPan+.42*Travel*(Down(EKeys::D)-Down(EKeys::A)),Fly?-4000.:-400.,Fly?4000.:400.);
+        if (Press(EKeys::F)) PhotoSharp=!PhotoSharp;
+        PhotoCamera();
+        if (Press(EKeys::F7)) SavePhoto();
+        return;
+    }
+    if (Press(EKeys::F9)) { Fly=!Fly; Time=0; }
+    if (Press(EKeys::F11)) PC->ConsoleCommand(TEXT("fullscreen"));
+    Dt=FMath::Min(.1f,Dt);
+    Intro-=Dt;
+    if (!Fly)
+    {
+        float X,Y;
+        PC->GetInputMouseDelta(X,Y);
+        if (X||Y)
+        {
+            Yaw+=X*.18;
+            Pitch=FMath::Clamp(Pitch-Y*.15,-47.,69.);
+            Delay=2;
+        }
+        if (Press(EKeys::MouseScrollUp)) Zoom=FMath::Max(155.,Zoom-40);
+        if (Press(EKeys::MouseScrollDown)) Zoom=FMath::Min(780.,Zoom+40);
+        FVector Stick(Down(EKeys::W)-Down(EKeys::S),Down(EKeys::D)-Down(EKeys::A),0);
+        int Steps=FMath::Max(1,FMath::CeilToInt(Dt*60));
+        for (int I=0;I<Steps;++I)
+            Advance(Dt/Steps,Stick,Down(EKeys::LeftShift)||Down(EKeys::RightShift),I==0 && Press(EKeys::SpaceBar));
+    }
+    Camera(Dt);
+}
+
+void APrimalPawn::ResetCoat()
+{
+    Moisture.Init(0.f,CoatBones.Num());
+    for (int I=0;I<PrimalCoat::Count/3;++I)
+        Body->SetCustomPrimitiveDataVector3(4*I,FVector::ZeroVector);
+}
+
+void APrimalPawn::UpdateCoat(double Dt)
+{
+    if (CoatBones.IsEmpty()) return;
+    const FTransform World=GetActorTransform();
+    for (int Group=0;Group<PrimalCoat::Count;Group+=3)
+    {
+        bool Dirty=false;
+        for (int I=Group;I<Group+3;++I)
+        {
+            const auto& Site=PrimalCoat::Sites[I];
+            const FVector Point=World.TransformPosition(Pose[CoatBones[I]].TransformPosition(Site.Offset));
+            const double Water=Valley->River(Point);
+            const double Gap=(Water-Point.Z)/BodyScale;
+            const float Soak=Gap<=-Site.Radius || Water<=Valley->HeightAt(Point) ? 0.f :
+                float(FMath::SmoothStep(-Site.Radius,Site.Radius*.46,Gap));
+            float& Amount=Moisture[I];
+            if (Soak==0.f && Amount==0.f) continue;
+            const float Old=Amount;
+            // The coat takes up water on contact, then retains it on the
+            // body as the limb rises clear. Drying is in simulation time.
+            if (Soak>Old) Amount=FMath::Lerp(Old,Soak,float(1.-FMath::Exp(-17.*Dt)));
+            else Amount=FMath::Max(Soak,Old-float(Dt*(.027+.034*Old)));
+            Dirty|=FMath::RoundToInt(Old*255)!=FMath::RoundToInt(Amount*255);
+        }
+        if (Dirty)
+        {
+            const FVector Value(Moisture[Group],Moisture[Group+1],Moisture[Group+2]);
+            Body->SetCustomPrimitiveDataVector3(4*(Group/3),Value);
+        }
+    }
+}
+
+void APrimalPawn::WaterTrail()
+{
+    // Let concentric wavelets expand from their original world-space
+    // contact even after the swimmer has moved on. No render target.
+    static const FName Names[]={TEXT("Wake0"),TEXT("Wake1"),TEXT("Wake2"),TEXT("Wake3")};
+    if (!Valley->Interaction->GetParameterId(Names[0]).IsValid()) return;
+    if (LastWake<0)
+    {
+        for (FName Name:Names)
+            UKismetMaterialLibrary::SetVectorParameterValue(this,Valley->Interaction,Name,FLinearColor(0,0,-10,0));
+        LastWake=0;
+    }
+    const float Now=GetWorld()->GetTimeSeconds();
+    const double Depth=Valley->River(Pos)-Pos.Z;
+    const double Travel=Speed.Size2D();
+    if (Fly || Climbing() || Depth<1 || Depth>123 || Travel<18 ||
+        Now-LastWake<FMath::Clamp(53./Travel,.20,.40)) return;
+    const FVector Side=FVector::CrossProduct(FVector::UpVector,Speed.GetSafeNormal2D());
+    const FVector At=Pos+Side*((WakeCount%2?17:-17)*BodyScale);
+    const double Amplitude=FMath::Clamp(.27+Travel*.0029,.25,1.)*BodyScale;
+    UKismetMaterialLibrary::SetVectorParameterValue(this,Valley->Interaction,Names[WakeCount%4],
+        FLinearColor(At.X,At.Y,Now,Amplitude));
+    LastWake=Now;
+    ++WakeCount;
+}
+
+void APrimalPawn::Camera(double Dt)
+{
+    CanopyLight->SetWorldLocation(Pos+FVector(113,-152,234+85*BodyScale));
+    // Ease up the exposure in deep shade as the chimp enters the branches.
+    // Keep the aerial route at its usual exposure even when started mid-climb.
+    const double Shade=Fly || ClimbBlend<.001?0.:ClimbBlend*FMath::SmoothStep(85.,590.,Pos.Z-Valley->HeightAt(Pos));
+    View->PostProcessSettings.AutoExposureBias=(Fly?-.31f:.73f+.38f*Shade)-Valley->DaylightStops;
+    if (Valley->Interaction)
+    {
+        WaterTrail();
+        UKismetMaterialLibrary::SetVectorParameterValue(this,Valley->Interaction,TEXT("Chimp"),
+            FLinearColor(Pos.X,Pos.Y,Pos.Z,Climbing()?1.f:0.f));
+        // Soft local occlusion falls away as a limb leaves the terrain.
+        static const FName Pads[]={"HandL","HandR","FootL","FootR"};
+        if (Valley->Interaction->GetParameterId(Pads[0]).IsValid())
+        {
+            const FTransform Actor=GetActorTransform();
+            for (int I=0;I<4;++I)
+            {
+                FVector Offset=ContactPoint(I,true);
+                if (I>=2) Offset.X-=5.;
+                const FVector Pad=Actor.TransformPosition(Pose[Id.FindChecked(Pads[I])].TransformPosition(Offset));
+                float Radius=(I<2?16.f:23.f)*BodyScale;
+                UKismetMaterialLibrary::SetVectorParameterValue(this,Valley->Interaction,Pads[I],
+                    FLinearColor(Pad.X,Pad.Y,Pad.Z,1.f/(Radius*Radius)));
+            }
+        }
+    }
+    Time+=Dt;
+    if (Fly)
+    {
+        auto& Path=Valley->Flight;
+        double T=Time*30;
+        int I=(int(T)*2)%Path.Num(), J=(I+2)%Path.Num();
+        FVector At=FMath::Lerp(Path[I],Path[J],FMath::Frac(T));
+        FVector Aim=FMath::Lerp(Path[I+1],Path[J+1],FMath::Frac(T));
+        View->SetWorldLocationAndRotation(At,(Aim-At).Rotation());
+        View->FieldOfView=83;
+        return;
+    }
+    Delay-=Dt;
+    if (Delay<0 && Tree>=0) Yaw+=FMath::FindDeltaAngleDegrees(Yaw,Heading)*(1-FMath::Exp(-5*Dt));
+    FVector Dir=FRotator(0,Yaw,0).Vector();
+    FVector Right=FVector::UpVector^Dir;
+    // A low, off-centre view on the ground. Ease back towards the chimp
+    // when the camera is pushed forward by a trunk.
+    const double Shoulder=Climbing()?FMath::Min(Zoom*.09,42.):FMath::Min(Zoom*.138,62.);
+    const double Clearance=FMath::Clamp(Boom/(Zoom*BodyScale),.25,1.);
+    FVector Target=Pos+(FVector(0,0,Climbing()?108:80)+Right*Shoulder*Clearance)*BodyScale;
+    Focus=FMath::Lerp(Focus,Target,1-FMath::Exp(-16*Dt));
+    FVector Back=-FRotator(-Pitch,Yaw,0).Vector();
+    double Safe=Zoom*BodyScale, Cos=Back.Size2D();
+    for (int I:Nearby)
+    {
+        auto& Trunk=Valley->Trees[I];
+        FVector Rel=Trunk.Base-Focus;
+        double Depth=-(Rel|Dir)/Cos, Side=FMath::Abs(Rel|Right), R=Trunk.Radius+24;
+        if (Depth<=0 || Depth>Zoom*BodyScale+R || Side>=R || Focus.Z+Depth*Back.Z>Trunk.Base.Z+Trunk.Height) continue;
+        Safe=FMath::Min(Safe,FMath::Max(90.,Depth-FMath::Sqrt(R*R-Side*Side)/Cos));
+    }
+    for (int J=1;J<=12;J++)
+    {
+        double D=Zoom*BodyScale*J/12;
+        FVector P=Focus+Back*D;
+        if (Valley->HeightAt(P)+22>P.Z) { Safe=FMath::Min(Safe,FMath::Max(90.,D-23)); break; }
+    }
+    Boom=FMath::Min(Safe,FMath::Lerp(Boom,Safe,1-FMath::Exp(-5*Dt)));
+    FVector At=Focus+Back*Boom;
+    At.Z=FMath::Max(At.Z,Valley->HeightAt(At)+23);
+    View->SetWorldLocationAndRotation(At,(Focus-At).Rotation());
+    const double Lens=Mode==EPrimalMotion::Sprint?74.:Climbing()?68.:63.;
+    View->FieldOfView+=(Lens-View->FieldOfView)*(1-FMath::Exp(-6*Dt));
+}
+
+void APrimalHUD::DrawHUD()
+{
+    Super::DrawHUD();
+    auto* P=Cast<APrimalPawn>(GetOwningPawn());
+    if (!P || !P->Valley || P->Photo || (P->Review && !P->Menu)) return;
+    float W=Canvas->SizeX,H=Canvas->SizeY,Scale=FMath::Min(W/1200.f,H/720.f);
+    auto Line=[&](FString Message,float Y,float Size)
+    {
+        float Xs,Ys;
+        GetTextSize(Message,Xs,Ys,GEngine->GetLargeFont(),Scale*Size);
+        DrawText(Message,FLinearColor::Black,(W-Xs)/2+1,Y*H+2,GEngine->GetLargeFont(),Scale*Size);
+        DrawText(Message,FLinearColor(.98f,.92f,.78f),(W-Xs)/2,Y*H,GEngine->GetLargeFont(),Scale*Size);
+    };
+    FVector At=P->View->GetComponentLocation();
+    if (At.Z<P->Valley->River(At)) DrawRect(FLinearColor(.01f,.18f,.16f,.46f),0,0,W,H);
+    if (P->Menu)
+    {
+        DrawRect(FLinearColor(.006f,.024f,.019f,.76f),0,0,W,H);
+        Line(TEXT("P R I M A L"),.22f,1.6f);
+        Line(TEXT("WASD   Move       Shift   Sprint       Space   Jump / release"),.37f,.86f);
+        Line(TEXT("Mouse   Look       Wheel   Zoom       F9   Flythrough       F11   Fullscreen"),.43f,.86f);
+        Line(TEXT("Move into a trunk to climb.   W / S   Up / down    A / D   Circle    Shift   Climb faster"),.49f,.81f);
+        if (P->Western())
+            Line(FString::Printf(TEXT("%s       %s       %s"),P->ChimpIndex==0?TEXT("[1  Male]"):TEXT("1  Male"),
+                P->ChimpIndex==1?TEXT("[2  Female]"):TEXT("2  Female"),P->ChimpIndex==2?TEXT("[3  Juvenile]"):TEXT("3  Juvenile")),.56f,.90f);
+        if (!GIsEditor)
+        {
+            const FString Limit=P->PlayLimit?FString::Printf(TEXT("%d fps"),P->PlayLimit):TEXT("Uncapped");
+            Line(FString::Printf(TEXT("F   Frame limit    %s         G   Graphics    %s"),*Limit,
+                P->GraphicsName()),.70f,.82f);
+        }
+        Line(TEXT("F6   Photo mode       Wheel   Lens       1 / 2 / 3   85 / 135 / 200 mm"),.78f,.77f);
+        Line(TEXT("In photo mode      WASD   Move camera       Q / E   Lower / raise       V   Aperture"),.835f,.73f);
+        Line(TEXT("Right mouse   Aim     F   Focus     Z / X   Exposure     R   Recenter     F7   Save"),.89f,.73f);
+        Line(TEXT("R   River start      L   Fig portrait      Enter   Resume      Hold Q   Quit"),.63f,.86f);
+    }
+    else
+    {
+        if (P->Fly) Line(TEXT("F9    Return to chimp"),.91f,.82f);
+        else if (P->Climbing()) Line(P->Mode==EPrimalMotion::Climb?
+            TEXT("W / S   Climb      A / D   Traverse      Shift   Climb faster      Space   Push off"):
+            TEXT("W / S   Climb      A / D   Traverse      Space   Push off"),.91f,.82f);
+        else if (P->Intro>0) Line(TEXT("WASD   Move       Shift   Sprint       Space   Jump       Push into a trunk to climb       P   Menu"),.91f,.76f);
+        if (!P->Fly && P->Energy<.995f)
+        {
+            DrawRect(FLinearColor(0,0,0,.6f),30,30,180*Scale,5*Scale);
+            DrawRect(FLinearColor(.98f,.74f,.36f),30,30,180*Scale*P->Energy,5*Scale);
+        }
+    }
+}

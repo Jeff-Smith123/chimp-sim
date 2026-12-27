@@ -1,0 +1,15 @@
+/build/
+/unreal/Binaries/
+/unreal/Build/
+/unreal/DerivedDataCache/
+/unreal/Intermediate/
+/unreal/Saved/
+/unreal/Content/Primal/Character/
+/assets/
+.vs/
+.vscode/
+*.sln
+*.slnx
+*.log
+__pycache__/
+.venv/
