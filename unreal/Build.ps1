@@ -1,10 +1,16 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('Editor','Review','Import','Contacts','Surfaces','Package','Play')]
+    [ValidateSet('Editor','Review','ReviewCharacters','Import','Character','Western','Studio','Portrait','Contacts','Surfaces','Package','Play')]
     [string]$Action = 'Editor',
     [string]$Engine = $env:UE53_ROOT
 )
 $ErrorActionPreference = 'Stop'
+$blender = Join-Path $env:ProgramFiles 'Blender Foundation\Blender 5.0\blender.exe'
+if ($Action -eq 'Studio') {
+    & $blender -b -t 6 --factory-startup --python-exit-code 1 -P (Join-Path $PSScriptRoot '..\tools\western_scene.py')
+    if ($LASTEXITCODE -ne 0) { throw 'Blender preview export failed' }
+    return
+}
 if (-not $Engine) {
     $manifest = Join-Path $env:ProgramData 'Epic\UnrealEngineLauncher\LauncherInstalled.dat'
     if (Test-Path -LiteralPath $manifest) {
@@ -27,6 +33,13 @@ Build-PrimalTarget PrimalEditor
 switch ($Action) {
     'Editor' { return }
     'Play' { & $editor $project -game -nosplash }
+    'ReviewCharacters' {
+        & $editor $project -game -PrimalReview -WesternReview -NoCaptures -nullrhi -unattended -nop4 -nosplash -nosound -NoLiveCoding
+        $log = Join-Path $PSScriptRoot 'Saved/Logs/Primal.log'
+        if ($LASTEXITCODE -ne 0 -or !(Select-String -LiteralPath $log -Pattern 'PRIMAL REVIEW failures=0$' -Quiet)) {
+            throw 'Character review failed. Check unreal/Saved/Logs/Primal.log for PRIMAL FAIL.'
+        }
+    }
     'Review' {
         & $editor $project -game -PrimalReview -unattended -nop4 -nosplash -nosound -NoLiveCoding -windowed -ResX=1152 -ResY=720 -NoVSync -NoScreenMessages '-ini:Engine:[DevOptions.Shaders]:bAllowAsynchronousShaderCompiling=False'
     }
@@ -49,10 +62,29 @@ switch ($Action) {
         }
         & $editor $project -run=PrimalBake -SurfacesOnly -nullrhi -unattended -nop4 -nosplash -nosound -NoLiveCoding
     }
+    'Western' {
+        & python (Join-Path $PSScriptRoot '..\tools\chimp_skin.py')
+        if ($LASTEXITCODE -ne 0) { throw 'Chimp surface generation failed' }
+        & $blender -b -t 6 --factory-startup --python-exit-code 1 -P (Join-Path $PSScriptRoot '..\tools\western.py')
+        if ($LASTEXITCODE -ne 0) { throw 'Western chimp export failed' }
+        & python (Join-Path $PSScriptRoot '..\tools\western_check.py') --dir (Join-Path $PSScriptRoot 'Intermediate\Western') --blink --flex
+        if ($LASTEXITCODE -ne 0) { throw 'Western mesh validation failed' }
+        & $editor $project -run=PrimalBake -WesternOnly -nullrhi -unattended -nop4 -nosplash -nosound -NoLiveCoding
+    }
+    'Portrait' {
+        & $editor $project -run=PrimalBake -PortraitOnly -nullrhi -unattended -nop4 -nosplash -nosound -NoLiveCoding
+    }
+    'Character' {
+        Push-Location (Join-Path $PSScriptRoot '..')
+        try {
+            node tools/character.mjs
+            if ($LASTEXITCODE -ne 0) { throw 'Character retarget failed' }
+        } finally { Pop-Location }
+        & $editor $project -run=PrimalBake -CharacterOnly -nullrhi -unattended -nop4 -nosplash -nosound -NoLiveCoding
+    }
     'Package' {
         Build-PrimalTarget Primal
         & $automation BuildCookRun "-project=$project" -noP4 -platform=Win64 -clientconfig=Development -nocompileeditor -skipbuildeditor -skipbuild -cook -map=/Game/Primal/RiverValley -stage -pak -archive "-archivedirectory=$archive" -unattended -NoDebugInfo
     }
 }
 if ($LASTEXITCODE -ne 0) { throw "Unreal $Action failed ($LASTEXITCODE)" }
-
