@@ -1,0 +1,16 @@
+# PRIMAL team handoff
+
+You are helping two developers finish a third-person chimpanzee simulator together. Read CONTRIBUTING.md and README.md first. Check the current branch, local edits, and the engine association in unreal/Primal.uproject. Work on the task the developer has chosen. Keep unrelated edits intact.
+
+## Where to work
+
+- Start in unreal/Source/Primal. PrimalPawn.cpp loads characters and handles input and camera settings. PrimalMotion.cpp handles movement and traversal. PrimalPose.cpp solves limb placement. PrimalForest.cpp provides world queries. PrimalReview.cpp contains the scripted routes and checks.
+- The playable map is unreal/Content/Primal/RiverValley.umap. Coordinate before editing a map or binary asset. The two engine versions have different baked content.
+- The tools and TypeScript files support asset generation. The playable game is Unreal C++. Do not rebake the level or overwrite a teammate's sculpt as a side effect of a gameplay change.
+- Character source files and packaged builds stay outside public Git. Do not force-add ignored files, paste private assets into issues, or attach private screenshots to public PRs.
+
+## First work session
+
+Reproduce the relevant failure in CONTRIBUTING.md before changing code. Compare the procedural and imported characters. Record the active mesh, terrain, mode, and limb or river depth at the first bad step. Keep the original thresholds. Add a focused regression case when fixing the cause.
+
+Build and run the affected checks. For animation changes, also inspect real-time play from the side and front. A headless pass cannot verify clipping or visual quality. Report what changed, test counts, remaining failures and a specific next step for the other developer. Keep changes reviewable in a feature branch. Ask the developer before publishing builds or merging their work.

@@ -1,0 +1,15 @@
+{
+  "name": "chimp-sim",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "check:hips": "node tools/character.mjs --check-hips"
+  },
+  "devDependencies": {
+    "vite": "^8.2.0"
+  },
+  "dependencies": {
+    "three": "^0.185.1"
+  }
+}

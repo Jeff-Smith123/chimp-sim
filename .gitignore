@@ -13,3 +13,11 @@
 *.log
 __pycache__/
 .venv/
+/capture/
+/CharacterPacks/
+*.blend
+*.blend1
+*.npz
+*.fbx
+*.zip
+node_modules/

@@ -1,10 +1,16 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('Editor','Review','Package','Play')]
+    [ValidateSet('Editor','Review','ReviewCharacters','Import','Character','Western','Studio','Portrait','Contacts','Surfaces','Package','Play')]
     [string]$Action = 'Editor',
     [string]$Engine = $env:UE59_ROOT
 )
 $ErrorActionPreference = 'Stop'
+$blender = Join-Path $env:ProgramFiles 'Blender Foundation\Blender 5.0\blender.exe'
+if ($Action -eq 'Studio') {
+    & $blender -b -t 6 --factory-startup --python-exit-code 1 -P (Join-Path $PSScriptRoot '..\tools\western_scene.py')
+    if ($LASTEXITCODE -ne 0) { throw 'Blender preview export failed' }
+    return
+}
 if (-not $Engine) {
     $manifest = Join-Path $env:ProgramData 'Epic\UnrealEngineLauncher\LauncherInstalled.dat'
     if (Test-Path -LiteralPath $manifest) {
@@ -34,8 +40,54 @@ Build-PrimalTarget PrimalEditor
 switch ($Action) {
     'Editor' { return }
     'Play' { & $editor $project -game -nosplash }
+    'ReviewCharacters' {
+        & $editor $project -game -PrimalReview -WesternReview -NoCaptures -nullrhi -unattended -nop4 -nosplash -nosound -NoLiveCoding
+        $log = Join-Path $PSScriptRoot 'Saved/Logs/Primal.log'
+        if ($LASTEXITCODE -ne 0 -or !(Select-String -LiteralPath $log -Pattern 'PRIMAL REVIEW failures=0$' -Quiet)) {
+            throw 'Character review failed. Check unreal/Saved/Logs/Primal.log for PRIMAL FAIL.'
+        }
+    }
     'Review' {
         & $editor $project -game -PrimalReview -unattended -nop4 -nosplash -nosound -NoLiveCoding -windowed -ResX=1152 -ResY=720 -NoVSync -NoScreenMessages '-ini:Engine:[DevOptions.Shaders]:bAllowAsynchronousShaderCompiling=False'
+    }
+    'Import' {
+        & python (Join-Path $PSScriptRoot '..\tools\valley.py')
+        if ($LASTEXITCODE -ne 0) { throw 'Forest assembly failed' }
+        & $editor $project -run=PrimalBake -nullrhi -AllowCommandletRendering -unattended -nop4 -nosplash -nosound -NoLiveCoding
+    }
+    'Contacts' {
+        if (-not (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'Intermediate\Valley\Contacts.png'))) {
+            & python (Join-Path $PSScriptRoot '..\tools\valley.py')
+            if ($LASTEXITCODE -ne 0) { throw 'Forest contact map generation failed' }
+        }
+        & $editor $project -run=PrimalBake -ContactOnly -nullrhi -unattended -nop4 -nosplash -nosound -NoLiveCoding
+    }
+    'Surfaces' {
+        if (-not (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'Intermediate\Valley\Waterline.png'))) {
+            & python (Join-Path $PSScriptRoot '..\tools\valley.py')
+            if ($LASTEXITCODE -ne 0) { throw 'Forest texture generation failed' }
+        }
+        & $editor $project -run=PrimalBake -SurfacesOnly -nullrhi -unattended -nop4 -nosplash -nosound -NoLiveCoding
+    }
+    'Western' {
+        & python (Join-Path $PSScriptRoot '..\tools\chimp_skin.py')
+        if ($LASTEXITCODE -ne 0) { throw 'Chimp surface generation failed' }
+        & $blender -b -t 6 --factory-startup --python-exit-code 1 -P (Join-Path $PSScriptRoot '..\tools\western.py')
+        if ($LASTEXITCODE -ne 0) { throw 'Western chimp export failed' }
+        & python (Join-Path $PSScriptRoot '..\tools\western_check.py') --dir (Join-Path $PSScriptRoot 'Intermediate\Western') --blink --flex
+        if ($LASTEXITCODE -ne 0) { throw 'Western mesh validation failed' }
+        & $editor $project -run=PrimalBake -WesternOnly -nullrhi -unattended -nop4 -nosplash -nosound -NoLiveCoding
+    }
+    'Portrait' {
+        & $editor $project -run=PrimalBake -PortraitOnly -nullrhi -unattended -nop4 -nosplash -nosound -NoLiveCoding
+    }
+    'Character' {
+        Push-Location (Join-Path $PSScriptRoot '..')
+        try {
+            node tools/character.mjs
+            if ($LASTEXITCODE -ne 0) { throw 'Character retarget failed' }
+        } finally { Pop-Location }
+        & $editor $project -run=PrimalBake -CharacterOnly -nullrhi -unattended -nop4 -nosplash -nosound -NoLiveCoding
     }
     'Package' {
         Build-PrimalTarget Primal
@@ -43,4 +95,3 @@ switch ($Action) {
     }
 }
 if ($LASTEXITCODE -ne 0) { throw "Unreal $Action failed ($LASTEXITCODE)" }
-

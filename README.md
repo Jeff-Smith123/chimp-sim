@@ -4,6 +4,8 @@ This branch uses **Unreal Engine 5.9**. For **Unreal Engine 5.3.2**, open the [u
 
 Chimpanzee simulator for Windows, Unreal Engine **5.9.0**. Clone the repository into a short path such as C:\Primal. The editable RiverValley level, C++ gameplay code and procedural chimp are included. Private imported characters and their texture sources are omitted.
 
+See [team setup and character installation](CONTRIBUTING.md) and the [Claude handoff](CLAUDE.md) before starting a change.
+
 ## Build and play
 
 Install UE 5.9 and Visual Studio with Game development with C++, MSVC and the Windows SDK. Run these commands from the repository root in PowerShell. For a custom engine installation, set $env:UE59_ROOT to the folder containing Engine first.
