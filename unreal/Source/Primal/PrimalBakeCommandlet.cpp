@@ -9,16 +9,7 @@ UPrimalBakeCommandlet::UPrimalBakeCommandlet()
 #if WITH_EDITOR
 #include "PrimalForest.h"
 #include "PrimalCoat.h"
-#include "PCGComponent.h"
-#include "PCGGraph.h"
-#include "PCGNode.h"
-#include "Elements/PCGCreatePoints.h"
-#include "Elements/PCGTransformPoints.h"
-#include "Elements/PCGStaticMeshSpawner.h"
-#include "MeshSelectors/PCGMeshSelectorWeighted.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
-#include "Materials/MaterialExpressionScalarParameter.h"
-#include "Engine/PostProcessVolume.h"
 #include "Materials/MaterialExpressionVertexInterpolator.h"
 #include "Materials/MaterialExpressionVertexTangentWS.h"
 #include "Materials/MaterialExpressionVertexNormalWS.h"
@@ -163,8 +154,8 @@ UMaterial* Material(FString Name,float Rough,bool Skin=false,bool Plant=false,bo
 {
     UMaterial* M=Asset<UMaterial>(TEXT("Materials/M_")+Name);
     M->TwoSided=true;
-    M->SetUsageByFlag(MATUSAGE_InstancedStaticMeshes,Plant);
-    M->SetUsageByFlag(MATUSAGE_SkeletalMesh,Skin);
+    M->bUsedWithInstancedStaticMeshes=Plant;
+    M->bUsedWithSkeletalMesh=Skin;
     auto* D=M->GetEditorOnlyData();
     D->Roughness.UseConstant=true;
     D->Roughness.Constant=Rough;
@@ -248,8 +239,7 @@ UMaterial* Material(FString Name,float Rough,bool Skin=false,bool Plant=false,bo
     return M;
 }
 
-UStaticMesh* Mesh(FReader& R,FString Name,UMaterial* M,bool Plant=false,bool River=false,bool Solid=false,
-                  FPrimalBole* Profile=nullptr,TArray<float>* WaterSurface=nullptr)
+UStaticMesh* Mesh(FReader& R,FString Name,UMaterial* M,bool Plant=false,bool River=false,bool Solid=false,FPrimalBole* Profile=nullptr)
 {
     auto Pos=R.Read<float>();
     auto Norm=R.Read<float>();
@@ -273,47 +263,21 @@ UStaticMesh* Mesh(FReader& R,FString Name,UMaterial* M,bool Plant=false,bool Riv
     }
     TArray<float> Flow, Depth, UV;
     if (Plant) UV=R.Read<float>();
-    if (River)
-    {
-        Flow=R.Read<float>();
-        Depth=R.Read<float>();
-        // All six vertices of a wet cell follow the terrain diagonal.
-        // Use the rendered corners for wading, swimming and wetting hair.
-        check(WaterSurface);
-        WaterSurface->Init(-100000.f,257*257);
-        for (int I=0;I<Pos.Num();I+=3)
-        {
-            const int X=128+FMath::RoundToInt(Pos[I]/1.5f);
-            const int Z=128+FMath::RoundToInt(Pos[I+2]/1.5f);
-            check(X>=0 && X<=256 && Z>=0 && Z<=256);
-            float& Level=(*WaterSurface)[X+257*Z];
-            check(Level<=-99999.f || FMath::Abs(Level-100.f*Pos[I+1])<.01f);
-            Level=100.f*Pos[I+1];
-        }
-    }
+    if (River) { Flow=R.Read<float>(); Depth=R.Read<float>(); }
     UStaticMesh* S=Asset<UStaticMesh>(TEXT("Environment/SM_")+Name);
     S->GetStaticMaterials().Add(FStaticMaterial(M,TEXT("Surface"),TEXT("Surface")));
     auto& Settings=S->AddSourceModel().BuildSettings;
-    // Reserve distance fields for continuous geometry. Only modelled leaf
-    // outlines in the test plot take part in Nanite foliage.
-    S->GetNaniteSettings().bEnabled=Solid;
-    const bool Blades=Name.StartsWith(TEXT("figleaf_")) || Name.StartsWith(TEXT("figfall_"));
-    if (Blades)
-    {
-        auto& Nanite=S->GetNaniteSettings();
-        Nanite.ShapePreservation=ENaniteShapePreservation::Voxelize;
-        Nanite.PositionPrecision=4;
-        Nanite.FallbackRelativeError=.2f;
-    }
-    if (!Solid || Blades || Name.StartsWith(TEXT("figform_")) || Name.StartsWith(TEXT("figtwig_")))
-        Settings.DistanceFieldResolutionScale=0;
+    // Reserve Nanite and distance fields for continuous geometry. The
+    // overlapping alpha cards would otherwise occlude whole tree crowns.
+    S->NaniteSettings.bEnabled=Solid;
+    if (!Solid) Settings.DistanceFieldResolutionScale=0;
     else if (!Plant)
     {
         // The same quantization grid on every terrain section, including
         // borders shared with the non-Nanite fallback mesh.
         Settings.bGenerateDistanceFieldAsIfTwoSided=true;
-        S->GetNaniteSettings().PositionPrecision=4;
-        S->GetNaniteSettings().FallbackRelativeError=0.f;
+        S->NaniteSettings.PositionPrecision=4;
+        S->NaniteSettings.FallbackRelativeError=0.f;
     }
     Settings.bRecomputeNormals=false;
     Settings.bRecomputeTangents=true;
@@ -386,7 +350,7 @@ UTexture2D* ChimpMap(const TCHAR* Map, TextureCompressionSettings Format, const 
 UMaterial* ChimpSurface()
 {
     auto* M=Asset<UMaterial>(TEXT("Character/M_Chimp"));
-    M->SetUsageByFlag(MATUSAGE_SkeletalMesh,true);
+    M->bUsedWithSkeletalMesh=true;
     auto* D=M->GetEditorOnlyData();
     auto Sample=[&](const TCHAR* Name,int Y,TextureCompressionSettings Format,EMaterialSamplerType Type){
         auto* N=Node<UMaterialExpressionTextureSample>(M,-940,Y);
@@ -434,7 +398,7 @@ UMaterial* ChimpSurface()
 UMaterial* GuardHair(bool Western=false)
 {
     UMaterial* M=Asset<UMaterial>(Western?TEXT("Character/Western/M_Coat"):TEXT("Character/M_GuardHair"));
-    M->SetUsageByFlag(MATUSAGE_SkeletalMesh,true);
+    M->bUsedWithSkeletalMesh=true;
     M->TwoSided=true;
     M->BlendMode=BLEND_Masked;
     auto* D=M->GetEditorOnlyData();
@@ -490,19 +454,15 @@ UMaterial* GuardHair(bool Western=false)
             return C;
         };
         D->BaseColor.Connect(0,Fiber(-350,CMOT_Float3,
-            TEXT("float grey=saturate(floor(Coord.x)/15.); float3 dye=lerp(float3(.024,.020,.018),float3(.315,.298,.257),grey*grey); ")
+            TEXT("float grey=floor(Coord.x)/15.; float3 dye=lerp(float3(.026,.021,.018),float3(.205,.169,.134),grey*grey); ")
             TEXT("float w=saturate(Damp*(.75+.54*Strand.g)); ")
             TEXT("return dye*(.49+.85*Strand.g+.49*Strand.b)*(1.-.54*w);")));
         D->OpacityMask.Connect(0,Fiber(-80,CMOT_Float1,
             TEXT("return saturate(Strand.r*1.37-.014);"),false));
-        auto* Rim=Fiber(180,CMOT_Float3,
+        D->EmissiveColor.Connect(0,Fiber(180,CMOT_Float3,
             TEXT("float3 N=Parameters.TangentToWorld[2]; float rim=1.-saturate(abs(dot(N,Parameters.CameraVector))); ")
             TEXT("float sky=saturate(.46+.54*N.z); float grey=floor(Coord.x)/15.; ")
-            TEXT("return max(1.,Daylight)*float3(.94,.969,1.)*(.002+.018*grey*grey+.005*sky+.025*rim*rim*sky)*(.31+.72*Strand.g+.46*Strand.b)*(1.-.55*Damp);"));
-        auto& Scale=Rim->Inputs.AddDefaulted_GetRef();
-        Scale.InputName=TEXT("Daylight");
-        Scale.Input.Connect(0,LightUnits(M));
-        D->EmissiveColor.Connect(0,Rim);
+            TEXT("return float3(.91,.955,1.)*(.002+.012*grey*grey+.006*sky+.038*rim*rim*sky)*(.33+.68*Strand.g+.48*Strand.b)*(1.-.55*Damp);")));
         D->Roughness.Connect(0,Fiber(426,CMOT_Float1,
             TEXT("return lerp(.63-.14*Strand.b-.065*Strand.g,.334-.088*Strand.g,Damp);")));
         // Contract the two edges around each lock and flatten the arch of
@@ -544,7 +504,7 @@ UMaterial* GuardHair(bool Western=false)
     D->BaseColor.Connect(0,Hair(-250,CMOT_Float3,TEXT("float t=Coord.y; float f=sin(Coord.x*49+sin(t*5)); return float3(.031,.029,.026)*(.56+.56*t+.21*f);")));
     D->OpacityMask.Connect(0,Hair(80,CMOT_Float1,TEXT("float t=Coord.y; float x=Coord.x; float f=sin(x*49+sin(t*5)); return step(-.46+.84*t,f)*smoothstep(.02,.22,t);")));
     D->Roughness.UseConstant=true;
-    D->Roughness.Constant=.68f;
+    D->Roughness.Constant=.68;
     M->PostEditChange();
     Save(M);
     return M;
@@ -558,9 +518,9 @@ USkeletalMesh* Chimp(bool Textured=false,const FString& Variant=TEXT(""),UMateri
     FReader R(*Archive);
     USkeletalMesh* S=Asset<USkeletalMesh>(Base);
     USkeleton* Rig=Asset<USkeleton>(Base+TEXT("_Skeleton"));
-    auto* Fur=Western?WesternSurface(Variant,false):Textured?ChimpSurface():Material(TEXT("Coat"),.81f,true);
-    auto* Face=Western?WesternSurface(Variant,true):Textured?GuardHair():Material(TEXT("Skin"),.54f,true);
-    auto* Eye=Textured?nullptr:Material(TEXT("Eye"),.16f,true);
+    auto* Fur=Western?WesternSurface(Variant,false):Textured?ChimpSurface():Material(TEXT("Coat"),.81,true);
+    auto* Face=Western?WesternSurface(Variant,true):Textured?GuardHair():Material(TEXT("Skin"),.54,true);
+    auto* Eye=Textured?nullptr:Material(TEXT("Eye"),.16,true);
     FSkeletalMeshImportData Data;
     Data.bHasNormals=true;
     Data.bHasTangents=true;
@@ -734,6 +694,8 @@ USkeletalMesh* Chimp(bool Textured=false,const FString& Variant=TEXT(""),UMateri
     }
     S->SetHasVertexColors(true);
     S->SetImportedBounds(FBoxSphereBounds(FBox(FVector(-175,-125,-55),FVector(175,125,240))));
+    S->SaveLODImportedData(0,Data);
+    S->SetLODImportedDataVersions(0,ESkeletalMeshGeoImportVersions::LatestVersion,ESkeletalMeshSkinningImportVersions::LatestVersion);
     auto& LOD=S->AddLODInfo();
     LOD.ReductionSettings.NumOfTrianglesPercentage=1;
     LOD.ReductionSettings.NumOfVertPercentage=1;
@@ -743,13 +705,8 @@ USkeletalMesh* Chimp(bool Textured=false,const FString& Variant=TEXT(""),UMateri
     LOD.BuildSettings.bUseFullPrecisionUVs=true;
     LOD.BuildSettings.bUseHighPrecisionSkinWeights=Western;
     LOD.BuildSettings.bRemoveDegenerates=false;
-    FMeshDescription Description;
-    if (!Data.GetMeshDescription(S,&LOD.BuildSettings,Description) ||
-        !S->CreateMeshDescription(0,MoveTemp(Description)) || !S->CommitMeshDescription(0))
-        UE_LOG(LogTemp,Fatal,TEXT("Could not commit skeletal mesh data for %s"),*S->GetName());
     FSkeletalMeshBuildParameters Build(S,GetTargetPlatformManagerRef().GetRunningTargetPlatform(),0,false);
-    if (!S->GetResourceForRendering()) S->AllocateResourceForRendering();
-    if (!IMeshBuilderModule::GetForRunningPlatform().BuildSkeletalMesh(*S->GetResourceForRendering(),Build))
+    if (!IMeshBuilderModule::GetForRunningPlatform().BuildSkeletalMesh(Build))
         UE_LOG(LogTemp,Fatal,TEXT("Unable to build Primal chimp"));
     S->CalculateInvRefMatrices();
     S->SetSkeleton(Rig);
@@ -762,209 +719,12 @@ USkeletalMesh* Chimp(bool Textured=false,const FString& Variant=TEXT(""),UMateri
     return S;
 }
 
-// Cook the PVE modelled stem without editor graph, wind presets or asset
-// links. Keep the graph and its linked export intact for further authoring.
-static UStaticMesh* BankSapling(UStaticMesh* Source,const TCHAR* Label,UMaterial* Bark,UMaterial* Leaves)
-{
-    const FMeshDescription* Input=Source->GetMeshDescription(0);
-    check(Input && Input->Triangles().Num()>0);
-    auto* Result=Asset<UStaticMesh>(FString(TEXT("Environment/"))+Label);
-    Result->GetStaticMaterials().Emplace(Bark,TEXT("Wood"),TEXT("Wood"));
-    Result->GetStaticMaterials().Emplace(Leaves,TEXT("Leaves"),TEXT("Leaves"));
-    auto& Info=Result->AddSourceModel().BuildSettings;
-    Info.bGenerateLightmapUVs=false;
-    Info.bRecomputeNormals=false;
-    Info.bRecomputeTangents=true;
-    Info.DistanceFieldResolutionScale=0;
-    auto& Nanite=Result->GetNaniteSettings();
-    Nanite.bEnabled=true;
-    Nanite.ShapePreservation=ENaniteShapePreservation::Voxelize;
-    Nanite.PositionPrecision=4;
-    auto* Data=Result->CreateMeshDescription(0);
-    FStaticMeshAttributes(*Data).Register();
-    FMeshDescriptionBuilder B;
-    B.SetMeshDescription(Data);
-    B.SetNumUVLayers(1);
-    const FPolygonGroupID Stem=B.AppendPolygonGroup(TEXT("Wood"));
-    const FPolygonGroupID Crown=B.AppendPolygonGroup(TEXT("Leaves"));
-    auto Corner=[&](FVertexID Id,FVector N,FVector2D UV,FVector4f Tint)
-    {
-        FVertexInstanceID I=B.AppendInstance(Id);
-        FVector Tangent,Bitangent;
-        N.FindBestAxisVectors(Tangent,Bitangent);
-        B.SetInstanceTangentSpace(I,N,Tangent,1);
-        B.SetInstanceUV(I,UV);
-        B.SetInstanceColor(I,Tint);
-        return I;
-    };
-    const FStaticMeshConstAttributes Attributes(*Input);
-    const auto Positions=Attributes.GetVertexPositions();
-    const auto Normals=Attributes.GetVertexInstanceNormals();
-    TMap<FVertexID,FVertexID> Vertices;
-    TArray<FVector> Candidates;
-    double Height=0.;
-    for (auto Id:Input->Vertices().GetElementIDs())
-    {
-        const FVector P(Positions[Id]);
-        checkf(!P.ContainsNaN(),TEXT("Invalid PVE coordinate in %s"),Label);
-        Height=FMath::Max(Height,P.Z);
-        Vertices.Add(Id,B.AppendVertex(P));
-        Candidates.Add(P);
-    }
-    for (auto Triangle:Input->Triangles().GetElementIDs())
-    {
-        FVertexInstanceID Out[3];
-        int32 J=0;
-        for (auto I:Input->GetTriangleVertexInstances(Triangle))
-        {
-            const auto Id=Input->GetVertexInstanceVertex(I);
-            const FVector P(Positions[Id]),N=FVector(Normals[I]).GetSafeNormal(1.e-8,FVector::UpVector);
-            const FVector2D Coord((P.X+.33*P.Y)/47.,(-P.Z+.21*P.Y)/47.);
-            Out[J++]=Corner(Vertices.FindChecked(Id),N,Coord,FVector4f(1,1,1,1));
-        }
-        B.AppendTriangle(Out[0],Out[1],Out[2],Stem);
-    }
-    // Grow leaf clusters from exposed points in the upper crown. Every
-    // blade starts on an actual stem vertex and inherits its PCG transform.
-    Candidates.Sort([](const FVector& A,const FVector& Other) {
-        return A.Z+.73*A.Size2D()>Other.Z+.73*Other.Size2D();
-    });
-    FRandomStream Stream(864+int32(Height));
-    TArray<FVector> Nodes;
-    for (FVector P:Candidates)
-    {
-        if (P.Z<Height*.42 || Nodes.ContainsByPredicate([P](const FVector& Q){
-            return FVector::DistSquared(P,Q)<16.*16.;
-        })) continue;
-        Nodes.Add(P);
-        double Angle=FMath::Atan2(P.Y,P.X)+Stream.FRandRange(-.41f,.41f);
-        const float Young=Stream.FRand();
-        for (int J=0;J<3;++J)
-        {
-            Angle+=J==1?1.43:J==2?-2.77:0.;
-            const FVector Axis(FMath::Cos(Angle),FMath::Sin(Angle),0.);
-            const FVector Side(-Axis.Y,Axis.X,0.);
-            const double L=Stream.FRandRange(8.f,22.f);
-            const double Half=L*Stream.FRandRange(.14f,.24f);
-            const double Fall=Stream.FRandRange(-.73f,.39f);
-            const double Roll=Stream.FRandRange(-.59f,.59f);
-            const int Tile=Stream.RandRange(0,15);
-            const float Green=Stream.FRandRange(.62f,1.24f);
-            FVertexID Ids[9][5];
-            auto LeafCorner=[&](int K,int N)
-            {
-                const double T=K/8.,S=(N-2)*.5;
-                const FVector Normal=(-Axis*(Fall+.81-1.62*T)-Side*(Roll+.36*S)+FVector::UpVector).GetSafeNormal();
-                const FVector2D UV((Tile%4+.5+.48*S)/4.,(Tile/4+.019+.962*T)/4.);
-                const float Light=Green*(.69f+.31f*float(T));
-                return Corner(Ids[K][N],Normal,UV,FVector4f((.04f+.037f*Young)*Light,
-                    (.09f+.065f*Young)*Light,.035f*Light,float(T)*.61f));
-            };
-            for (int K=0;K<=8;++K)
-            {
-                const double T=K/8.;
-                // PI is a float on some targets. Sin(PI) may be slightly
-                // negative, outside the domain of the fractional power.
-                const double Spread=FMath::Clamp(FMath::Sin(UE_DOUBLE_PI*T),0.,1.);
-                double Width=Half*FMath::Max(.015,FMath::Pow(Spread,.7))*(1.25-.53*T);
-                if (K==7) Width*=.49;
-                for (int N=0;N<5;++N)
-                {
-                    const double S=(N-2)*.5;
-                    const double Rise=L*(Fall*T+.81*T*(1.-T))+Width*(Roll*S+.18*S*S);
-                    const FVector Blade=P+Axis*(L*T)+Side*(S*Width)+FVector(0,0,Rise);
-                    checkf(!Blade.ContainsNaN(),TEXT("Invalid leaf coordinate in %s"),Label);
-                    Ids[K][N]=B.AppendVertex(Blade);
-                    if (K && N)
-                    {
-                        B.AppendTriangle(LeafCorner(K-1,N-1),LeafCorner(K-1,N),LeafCorner(K,N-1),Crown);
-                        B.AppendTriangle(LeafCorner(K,N-1),LeafCorner(K-1,N),LeafCorner(K,N),Crown);
-                    }
-                }
-            }
-        }
-        if (Nodes.Num()>=36) break;
-    }
-    check(!Nodes.IsEmpty());
-    UE_LOG(LogTemp,Display,TEXT("Primal: %s stem %d tris, %d leaves"),Label,Input->Triangles().Num(),3*Nodes.Num());
-    Result->CommitMeshDescription(0);
-    Result->Build(false);
-    Save(Result);
-    return Result;
-}
-
-// Only sixteen fixed planting sites in the starting plot. The PCG graph
-// varies scale, rotation and which PVE branch model grows at each point.
-// It never samples the wider map or depends on the player position.
-static void PlantSaplings(APrimalForest* Forest,UMaterial* Sapwood,UMaterial* Leaves)
-{
-    auto* Fork=LoadObject<UStaticMesh>(nullptr,TEXT("/Game/Primal/Botany/SM_RiverFork.SM_RiverFork"));
-    auto* Stem=LoadObject<UStaticMesh>(nullptr,TEXT("/Game/Primal/Botany/SM_RiverSapling.SM_RiverSapling"));
-    if (!Fork || !Stem)
-    {
-        UE_LOG(LogTemp,Error,TEXT("Build both PVE saplings with tools/kibale_pve.py before importing the forest."));
-        return;
-    }
-    Fork=BankSapling(Fork,TEXT("SM_BankFork"),Sapwood,Leaves);
-    Stem=BankSapling(Stem,TEXT("SM_BankStem"),Sapwood,Leaves);
-    auto* Graph=Asset<UPCGGraph>(TEXT("Botany/PCG_FigMargin"));
-    // The Create Points settings are reflected, but its class accessor
-    // isn't exported by the binary distribution of the PCG plugin.
-    auto* Class=LoadClass<UPCGSettings>(nullptr,TEXT("/Script/PCG.PCGCreatePointsSettings"));
-    check(Class);
-    UPCGSettings* Source=nullptr;
-    auto* A=Graph->AddNodeOfType(Class,Source);
-    auto* Samples=static_cast<UPCGCreatePointsSettings*>(Source);
-    const FVector2D Sites[]={
-        {195,-218},{234,-184},{324,489},{394,526},{612,245},{664,218},{839,472},{578,-412},
-        {630,-396},{697,-434},{1041,149},{1097,194},{722,705},{754,638},{900,-311},{911,-254}
-    };
-    // Create Points initializes a point at the world origin in its
-    // constructor. Only the sites surveyed on the bank should survive.
-    Samples->PointsToCreate.Reset(UE_ARRAY_COUNT(Sites));
-    for (auto S:Sites)
-    {
-        FVector Location=Forest->Spawn+FVector(S.X,S.Y,0.);
-        Location.Z=Forest->HeightAt(Location)-6.;
-        auto& Point=Samples->PointsToCreate.AddDefaulted_GetRef();
-        Point.Transform=FTransform(Location);
-        Point.Density=1.f;
-        Point.Seed=Forest->Seed+int(S.X)*311+int(S.Y);
-    }
-    UPCGTransformPointsSettings* Vary=nullptr;
-    auto* B=Graph->AddNodeOfType(Vary);
-    Vary->RotationMin=FRotator(-11.,-180.,-9.);
-    Vary->RotationMax=FRotator(11.,180.,9.);
-    Vary->ScaleMin=FVector(.59);
-    Vary->ScaleMax=FVector(1.32);
-    Vary->bUniformScale=true;
-    UPCGStaticMeshSpawnerSettings* Spawner=nullptr;
-    auto* C=Graph->AddNodeOfType(Spawner);
-    Spawner->SetMeshSelectorType(UPCGMeshSelectorWeighted::StaticClass());
-    Spawner->bSynchronousLoad=true;
-    auto* Selection=CastChecked<UPCGMeshSelectorWeighted>(Spawner->MeshSelectorParameters);
-    Selection->MeshEntries.Reset();
-    Selection->MeshEntries.Emplace(TSoftObjectPtr<UStaticMesh>(Fork),3);
-    Selection->MeshEntries.Emplace(TSoftObjectPtr<UStaticMesh>(Stem),1);
-    A->SetNodePosition(0,180);
-    B->SetNodePosition(340,180);
-    C->SetNodePosition(660,180);
-    check(Graph->AddEdge(A,TEXT("Out"),B,TEXT("In")));
-    check(Graph->AddEdge(B,TEXT("Out"),C,TEXT("In")));
-    Graph->PostEditChange();
-    Save(Graph);
-    auto* Scatter=NewObject<UPCGComponent>(Forest,TEXT("Fig margin"),RF_Transactional);
-    Scatter->SetGraphLocal(Graph);
-    Forest->AddInstanceComponent(Scatter);
-    Scatter->RegisterComponent();
-}
-
-void ConfigureMist(UExponentialHeightFogComponent* Fog,float SunScale=1.f)
+void ConfigureMist(UExponentialHeightFogComponent* Fog)
 {
     // Let the foreground retain its colour while distant tree layers fade.
-    Fog->SetFogDensity(.078f);
+    Fog->SetFogDensity(.068f);
     Fog->SetStartDistance(550.f);
-    Fog->SetFogInscatteringColor(FLinearColor(.176f,.26f,.293f)*SunScale);
+    Fog->SetFogInscatteringColor(FLinearColor(.176,.26,.293));
     Fog->SetFogHeightFalloff(.44f);
     Fog->SetVolumetricFogScatteringDistribution(.73f);
     Fog->SetVolumetricFog(true);
@@ -974,8 +734,6 @@ void ConfigureMist(UExponentialHeightFogComponent* Fog,float SunScale=1.f)
 void Populate(UWorld* World)
 {
     auto* Forest=World->SpawnActor<APrimalForest>();
-    Forest->DaylightStops=13.f;
-    const float SunScale=FMath::Exp2(Forest->DaylightStops);
     Forest->SetActorLabel(TEXT("River valley"));
     Forest->Chimp=LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/Primal/Chimp/SK_Chimp.SK_Chimp"));
     if (!Forest->Chimp) Forest->Chimp=Chimp();
@@ -1013,8 +771,6 @@ void Populate(UWorld* World)
         Scans.Add(Key,ValleyMaterial(Key,Forest->Interaction));
     for (const TCHAR* Key:LeafNames)
         Scans.Add(Key,ValleyMaterial(Key,Forest->Interaction));
-    for (const TCHAR* Key:FigNames)
-        Scans.Add(Key,ValleyMaterial(Key,Forest->Interaction));
     auto Attach=[Forest](UStaticMeshComponent* C,UStaticMesh* S)
     {
         C->SetMobility(EComponentMobility::Static);
@@ -1030,7 +786,7 @@ void Populate(UWorld* World)
         FString Label=Wet?TEXT("River"):FString::Printf(TEXT("Ground%02d"),I);
         auto* C=NewObject<UStaticMeshComponent>(Forest,*Label,RF_Transactional);
         C->SetCastShadow(!Wet);
-        Attach(C,Mesh(R,Label,Wet?Water:Ground,false,Wet,!Wet,nullptr,Wet?&Forest->WaterSurface:nullptr));
+        Attach(C,Mesh(R,Label,Wet?Water:Ground,false,Wet,!Wet));
     }
     Forest->IndexTrees();
     int Count=R.Int(), Total=0;
@@ -1038,14 +794,12 @@ void Populate(UWorld* World)
     {
         FString Kind=R.Label();
         FString Label=FString::Printf(TEXT("%s_%02d"),*Kind,I);
-        bool Wood=Kind==TEXT("trunk")||Kind==TEXT("log")||Kind==TEXT("root")||
-            Kind==TEXT("figcord") || Kind==TEXT("figtwig");
+        bool Wood=Kind==TEXT("trunk")||Kind==TEXT("log")||Kind==TEXT("root");
         const bool Distant=Kind==TEXT("distant");
         const bool Ridge=Kind==TEXT("ridge");
         const bool Sapling=Kind==TEXT("sapling");
         auto* Surface=Foliage;
-        if (Kind==TEXT("figcord")) Surface=Scans.FindChecked(TEXT("figtwig"));
-        else if (Wood) Surface=Bark;
+        if (Wood) Surface=Bark;
         else if (Kind==TEXT("limb") || Sapling) Surface=Limbs;
         else if (Kind==TEXT("crown") || Distant) Surface=Canopy;
         else if (Kind==TEXT("stone") || Ridge) Surface=Stone;
@@ -1061,10 +815,8 @@ void Populate(UWorld* World)
         bool Tall=Kind==TEXT("trunk") || Kind==TEXT("crown") || Kind==TEXT("limb");
         bool Fine=Kind==TEXT("shoot") || Kind==TEXT("tuft") || Kind==TEXT("litter") || Kind==TEXT("grass");
         C->SetCastShadow(!Fine && !Ridge && !Distant);
-        const bool Blade=Kind==TEXT("figleaf");
-        C->bAffectDistanceFieldLighting=Solid && !Blade && Kind!=TEXT("figfall") &&
-            Kind!=TEXT("figform") && Kind!=TEXT("figtwig");
-        if (Surface==Foliage || Surface==Canopy || PlantScan || Blade)
+        C->bAffectDistanceFieldLighting=Solid;
+        if (Surface==Foliage || Surface==Canopy || PlantScan)
         {
             // A few cm of wind movement should not redraw the entire
             // shadow atlas. Keep close brush responsive to the player.
@@ -1079,7 +831,6 @@ void Populate(UWorld* World)
         if (Sapling || Kind==TEXT("sapleaf") || Kind==TEXT("palm")) Range=6200;
         if (Distant) Range=52800;
         if (Ridge) Range=0;
-        if (Kind.StartsWith(TEXT("fig"))) Range=Kind==TEXT("figwood")?9800:5300;
         C->SetCullDistances(Range*3/4,Range);
         TArray<FTransform> Instances;
         int Cells=R.Int();
@@ -1119,39 +870,26 @@ void Populate(UWorld* World)
     for (int I=0;I<Flight.Num();I+=3) Forest->Flight.Add(ReadVec(&Flight[I])*100);
     R.Finish();
     World->SpawnActor<APlayerStart>(Forest->Spawn+FVector(0,0,100),FRotator::ZeroRotator);
-    PlantSaplings(Forest,Scans.FindChecked(TEXT("figtwig")),Scans.FindChecked(TEXT("figleaf")));
-    // The bank gets roughly 102 klux incident sunlight above the canopy.
-    // Meter the editor viewport as well as the player's actual camera.
-    auto* Meter=World->SpawnActor<APostProcessVolume>();
-    Meter->bUnbound=true;
-    Meter->SetActorLabel(TEXT("Daylight exposure"));
-    auto& PP=Meter->Settings;
-    PP.bOverride_AutoExposureMethod=true;
-    PP.AutoExposureMethod=AEM_Manual;
-    PP.bOverride_AutoExposureApplyPhysicalCameraExposure=true;
-    PP.AutoExposureApplyPhysicalCameraExposure=false;
-    PP.bOverride_AutoExposureBias=true;
-    PP.AutoExposureBias=.73f-Forest->DaylightStops;
     World->SpawnActor<ASkyAtmosphere>();
-    const FRotator SunAngle(-48,15,0);
+    const FRotator SunAngle(-60,-115,0);
     auto* Sun=World->SpawnActor<ADirectionalLight>(FVector(0,0,3000),SunAngle);
     auto* L=CastChecked<UDirectionalLightComponent>(Sun->GetLightComponent());
     L->SetMobility(EComponentMobility::Movable);
     Sun->SetActorRotation(SunAngle);
-    L->SetIntensity(12.4f*SunScale);
-    L->SetLightSourceAngle(.68f);
-    L->SetVolumetricScatteringIntensity(2.14f);
+    L->SetIntensity(12.35f);
+    L->SetLightSourceAngle(1.68f);
+    L->SetVolumetricScatteringIntensity(1.82f);
     L->SetShadowAmount(1.f);
     L->ContactShadowLengthInWS=true;
     L->ContactShadowLength=9.f;
-    L->SetLightColor(FLinearColor(1,.862f,.704f));
+    L->SetLightColor(FLinearColor(1,.862,.704));
     L->SetAtmosphereSunLight(true);
     L->SetDynamicShadowDistanceMovableLight(7200);
     L->SetDynamicShadowCascades(4);
     auto* Sky=World->SpawnActor<ASkyLight>()->GetLightComponent();
     Sky->SetMobility(EComponentMobility::Movable);
     Sky->SetIntensity(3.66f);
-    Sky->SetLowerHemisphereColor(FLinearColor(.108f,.127f,.095f)*SunScale);
+    Sky->SetLowerHemisphereColor(FLinearColor(.108,.127,.095));
     const FRotator BounceAngle(-46,-23,0);
     auto* Fill=World->SpawnActor<ADirectionalLight>(FVector(0,0,2950),BounceAngle);
     Fill->SetActorLabel(TEXT("Canopy bounce"));
@@ -1163,12 +901,12 @@ void Populate(UWorld* World)
     // The unshadowed fill represents diffuse light scattered by the canopy.
     // A second direct specular lobe puts white bands on shaded branches.
     Bounce->SetSpecularScale(0.f);
-    Bounce->SetIntensity(1.52f*SunScale);
-    Bounce->SetLightColor(FLinearColor(.924f,.979f,1.));
+    Bounce->SetIntensity(1.21f);
+    Bounce->SetLightColor(FLinearColor(.924,.979,1.));
     Bounce->SetVolumetricScatteringIntensity(0);
     auto* Fog=World->SpawnActor<AExponentialHeightFog>()->GetComponent();
     Fog->SetMobility(EComponentMobility::Movable);
-    ConfigureMist(Fog,SunScale);
+    ConfigureMist(Fog);
     UE_LOG(LogTemp,Display,TEXT("Primal: %d plants and %d climbable trees"),Total,Forest->Trees.Num());
 }
 
@@ -1215,7 +953,6 @@ int32 UPrimalBakeCommandlet::Main(const FString& Params)
             PrimalBake::ValleyMaterial(Key,Fields);
         for (const TCHAR* Key:PrimalBake::ScanNames) PrimalBake::ValleyMaterial(Key,Fields);
         for (const TCHAR* Key:PrimalBake::LeafNames) PrimalBake::ValleyMaterial(Key,Fields);
-        for (const TCHAR* Key:PrimalBake::FigNames) PrimalBake::ValleyMaterial(Key,Fields);
         return 0;
     }
     if (FParse::Param(*Params,TEXT("ContactOnly")))

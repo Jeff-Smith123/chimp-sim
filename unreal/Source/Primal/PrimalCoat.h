@@ -25,5 +25,4 @@ inline const FSite Sites[]={
 };
 inline constexpr int Count=UE_ARRAY_COUNT(Sites);
 static_assert(Count==24,"Keep the coat shader and its eight RGB vectors in sync");
-inline constexpr int LightScaleIndex=32;
 }

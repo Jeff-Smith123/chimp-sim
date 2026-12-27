@@ -60,9 +60,9 @@ void APrimalPawn::Advance(double Dt,FVector Stick,bool Run,bool Jump)
     // Use the height of the selected animal. A juvenile is already under
     // water by the time an adult can no longer wade. A small hysteresis
     // keeps the animation stable along shallow banks.
-    const double FloatDepth=(ChimpIndex==2?69.:76.)*BodyScale;
-    const double WadeLimit=FloatDepth+8.*BodyScale;
-    const double StandDepth=FloatDepth-2.*BodyScale;
+    const double WadeLimit=84.*BodyScale;
+    const double StandDepth=74.*BodyScale;
+    const double FloatDepth=76.*BodyScale;
     ClimbTravel=FVector2D::ZeroVector;
     Recovery=FMath::Max(0.,Recovery-Dt);
     Landing=FMath::Max(0.,Landing-3.1*Dt);
@@ -130,13 +130,7 @@ void APrimalPawn::Advance(double Dt,FVector Stick,bool Run,bool Jump)
         if (Mode==EMove::Swim)
         {
             Speed=FMath::Lerp(Speed,Wish*250,Blend(2.4));
-            // Sample under the chest as well as the pelvis. On the rising
-            // side of a wave or sloped section of river the face reaches
-            // higher water before the root of the skeleton does.
-            const FVector Forward=FRotator(0,Heading,0).Vector();
-            const double Front=Valley->River(Pos+Forward*(51.*BodyScale));
-            const double Surface=Level+FMath::Clamp(Front-Level,0.,16.*BodyScale);
-            Pos.Z=FMath::Lerp(Pos.Z,Surface-FloatDepth,Blend(11));
+            Pos.Z=FMath::Lerp(Pos.Z,Level-FloatDepth,Blend(8));
             Energy-=Dt*.03;
         }
         else if (Airborne() || Jump)

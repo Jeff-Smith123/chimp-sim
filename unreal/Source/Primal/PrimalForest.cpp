@@ -8,7 +8,7 @@ APrimalForest::APrimalForest()
 }
 
 // Source grid is +Z forward, +Y up, in metres. All game-space values are UE centimetres.
-static double HeightOnGrid(FVector P,const TArray<float>& Heights)
+double APrimalForest::HeightAt(FVector P) const
 {
     double U = FMath::Clamp(128-P.Y/150,0.,255.99999);
     double V = FMath::Clamp(128+P.X/150,0.,255.99999);
@@ -19,17 +19,9 @@ static double HeightOnGrid(FVector P,const TArray<float>& Heights)
     return Heights[I+258]*(U+V-1) + Heights[I+1]*(1-V) + Heights[I+257]*(1-U);
 }
 
-double APrimalForest::HeightAt(FVector P) const
-{
-    return HeightOnGrid(P,Heights);
-}
-
 double APrimalForest::River(FVector P) const
 {
-    const float CellLevel=Water[FMath::Clamp(int(128-P.Y/150),0,255)+256*FMath::Clamp(int(128+P.X/150),0,255)];
-    // The source cells mark the channel boundary. Their individual height
-    // samples can jump at a seam, unlike the visible continuous triangles.
-    return CellLevel<-99999.f || WaterSurface.Num()!=257*257 ? CellLevel : HeightOnGrid(P,WaterSurface);
+    return Water[FMath::Clamp(int(128-P.Y/150),0,255)+256*FMath::Clamp(int(128+P.X/150),0,255)];
 }
 
 double APrimalForest::BarkRadius(int32 Tree,FVector Outward,double WorldZ) const

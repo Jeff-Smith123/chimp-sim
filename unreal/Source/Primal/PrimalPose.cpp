@@ -193,12 +193,7 @@ void APrimalPawn::Animate(double Dt,double Travel)
     double Wave=FMath::Sin(Phase*2*PI);
     FVector G=GetActorQuat().UnrotateVector(Valley->Gradient(Pos));
     double C=ClimbBlend, Ground=(1-C)*(1-AirBlend)*(1-SwimBlend);
-    // The muzzle leads the pelvis downhill, especially on the shorter
-    // animal. Unload the forward lean as the water reaches the shoulders,
-    // even before the hands release the riverbed for the first stroke.
-    const double Wade=FMath::SmoothStep(19.,62.,(Valley->River(Pos)-Pos.Z)/BodyScale)*Ground;
-    const double DownSlope=-FMath::Atan(G.X)*Ground*.66;
-    Blend(Lean,DownSlope-.93*Wade*FMath::Max(0.,DownSlope));
+    Blend(Lean,-FMath::Atan(G.X)*Ground*.66);
     Blend(Roll,FMath::Atan(G.Y)*Ground*.75);
     double Drop=Landing*14+(1-Energy)*4.6;
     const bool OnGround=!Climbing() && !Swimming && !Airborne();
@@ -259,7 +254,7 @@ void APrimalPawn::Animate(double Dt,double Travel)
     const double Descend=ClimbPower*FMath::Max(0.,-ClimbAxis.X*ClimbSign);
     const double BankPitch=Mode==EPrimalMotion::Rock?FMath::Atan(G.Size())-.35:1.174;
     FQuat Torso=Tilt*Bend((-BankPitch+.057*Pull+.036*Descend)*C+
-        .095*SwimBlend+AirBlend*FMath::Clamp(-Lift*.00045,-.26,.35)+PitchCycle);
+        .24*SwimBlend+AirBlend*FMath::Clamp(-Lift*.00045,-.26,.35)+PitchCycle);
     double Bob=(.9-1.35*FMath::Cos(2*ArmPhase))*Walk+Run*((ChimpIndex==2?3.8:6.4)*LaunchWave-4.);
     double Sway=Walk*(2.8*FMath::Sin(ArmPhase-.36)+.8*Wave)+Run*1.65*Wave+Shift;
     const int Pelvis=Id.FindChecked(TEXT("hips"));
@@ -296,20 +291,10 @@ void APrimalPawn::Animate(double Dt,double Travel)
     double Look=.23*FMath::SmoothStep(.15,.78,FMath::Abs(Scan))*FMath::Sign(Scan)*(1-.83*Motion)*Ground+Bank*1.13;
     const double Nod=.046*Resting*FMath::Sin(Clock*1.62+.2)+.018*Walk*FMath::Sin(2*ArmPhase-.97);
     Look+=C*(.25*Brace-.42*Search);
-    // Lift the neck and point the muzzle forwards to breathe during the
-    // stroke. The juvenile has a shorter neck and a more projecting nose.
-    const double SurfaceLook=(SwimBlend+.83*Wade)*(ChimpIndex==2?.26:.13);
-    Child(Index(TEXT("neck")),Twist(.42*Look)*Bend(Lean*.56-.85*C+.6*Nod-SurfaceLook+
+    Child(Index(TEXT("neck")),Twist(.42*Look)*Bend(Lean*.56-.85*C+.6*Nod+
         (Native?-.245*Ground+.117*Walk+.14*Run:.28*Ground+.55*Walk+.38*Run)-.32*PitchCycle));
-    FQuat Gaze=Twist(Look)*Bend(Lean*.29+C*(-.37+.74*Descend+.026*Pull)+Drop*.0065+Nod-.79*SurfaceLook+
+    FQuat Gaze=Twist(Look)*Bend(Lean*.29+C*(-.37+.74*Descend+.026*Pull)+Drop*.0065+Nod+
         (Native?-.08*Ground+.09*Walk+.06*Run:.16*Ground+.24*Walk+.12*Run)-.28*PitchCycle);
-    // A pause to listen follows the slow head turn. Keep the waterline
-    // and climbing poses independent of this small lateral tilt.
-    if (Native)
-    {
-        const double Listen=Resting*Ground*(1.-Wade)*FMath::SmoothStep(.12,.68,FMath::Abs(Scan));
-        Gaze=Gaze*FQuat(FVector::ForwardVector,Listen*(.018+.081*FMath::Sin(.83*Clock+.53)));
-    }
     Child(Index(TEXT("head")),Gaze);
     // Sweep the clavicles independently, giving the arms more reach
     // without lengthening either bone or twisting the whole chest.
@@ -603,7 +588,6 @@ void APrimalPawn::Animate(double Dt,double Travel)
         const double Target=.10*FMath::SmoothStep(.12,.43,FMath::Abs(Lead))*FMath::Sign(Lead);
         const double EyeYaw=(Target-.29*Look)*(1.-.72*Motion)*Ground+.031*C*Brace;
         const double EyePitch=.015*FMath::Sin(Clock*1.4)-Nod*.41+.058*Walk-.044*C;
-        const double Relax=(ChimpIndex==2?.031:.068)*Resting*Ground*(.79+.21*FMath::Cos(Clock*1.28));
         const FQuat Fixation=Twist(EyeYaw)*Bend(EyePitch);
         // Facial, twist and digit chains are in parent-first order.
         static const FName Spine1("c_spine1"),Spine3("c_spine3"),Neck2("c_neck2");
@@ -617,8 +601,8 @@ void APrimalPawn::Animate(double Dt,double Travel)
             else if (N==Spine3) Q=FQuat::Slerp(Q,Chest,.5);
             else if (N==Neck2) Q=FQuat::Slerp(Q,Gaze,.5);
             else if (N==EyeL || N==EyeR) Q=Q*Fixation;
-            else if (N==UpperL || N==UpperR) Q=Q*Bend(UpperArc*Blink+(.31*EyePitch+Relax)*(1.-Blink));
-            else if (N==LowerL || N==LowerR) Q=Q*Bend(-LowerArc*Blink+(.16*EyePitch-.27*Relax)*(1.-Blink));
+            else if (N==UpperL || N==UpperR) Q=Q*Bend(UpperArc*Blink+.31*EyePitch*(1.-Blink));
+            else if (N==LowerL || N==LowerR) Q=Q*Bend(-LowerArc*Blink+.16*EyePitch*(1.-Blink));
             else if (N==BrowL || N==BrowR) Q=Q*Bend(.027*Blink-.026*FMath::Abs(Lead)*Resting);
             Child(I,Q);
         }

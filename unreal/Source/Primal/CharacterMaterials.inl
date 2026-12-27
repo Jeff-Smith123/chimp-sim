@@ -91,21 +91,11 @@ UTexture2D* CharacterDetail(const FString& Name,bool Normal=false)
     return T;
 }
 
-UMaterialExpressionScalarParameter* LightUnits(UMaterial* M)
-{
-    auto* Unit=Node<UMaterialExpressionScalarParameter>(M,-1020,1660);
-    Unit->ParameterName=TEXT("DaylightScale");
-    Unit->bUseCustomPrimitiveData=true;
-    Unit->PrimitiveDataIndex=PrimalCoat::LightScaleIndex;
-    Unit->DefaultValue=1.f;
-    return Unit;
-}
-
 UMaterial* WesternSurface(const FString& Variant,bool Eyes)
 {
     const FString Surface=Variant+(Eyes?TEXT("_eyes"):TEXT("_fur"));
     auto* M=Asset<UMaterial>(TEXT("Character/Western/M_")+Surface);
-    M->SetUsageByFlag(MATUSAGE_SkeletalMesh,true);
+    M->bUsedWithSkeletalMesh=true;
     auto* D=M->GetEditorOnlyData();
     auto* UV=Node<UMaterialExpressionTextureCoordinate>(M,-1560,-370);
     auto* Detail=Node<UMaterialExpressionTextureCoordinate>(M,-1560,-535);
@@ -139,7 +129,7 @@ UMaterial* WesternSurface(const FString& Variant,bool Eyes)
     {
         auto* Iris=Sample(CharacterDetail(TEXT("iris")),SAMPLERTYPE_Masks,Detail);
         auto* Color=Code(-510,TEXT("Radial iris fibres and limbus"),TEXT(R"(
-            float3 iris=float3(.054,.027,.014)*Optic.r;
+            float3 iris=float3(.127,.049,.018)*Optic.r;
             float3 globe=lerp(max(Base*.28,float3(.016,.009,.007)),float3(.006,.004,.003),Optic.g);
             return Coord.x>2. ? lerp(globe+iris,.0015,Optic.b) : Base*1.12;
         )"));
@@ -159,15 +149,14 @@ UMaterial* WesternSurface(const FString& Variant,bool Eyes)
             float3 v=Parameters.CameraVector;
             float3 high=normalize(v+float3(.01,-.29,.068));
             float3 small=normalize(v+float3(.01,-.095,.024));
-            float spots=.94*smoothstep(.992,.9995,dot(R,high))+.38*smoothstep(.997,.9998,dot(R,small));
+            float spots=2.14*smoothstep(.988,.9995,dot(R,high))+.89*smoothstep(.996,.9998,dot(R,small));
             float sky=smoothstep(-.04,.72,R.z);
-            float3 lower=float3(.012,.007,.003)*Optic.r*(.05+smoothstep(.39,.71,LocalUV.y));
-            return max(1.,Daylight)*step(2.,Coord.x)*(lower+float3(.022,.028,.034)*sky*sky+float3(.48,.53,.55)*spots);
+            float3 lower=float3(.064,.019,.005)*Optic.r*(.05+smoothstep(.39,.71,LocalUV.y));
+            return step(2.,Coord.x)*(lower+float3(.053,.068,.085)*sky*sky+float3(.93,.976,1.)*spots);
         )"));
         In(Catch,"Coord",UV);
         In(Catch,"LocalUV",Detail);
         In(Catch,"Optic",Iris);
-        In(Catch,"Daylight",LightUnits(M));
         In(Catch,"R",Node<UMaterialExpressionReflectionVectorWS>(M,-1050,800));
         D->EmissiveColor.Connect(0,Catch);
     }
@@ -197,17 +186,14 @@ UMaterial* WesternSurface(const FString& Variant,bool Eyes)
         auto* Color=Code(-570,TEXT("Melanin, bare skin and short coat"),TEXT(R"(
             float exposed=smoothstep(.016,.117,Base.r);
             float3 under=Base*lerp(float3(2.,2.,2.1),float3(.88,.88,.94),exposed);
-            // The new short inner-arm hair lies over a formerly bare
-            // patch on the source atlas. Occlude that skin progressively.
-            under=lerp(under,min(under,float3(.019,.016,.014)),smoothstep(.07,.96,Region.g)*.87);
-            float3 dermis=lerp(float3(.083,.074,.071),float3(.183,.124,.092),Pattern.g);
+            float3 dermis=lerp(float3(.073,.059,.060),float3(.193,.103,.084),Pattern.g);
             dermis*=.26+1.41*Pattern.r*Pattern.r;
             float3 variation=clamp(pow(max(.001,Base)/float3(.158,.098,.073),.36),.13,1.28);
             float3 face=dermis*variation*lerp(.29,1.,smoothstep(.002,.039,Base.r));
             float2 xy=float2((Chart.x-.5)*320.,144.-Chart.y*416.);
             float seam=xy.y+166.-.0026*xy.x*xy.x;
             float lip=(1.-smoothstep(4.,12.,abs(seam)))*(1.-smoothstep(44.,66.,abs(xy.x)));
-            face=lerp(face,float3(.107,.063,.055)*(.56+.72*Pattern.r),lip*.71);
+            face=lerp(face,float3(.115,.044,.04)*(.56+.72*Pattern.r),lip*.71);
             face*=1.-.67*lip*(1.-smoothstep(.4,2.4,abs(seam)));
             float3 skin=lerp(under,face,Region.r*(1.-Region.g*.86));
             float3 pad=lerp(float3(.071,.060,.058),float3(.047,.046,.045),Digits.g);

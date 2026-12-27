@@ -34,14 +34,10 @@ public:
     APrimalForest();
     UPROPERTY(VisibleAnywhere) int32 Seed;
     UPROPERTY(VisibleAnywhere) FVector Spawn;
-    // Old maps used low light intensities. New bakes work in daylight
-    // units with matching camera exposure and corneal radiance.
-    UPROPERTY(VisibleAnywhere) float DaylightStops=0.f;
     UPROPERTY(EditAnywhere) TObjectPtr<USkeletalMesh> Chimp;
     UPROPERTY(EditAnywhere) TObjectPtr<UMaterialParameterCollection> Interaction;
     UPROPERTY() TArray<float> Heights;
     UPROPERTY() TArray<float> Water;
-    UPROPERTY() TArray<float> WaterSurface;
     UPROPERTY() TArray<FPrimalTree> Trees;
     UPROPERTY() TArray<FPrimalBole> Boles;
     UPROPERTY() TArray<FVector> Flight;

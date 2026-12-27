@@ -3,10 +3,6 @@ import argparse
 import csv
 import numpy as np
 
-# Shader compilation events in the first frame of a fresh 5.9 install
-# can exceed Python's default 128 KiB CSV field limit.
-csv.field_size_limit(32*1024*1024)
-
 
 def report(samples, label, counters):
     data = samples[:, 0]

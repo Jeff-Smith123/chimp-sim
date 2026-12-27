@@ -4,7 +4,7 @@ import hashlib, json, urllib.request, concurrent.futures, time
 root=Path(__file__).resolve().parents[1]/'assets/forest'
 root.mkdir(exist_ok=True,parents=True)
 surfaces='brown_mud_leaves_01 forest_ground_04 forest_leaves_03 mossy_rock tree_bark_03 bark_brown_02 river_small_rocks fever_tree_bark lichen_rock moss_wood'.split()
-surfaces.extend(['bark_bluegum','japanese_hackberry_bark','dry_decay_leaves','red_dirt_mud_01'])
+surfaces.extend(['bark_bluegum','japanese_hackberry_bark','dry_decay_leaves'])
 plants='fern_02 shrub_02 shrub_03 shrub_04 grass_medium_01 island_tree_01'.split()
 scans=['rock_moss_set_01','dead_tree_trunk_02','tree_stump_01',
        'rock_moss_set_02','root_cluster_01','dry_branches_medium_01','rock_face_02']

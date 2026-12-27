@@ -1,10 +1,16 @@
-# PRIMAL
+# PRIMAL for Unreal Engine 5.3.2
 
-Chimpanzee simulator for Windows, Unreal Engine **5.9.0**. Clone the repository into a short path such as C:\Primal. The editable RiverValley level, C++ gameplay code and procedural chimp are included. Private imported characters and their texture sources are omitted.
+This branch contains the last saved UE 5.3 project before the UE 5.9 migration. For a separate working copy run
+
+    git clone --branch ue5.3 --single-branch https://github.com/Jeff-Smith123/chimp-sim.git Primal53
+
+Keep this copy separate from [UE 5.9](https://github.com/Jeff-Smith123/chimp-sim/tree/main) to avoid upgrading the map or sharing generated files.
+
+Chimpanzee simulator for Windows, Unreal Engine **5.3.2**. Clone the repository into a short path such as C:\Primal. The editable RiverValley level, C++ gameplay code and procedural chimp are included. Private imported characters and their texture sources are omitted.
 
 ## Build and play
 
-Install UE 5.9 and Visual Studio with Game development with C++, MSVC and the Windows SDK. Run these commands from the repository root in PowerShell. For a custom engine installation, set $env:UE59_ROOT to the folder containing Engine first.
+Install UE 5.3 and Visual Studio with Game development with C++, MSVC and the Windows SDK. Run these commands from the repository root in PowerShell. For a custom engine installation, set $env:UE53_ROOT to the folder containing Engine first.
 
     .\unreal\Build.ps1 Editor
     .\unreal\Primal.uproject
@@ -18,7 +24,7 @@ Press Play in the editor. Use WASD to move, mouse and wheel to orbit and zoom, S
 
 The scripted gameplay test is in unreal/Source/Primal/PrimalReview.cpp. Check for a final failure count of zero. Screenshots go under unreal/Saved/Screenshots.
 
-For the valley geometry, contact, texture and waterline tests, install Python 3 and run
+For the valley geometry and waterline tests, install Python 3 and run
 
     python -m pip install numpy scipy opencv-python
     python tools/valley_check.py
@@ -27,8 +33,8 @@ The test reads tests/valley unless you have generated a newer scene in unreal/In
 
 The optional western_check.py test needs separately supplied private character exports (male.bin, female.bin and juvenile.bin). Run python tools/western_check.py --dir PATH --blink --flex with those files. The standard gameplay and valley tests use the included data.
 
-## Known test result
+## Verification
 
-On UE 5.9.0 the editor target compiled and the valley checks passed. The headless gameplay review with the included SK_Chimp recorded 22 passes and one failure. The planted contacts check measured 6.265 cm maximum error across 2,848 contacts against a limit below 6 cm. See RunChecks in unreal/Source/Primal/PrimalReview.cpp. To reproduce after building, set UE59_ROOT to your engine installation and run in PowerShell
+The 5.3.2 editor target compiled on Windows. The valley checks and all 23 headless gameplay checks passed with SK_Chimp. To repeat the headless run after building, set UE53_ROOT to your engine installation and run in PowerShell
 
-    & "$env:UE59_ROOT\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" (Resolve-Path unreal/Primal.uproject).Path -game -PrimalReview -NoCaptures -nullrhi -unattended -nop4 -nosound -NoLiveCoding
+    & "$env:UE53_ROOT\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" (Resolve-Path unreal/Primal.uproject).Path -game -PrimalReview -NoCaptures -nullrhi -unattended -nop4 -nosound -NoLiveCoding

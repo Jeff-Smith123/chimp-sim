@@ -2,11 +2,7 @@
 #include "PrimalForest.h"
 #include "Camera/CameraComponent.h"
 #include "Components/PoseableMeshComponent.h"
-#include "Components/InstancedStaticMeshComponent.h"
-#include "Engine/StaticMesh.h"
-#include "Materials/MaterialInterface.h"
 #include "UnrealClient.h"
-#include "Misc/App.h"
 #include "AudioDevice.h"
 #include "ISubmixBufferListener.h"
 #include "Engine/World.h"
@@ -338,15 +334,15 @@ void APrimalPawn::RunChecks()
     {
         FVector P((I/256+.5)*150-19200,19200-(I%256+.5)*150,0);
         P.Z=Valley->HeightAt(P);
-        if (P.Z+110<Valley->River(P) && (P-Valley->Spawn).Size()<5000) { Pos=P; break; }
+        if (P.Z+110<Valley->Water[I] && (P-Valley->Spawn).Size()<5000) { Pos=P; break; }
     }
     Step(40);
     Test(Mode==M::Swim,TEXT("swim"));
     if (Western())
         Test(Moisture[0]>.5f || Moisture[3]>.5f || Moisture[6]>.5f || Moisture[9]>.5f,
             TEXT("limbs get wet in deep water"));
-    for (int I=0;I<320 && (Mode==M::Swim || Valley->River(Pos)>Valley->HeightAt(Pos));++I) Step(1,W);
-    Test(Mode!=M::Swim && Valley->River(Pos)<=Valley->HeightAt(Pos),TEXT("bank"));
+    Step(120,W);
+    Test(Mode!=M::Swim,TEXT("bank"));
     ResetPlayer();
     if (Western())
         Test(!Moisture.ContainsByPredicate([](float V){return V>.001f;}),TEXT("dry on reset"));
@@ -355,7 +351,7 @@ void APrimalPawn::RunChecks()
         FVector P((I/256+.5)*150-19200,19200-(I%256+.5)*150,0);
         P.Z=Valley->HeightAt(P);
         FVector G=Valley->Gradient(P);
-        if (G.Size()>1.2 && P.Z>Valley->River(P) && P.GetAbs().GetMax()<18800)
+        if (G.Size()>1.2 && P.Z>Valley->Water[I] && P.GetAbs().GetMax()<18800)
         {
             Pos=P;
             Yaw=G.Rotation().Yaw;
@@ -391,211 +387,9 @@ void APrimalPawn::RunChecks()
 void APrimalPawn::CaptureReview()
 {
     ++Frame;
-    if (Frame==1 && FParse::Param(FCommandLine::Get(),TEXT("FrameSequence")))
-    {
-        // Advance world time (including the wind and water shaders) at
-        // film time even if writing a lossless PNG takes several frames.
-        FApp::SetFixedDeltaTime(1./60.);
-        FApp::SetUseFixedTimeStep(true);
-    }
-    const float SunScale=FMath::Exp2(Valley->DaylightStops);
     if (Frame==1)
         for (TActorIterator<ADirectionalLight> It(GetWorld());It;++It)
             UE_LOG(LogTemp,Display,TEXT("PRIMAL light %s shadows=%d"),*It->GetActorRotation().ToString(),int(It->GetLightComponent()->CastShadows));
-    const bool FigReel=FParse::Param(FCommandLine::Get(),TEXT("FigReel"));
-    if (FigReel || FParse::Param(FCommandLine::Get(),TEXT("TestFig")))
-    {
-        if (Frame==1)
-        {
-            FigPortrait();
-            const double Offset=FVector::Distance(View->GetComponentLocation(),Valley->Spawn+FVector(-551,-22,113));
-            const bool Placed=Photo && !Menu && Offset<.1 && FMath::Abs(View->FieldOfView-23.913f)<.03 &&
-                View->PostProcessSettings.DepthOfFieldFocalDistance>800 && View->PostProcessSettings.DepthOfFieldFstop==8.f;
-            UE_LOG(LogTemp,Display,TEXT("PRIMAL %s fig view error=%.3f cm lens=%.3f deg focus=%.1f cm"),
-                Placed?TEXT("PASS"):TEXT("FAIL"),Offset,View->FieldOfView,View->PostProcessSettings.DepthOfFieldFocalDistance);
-            if (!Placed) ++Failures;
-        }
-        const int F=Frame-61;
-        if (FigReel && F>=0)
-        {
-            // Record the same posed model as play, including breathing,
-            // eye movements and wind. A slow dolly stays clear of the bank.
-            Advance(1./60,FVector::ZeroVector,false,false);
-            Camera(1./60);
-            const double Mix=FMath::SmoothStep(-43.,309.,double(F));
-            const FVector From=Valley->Spawn+FMath::Lerp(FVector(-551,-22,113),FVector(-485,-61,104),Mix);
-            const FVector To=Valley->Spawn+FMath::Lerp(FVector(462,279,121),FVector(438,242,112),Mix);
-            PhotoOrbit=(To-From).Rotation();
-            PhotoPivot=To;
-            PhotoDistance=(PhotoPivot-From).Size();
-            PhotoCamera();
-            if (F<270)
-                FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Fig%04d.png"),F),false,false);
-        }
-        else if (!FigReel && F==0) SavePhoto();
-        if (F==(FigReel?271:5))
-        {
-            TogglePhoto();
-            if (Photo || !View->GetComponentLocation().Equals(PhotoOrigin,.01) ||
-                View->PostProcessSettings.bOverride_DepthOfFieldFocalDistance) ++Failures;
-            UE_LOG(LogTemp,Display,TEXT("PRIMAL REVIEW failures=%d"),Failures);
-            FPlatformMisc::RequestExitWithStatus(false,Failures?1:0);
-        }
-        return;
-    }
-    if (FParse::Param(FCommandLine::Get(),TEXT("PatchStudy")))
-    {
-        // Lock the first composition across art passes. All coordinates are
-        // offsets in centimetres from the actual start on the river bank.
-        // Lens lengths use the horizontal field of a 36 mm sensor.
-        struct FPatchShot { FVector At,Aim; double Lens,Stop; };
-        static const FPatchShot Shots[]={
-            {{-551, -22,113},{462,279,121},85,8},
-            {{-551, -22,113},{462,279,121},85,8}, // same frame without the subject
-            {{ -30,-146,128},{555,393,167},54,7.1},
-            {{ -80, -42, 96},{745, 58,128},48,8},
-            {{ 310, 178,116},{433,318, 39},105,9},
-            {{ 385,  35,101},{576,407, 99},85,8},
-            {{-203, 149,122},{399,188,122},135,5.6},
-            {{-207,-185,114},{490,242,178},38,8},
-            {{ 110, -40,118},{568,378,454},42,8},
-            {{   0,   0,  0},{  0,  0,  0},0,0}  // live chase camera
-        };
-        const bool Angles=FParse::Param(FCommandLine::Get(),TEXT("PatchAngles"));
-        const bool Scout=FParse::Param(FCommandLine::Get(),TEXT("PatchScout"));
-        const bool Wind=FParse::Param(FCommandLine::Get(),TEXT("PatchWind"));
-        const int Hold=Angles?23:Scout?32:Wind?75:84;
-        const int Sample=(Frame-1)/Hold;
-        const int Shot=Angles || Wind?0:Scout?Sample<16?4:Sample<32?5:0:Sample;
-        if (Frame==Hold && !Angles)
-        {
-            int PlantedCount=0;
-            bool Inside=true,HasBark=true;
-            for (TActorIterator<AActor> It(GetWorld());It;++It)
-            {
-                TInlineComponentArray<UInstancedStaticMeshComponent*> Instances;
-                It->GetComponents(Instances);
-                for (auto* Batch:Instances)
-                {
-                    if (!Batch->GetStaticMesh()) continue;
-                    const FString Key=Batch->GetStaticMesh()->GetName();
-                    if (Key!=TEXT("SM_BankFork") && Key!=TEXT("SM_BankStem")) continue;
-                    const auto* Mat=Batch->GetMaterial(0);
-                    const auto* Leaves=Batch->GetMaterial(1);
-                    HasBark &= Mat && Mat->GetName()==TEXT("M_figtwig") && Leaves && Leaves->GetName()==TEXT("M_figleaf");
-                    for (int32 Idx=0;Idx<Batch->GetInstanceCount();++Idx)
-                    {
-                        FTransform World;
-                        if (!Batch->GetInstanceTransform(Idx,World,true)) { Inside=false; continue; }
-                        const FVector P=World.GetLocation();
-                        Inside &= P.X>=-800. && P.X<=1200. && P.Y>=-1700. && P.Y<=300. &&
-                            FMath::Abs(Valley->HeightAt(P)-P.Z-6.)<.3;
-                        ++PlantedCount;
-                    }
-                }
-            }
-            const bool Pass=Inside && HasBark && PlantedCount==16;
-            UE_LOG(LogTemp,Display,TEXT("PRIMAL %s PCG margin count=%d inside=%d bark=%d"),Pass?TEXT("PASS"):TEXT("FAIL"),PlantedCount,int(Inside),int(HasBark));
-            if (!Pass) ++Failures;
-        }
-        if (Wind && Frame>Hold && Frame<=Hold+181)
-        {
-            // The camera and actor stay still. Any change here comes
-            // from the foliage, lighting, water or temporal reconstruction.
-            if (Frame<Hold+181)
-                FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Wind%04d.png"),Frame-Hold-1),false,false);
-            else
-            {
-                UE_LOG(LogTemp,Display,TEXT("PRIMAL REVIEW failures=%d"),Failures);
-                FPlatformMisc::RequestExitWithStatus(false,Failures?1:0);
-            }
-            return;
-        }
-        if (Sample>=(Angles?72:Scout?48:int(UE_ARRAY_COUNT(Shots))))
-        {
-            UE_LOG(LogTemp,Display,TEXT("PRIMAL REVIEW failures=%d"),Failures);
-            FPlatformMisc::RequestExitWithStatus(false,Failures?1:0);
-            return;
-        }
-        if (Angles && (Frame-1)%Hold==0)
-        {
-            for (TActorIterator<ADirectionalLight> It(GetWorld());It;++It)
-            {
-                auto* Lamp=CastChecked<UDirectionalLightComponent>(It->GetLightComponent());
-                if (Lamp->CastShadows)
-                {
-                    It->SetActorRotation(FRotator(-32.-8.*(Sample/12),-165.+30.*(Sample%12),0.));
-                    Lamp->SetIntensity(15.1f*SunScale);
-                    Lamp->SetVolumetricScatteringIntensity(2.2f);
-                }
-                else Lamp->SetIntensity(1.76f*SunScale);
-            }
-        }
-        if (Frame==1 || (!Angles && (Frame-1)%Hold==0))
-        {
-            ResetPlayer();
-            Clock=0;
-            auto S=Shots[Shot];
-            if (Scout)
-            {
-                // Different elevations and azimuths around the same fallen
-                // fruit, colonies of bracket fungi and chimp at the fig.
-                const int Row=(Sample%16)/4, Col=Sample%4;
-                if (Sample<16)
-                {
-                    const double A=2.82+.61*Col;
-                    S.Aim=Row<2?FVector(414,300,36):FVector(373,276,36);
-                    S.At=S.Aim+FVector(126.*FMath::Cos(A),126.*FMath::Sin(A),42.+47.*(Row%2));
-                    S.Lens=Row%2?121.:92.;
-                    S.Stop=10.;
-                }
-                else if (Sample<32)
-                {
-                    S.Aim=Row<2?FVector(547,356,147):FVector(542,359,190);
-                    S.At=S.Aim+FVector(-106.-28.*(Row%2),-98.+29.*Col,-15.+36.*(Row%2));
-                    S.Lens=Row%2?102.:85.;
-                    S.Stop=8.;
-                }
-                else
-                {
-                    S.At=FVector(-533.+48.*(Row%2),-136.+86.*Col,Row<=1?107.:143.);
-                    S.Aim=FVector(438.,220.+(Row%2)*27.,Row<=1?106.:112.);
-                    S.Lens=Row%2?85.:98.;
-                    S.Stop=Row%2?4.5:5.6;
-                }
-            }
-            if (S.Lens>0)
-            {
-                const bool AtFig=Shot==0 || Shot==6 || Shot==7;
-                Pos=Valley->Spawn+(AtFig?FVector(405,208,0):FVector(50,-380,0));
-                Pos.Z=Valley->HeightAt(Pos);
-                Heading=-148.;
-                for (bool& Contact:Planted) Contact=false;
-            }
-            for (int J=0;J<60;++J) Advance(1./60,FVector::ZeroVector,false,false);
-            Camera(1.);
-            auto& PP=View->PostProcessSettings;
-            PP.bOverride_DepthOfFieldFocalDistance=PP.bOverride_DepthOfFieldSensorWidth=PP.bOverride_DepthOfFieldFstop=S.Lens>0;
-            if (S.Lens>0)
-            {
-                const FVector At=Valley->Spawn+S.At;
-                const FVector Axis=(S.Aim-S.At).GetSafeNormal();
-                const FVector Eyes=GetActorTransform().TransformPosition(
-                    (Pose[Id.FindChecked(TEXT("l_eye"))].GetLocation()+Pose[Id.FindChecked(TEXT("r_eye"))].GetLocation())*.5);
-                View->SetWorldLocationAndRotation(At,Axis.Rotation());
-                View->FieldOfView=FMath::RadiansToDegrees(2.*FMath::Atan(18./S.Lens));
-                PP.DepthOfFieldSensorWidth=36.f;
-                PP.DepthOfFieldFstop=S.Stop;
-                PP.DepthOfFieldFocalDistance=Shot==0 || Shot==6 || Shot==7 ? (Eyes-At)|Axis :
-                    Shot==1 ? 924. : (S.Aim-S.At).Size();
-                UE_LOG(LogTemp,Display,TEXT("PRIMAL patch %d lens=%.0f focus=%.1f height=%.1f"),
-                    Shot,S.Lens,PP.DepthOfFieldFocalDistance,At.Z-Valley->HeightAt(At));
-            }
-        }
-        if (Frame%Hold==0)
-            FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Patch%02d.png"),Sample),false,false);
-        return;
-    }
     if (FParse::Param(FCommandLine::Get(),TEXT("GripStudy")))
     {
         constexpr int Hold=30;
@@ -780,12 +574,7 @@ void APrimalPawn::CaptureReview()
             {
                 const FVector Tip=GetActorTransform().TransformPosition(Pose[Id.FindChecked(N)].GetLocation());
                 if (Valley->River(Tip)>Valley->HeightAt(Tip))
-                {
-                    if (Tip.Z-Valley->River(Tip)<NoseClearance && FParse::Param(FCommandLine::Get(),TEXT("RiverLog")))
-                        UE_LOG(LogTemp,Display,TEXT("PRIMAL nostril model=%d frame=%d state=%d swim=%.2f tip=%.2f depth=%.2f difference=%.2f"),
-                            ChimpIndex,F,int(Mode),SwimBlend,Tip.Z-Valley->River(Tip),Valley->River(Pos)-Pos.Z,Valley->River(Tip)-Valley->River(Pos));
                     NoseClearance=FMath::Min(NoseClearance,Tip.Z-Valley->River(Tip));
-                }
             }
             if (Mode==EPrimalMotion::Swim) ++SwimFrames;
             PeakWet=FMath::Max(PeakWet,double(Moisture[1]));
@@ -802,12 +591,11 @@ void APrimalPawn::CaptureReview()
             UE_LOG(LogTemp,Display,TEXT("PRIMAL %s river coat model=%d swim=%d nose=%.2f cm peak=%.2f crown=%.2f bank=%.2f dry=%.2f"),
                 Pass?TEXT("PASS"):TEXT("FAIL"),ChimpIndex,SwimFrames,NoseClearance,PeakWet,CrownWet,BankWet,Moisture[1]);
         }
-        const FVector At=F<465 ? Valley->Spawn+FVector(-525,183,34) :
-            Pos+FVector(207,215,84)*BodyScale;
+        const FVector At=F<465 ? Valley->Spawn+FVector(-454,268,64) :
+            Pos+FVector(184,196,78)*BodyScale;
         const FVector Aim=Pos+FVector(F<465?0.:21.,0.,F<465?78.:64.)*BodyScale;
         View->SetWorldLocationAndRotation(At,(Aim-At).Rotation());
         View->FieldOfView=F<465?(ChimpIndex==2?42:55):53;
-        if (FParse::Param(FCommandLine::Get(),TEXT("NoCaptures"))) return;
         if (WaterReel && F<464)
             FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Swim%04d.png"),F),false,false);
         else if (!WaterReel && ((F>=90 && F<=420 && F%30==0) || F==528 || F==573))
@@ -988,9 +776,9 @@ void APrimalPawn::CaptureReview()
                 for (TActorIterator<ADirectionalLight> It(GetWorld());It;++It)
                 {
                     auto* L=CastChecked<UDirectionalLightComponent>(It->GetLightComponent());
-                    if (!L->CastShadows) { L->SetIntensity(1.62f*SunScale); continue; }
-                    L->SetIntensity(11.5f*SunScale);
-                    L->SetLightColor(FLinearColor(1,.805f,.567f));
+                    if (!L->CastShadows) { L->SetIntensity(1.62f); continue; }
+                    L->SetIntensity(11.5f);
+                    L->SetLightColor(FLinearColor(1,.805,.567));
                     L->SetVolumetricScatteringIntensity(2.2f);
                 }
                 for (TActorIterator<AExponentialHeightFog> It(GetWorld());It;++It)
@@ -1033,17 +821,17 @@ void APrimalPawn::CaptureReview()
                 virtual bool IsRenderingAudio() const override { return true; }
                 virtual void OnNewSubmixBuffer(const USoundSubmix*,float*,int32,int32,int32,double) override {}
             };
-            static TSharedRef<ISubmixBufferListener,ESPMode::ThreadSafe> Listener=MakeShared<FKeepMixActive,ESPMode::ThreadSafe>();
+            static FKeepMixActive Listener;
             if (Frame==1)
             {
-                Device->RegisterSubmixBufferListener(Listener,Device->GetMainSubmixObject());
+                Device->RegisterSubmixBufferListener(&Listener);
                 Device->StartRecording(nullptr,6.f);
             }
             else
             {
                 float Channels=0,Rate=0,Peak=0;
                 const auto& Samples=Device->StopRecording(nullptr,Channels,Rate);
-                Device->UnregisterSubmixBufferListener(Listener,Device->GetMainSubmixObject());
+                Device->UnregisterSubmixBufferListener(&Listener);
                 for (float Sample:Samples) Peak=FMath::Max(Peak,FMath::Abs(Sample));
                 UE_LOG(LogTemp,Display,TEXT("PRIMAL master mix samples=%d channels=%.0f rate=%.0f peak=%.9f"),
                     Samples.Num(),Channels,Rate,Peak);

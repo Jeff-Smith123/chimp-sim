@@ -74,7 +74,6 @@ private:
     int32 WakeCount=0;
     float LastWake=-10;
     void TogglePhoto();
-    void FigPortrait();
     void PhotoCamera();
     void SavePhoto();
     FVector PhotoPivot, PhotoOrigin;
@@ -83,7 +82,6 @@ private:
     float PhotoStartFov=68, PhotoStartExposure=0;
     int32 PhotoExposureSteps=0;
     bool PhotoSharp=false;
-    float PhotoAperture=0.f;
     void RunChecks();
     void CaptureReview();
     void Release(double Speed);

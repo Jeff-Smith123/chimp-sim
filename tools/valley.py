@@ -1,9 +1,9 @@
 """Build instanced valley geometry from the playable height grid and Poly Haven maps."""
 from pathlib import Path
 if __package__:
-    from . import canopy, river_grove, kibale
+    from . import canopy, river_grove
 else:
-    import canopy, river_grove, kibale
+    import canopy, river_grove
 import struct, zlib, io, json
 import numpy as np
 import cv2
@@ -430,8 +430,8 @@ def riverbank(add,segments,kd):
     # another beneath the gallery. Scans stay outside the starting lane.
     for kind,layout in [
         ('dead_tree_trunk_02',[(3.35,-10.35,.13,1.08),(11.02,-2.46,-.34,.84),
-                               (2.04,1.92,-1.23,.92),(-2.8,-9.9,-.36,.92),(13.,6.9,.84,1.13)]),
-        ('tree_stump_01',[(4.29,-.79,-.4,.94),(9.72,1.53,2.6,1.14),
+                               (4.31,2.06,-.65,.86),(-2.8,-9.9,-.36,.92),(13.,6.9,.84,1.13)]),
+        ('tree_stump_01',[(5.54,-.24,-.4,1.05),(9.72,1.53,2.6,1.14),
                           (2.01,-10.5,0.,1.46),(-.55,-9.6,1.3,1.42),(11.,-2.26,.3,1.03)])]:
         x,z,a,s=np.array(layout).T
         add(kind,next(scan(kind)),x,floor_at(x,z)-.037*s,z,a,s,s,s,.47)
@@ -639,7 +639,6 @@ def build():
     canopy.backdrop(Model,add,seed,floor_at)
     riverbank(add,segments,kd)
     river_grove.populate(add,scan,seed,spawn,trees,kd,segments,floor_at,water_at,water)
-    kibale.populate(Model,add,models,seed,spawn,trees,floor_at,out)
     river_grove.shore_map(out,models,water_at,reach,sample_triangles)
     # Ground contact shadows under stones, plants and wood at 18.75 cm per texel.
     shade=np.zeros((2048,2048),np.float32)
