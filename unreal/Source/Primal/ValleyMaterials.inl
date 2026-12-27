@@ -241,9 +241,10 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
             TEXT("float3 leaves=lerp(Litter*1.18,Dry*float3(.88,1.11,1.08),Deposit);")
             TEXT("float3 base=lerp(Mud*float3(.78,.74,.69),leaves,Mixes.x); base=lerp(base,Dirt*.76,saturate(Mixes.z+.24*Mixes.y));")
             TEXT("base=lerp(base,Stones*float3(.54,.51,.43),Mixes.y*.91);")
-            TEXT("base=lerp(base,leaves,Path.b*.78); float3 soil=lerp(dot(Clay,float3(.33,.45,.22)).xxx,Clay,.61)*float3(.63,.56,.55)*lerp(1.,.55,Path.g);")
+            TEXT("base=lerp(base,leaves,Path.b*.78); float3 soil=lerp(dot(Clay,float3(.33,.45,.22)).xxx,Clay,.30)*float3(.31,.27,.23)*lerp(1.,.6,Path.g);")
             TEXT("base=lerp(base,soil,Path.r*(.72+.22*saturate(Clay.g*3.)));")
             TEXT("base*=(1.-saturate(Press.r*(.51+.30*Press.b)))*(1.-.58*Press.g);")
+            TEXT("base=lerp(dot(base,float3(.33,.45,.22)).xxx,base,.62)*float3(.60,.57,.53);")
             TEXT("base*=lerp(1.,2.*Crumb.g/(Crumb.g+Clay.g+.02),.62);")
             TEXT("return base*shade*Tint.b*Contacts.r*lerp(1.,.57,Wet);");
         auto* Normal=Code(-320,400,
@@ -263,7 +264,7 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
         Input(Normal,"C",Map(TEXT("river_small_rocks"),C,true));
         D->Normal.Connect(0,Normal);
         D->Roughness.UseConstant=false;
-        auto* R=Code(-330,100,TEXT("float dry=.51+.16*W.x+.15*saturate(Soil.r*4.)-.10*W.y;return lerp(lerp(dry,.68,Path.r),.22+.12*Soil.r,max(Wet,Path.g));"),CMOT_Float1);
+        auto* R=Code(-330,100,TEXT("float dry=.51+.16*W.x+.15*saturate(Soil.r*4.)-.10*W.y;float mud=smoothstep(.08,.42,Path.g+.35*Path.r-.7*Soil.r);return lerp(lerp(dry,.58,Path.r),.20+.16*Soil.r,max(Wet,mud*.8));"),CMOT_Float1);
         Input(R,"Path",Trail);
         Input(R,"Wet",Wet);
         Input(R,"W",Factor);
@@ -321,7 +322,7 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
                 TEXT("wood=lerp(wood,min(Smooth,float3(.24,.27,.19)),.41*smoothstep(.21,1.26,a));")
                 TEXT("float l=smoothstep(.083,.19,Lichen.g+.045*b-.05*Age); ")
                 TEXT("float moss=smoothstep(.27,.61,Velvet.g*.89+Speckle.g*.33+.16*a+.091*b+Base.g-Base.r);")
-                TEXT("wood=lerp(wood,Lichen*float3(.94,.99,.88),l*.78); ")
+                TEXT("wood=lerp(wood*float3(.62,.60,.56),Lichen*float3(.60,.66,.54),l*.55); ")
                 TEXT("float3 result=lerp(wood,Velvet*float3(.34,.44,.31)+Speckle*.085,moss*.86)*Tint;");
             if (Buttress)
             {
@@ -407,7 +408,7 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
         Input(Color,"Grain",Grain);
         D->Normal.Connect(0,Map(TEXT("LaminaNormals"),UV,true));
         if (Alive)
-            Color->Code=TEXT("float3 blade=pow(max(Tint,.0001),1.52)*float3(.92,1.,.74)*(.25+1.26*Grain.r);")
+            Color->Code=TEXT("float3 blade=pow(max(Tint,.0001),1.36)*float3(1.02,1.10,.66)*(.25+1.26*Grain.r);")
                 TEXT("blade*=lerp(float3(1,1,1),float3(.96,.46,.24),Grain.b);")
                 TEXT("return blade+Grain.g*float3(.043,.055,.013);");
         else
@@ -451,12 +452,12 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
         M->OpacityMaskClipValue=Crown?.37f:.32f;
         Input(Color,"Blade",Atlas);
         Color->Code=Name==TEXT("Litter")?TEXT("return Blade.g*Tint*float3(.96,.65,.39);"):
-            TEXT("float var=.73+.23*sin(dot(Point.xy,float2(.024,.035))+Point.z*.011);return Blade*Tint*float3(.86,1.02,.75)*var;");
+            TEXT("float var=.73+.23*sin(dot(Point.xy,float2(.024,.035))+Point.z*.011);return Blade*Tint*float3(1.10,1.24,.62)*var;");
         if (!Crown) D->Normal.Connect(0,Map(LeafScan?Name:FString(TEXT("BotanyNormals")),UV,true));
         if (LeafScan)
         {
             Input(Color,"Age",Variation);
-            Color->Code=TEXT("float3 hue=lerp(float3(.60,.86,.81),float3(1.18,1.06,.65),smoothstep(.13,.95,Age));")
+            Color->Code=TEXT("float3 hue=lerp(float3(.86,1.12,.66),float3(1.34,1.30,.55),smoothstep(.13,.95,Age));")
                 TEXT("return Blade*Tint*lerp(hue,float3(1.06,.87,.91),saturate((Blade.r-Blade.g)*9.));");
         }
         if (Crown)
@@ -464,7 +465,7 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
             D->Normal.Connect(0,Map(TEXT("CanopyNormals"),UV,true));
             Color->Code=TEXT("float3 p=Point.xyz*.01; float light=.74+.19*sin(dot(p,float3(.72,.38,.49))+sin(p.y*1.63))+.08*sin(p.x*2.73+p.y*2.2); ")
                 TEXT("float fresh=.5+.5*sin(p.x*.21+p.y*.28+sin(p.z*.43)); ")
-                TEXT("return Blade*Tint*light*lerp(float3(.72,.78,.94),float3(1.14,.95,.82),fresh);");
+                TEXT("return Blade*Tint*light*lerp(float3(.92,1.04,.72),float3(1.38,1.27,.66),fresh);");
             auto* Spec=Code(-340,150,TEXT("return .22;"),CMOT_Float1);
             D->Specular.Connect(0,Spec);
         }
@@ -495,11 +496,17 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
                 auto* Sky=Code(-120,890,TEXT("return Vegetation*float3(.044,.055,.064);"));
                 Input(Sky,"Vegetation",Color);
                 D->EmissiveColor.Connect(0,Sky);
-                auto* Back=Code(-390,480,TEXT("return Light*.69;"));
+                auto* Back=Code(-390,480,TEXT("return Light*float3(1.18,1.30,.62);"));
                 Input(Back,"Light",Color);
                 D->SubsurfaceColor.Connect(0,Back);
             }
-            else D->SubsurfaceColor.Connect(0,Color);
+            else
+            {
+                // Leaves pass about as much yellow-green light as they reflect.
+                auto* Glow=Code(-390,480,TEXT("return Light*float3(1.35,1.50,.50);"));
+                Input(Glow,"Light",Color);
+                D->SubsurfaceColor.Connect(0,Glow);
+            }
             auto* Breeze=Code(-370,650,
                 TEXT("float3 d=Point.xyz-ActorPos.xyz;float f=(1.-smoothstep(16.,85.,length(d.xy)))*(1.-smoothstep(72.,162.,abs(d.z)));")
                 TEXT("float gust=sin(TimeSec*1.68+Point.x*.006+Point.z*.021)+.34*sin(Point.y*.027+TimeSec*2.61);")

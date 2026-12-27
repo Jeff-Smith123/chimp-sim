@@ -471,6 +471,51 @@ def saplings(wood, leaves, rng, ground, base):
                 blade(leaves,twig[p],vec,size*r(.29,.57),size*r(.1,.37),r(-.94,.94),green*r(.66,1.21),rng,.92,7)
 
 
+def undergrowth(wood, leaves, rng, ground, base):
+    """Crowded seedlings and leafy sprigs on both sides of the trail. They
+    overlap the view at chimp height, as in the Kibale photographs, and
+    leave the walked line itself open."""
+    r=rng.uniform
+    placed=0
+    while placed<560:
+        d,side=r(-5.9,13.2),r(-8.7,10.2)
+        near=abs(side-track(d))-width(d)
+        if d<-.5: near=abs(side)-.62
+        # Dense beside the path, thinner in the deep shade away from it.
+        if near<.14 or rng.random()>.38+.62*np.exp(-(near-.5)**2/3.2):continue
+        if np.hypot(side-4.35,d-5.87)<1.15:continue
+        x,z=-side,d
+        y=ground(base[0]+x,base[2]+z)-base[1]
+        if y<-.42:continue
+        placed+=1
+        h=r(.13,.42) if near<.55 or rng.random()<.62 else r(.45,1.28)
+        lean=up+radial(r(0,tau))*r(.05,.42)
+        t=np.linspace(0,1,7)[:,None]
+        bow=radial(r(0,tau))
+        stem=np.array([x,y-.02,z])+h*t*lean+h*.10*np.sin(3.1*t)*bow
+        wood.tube(stem,(.0022+.0045*h)*(1.-.78*t[:,0]),5,r(.55,.9),smooth=12)
+        young=rng.random()<.16
+        green=np.array([.125,.215,.043]) if young else np.array([.062,.132,.036])*r(.72,1.5)
+        green=green*[r(.82,1.26),1.,r(.7,1.2)]
+        size=r(.055,.10)+h*r(.05,.16)
+        count=int(5+h*r(9,17))
+        phase=r(0,tau)
+        for i in range(count):
+            at=.24+.76*(i+.6)/count
+            k=at*6
+            j=min(5,int(k))
+            node=stem[j]+(stem[j+1]-stem[j])*(k-j)
+            out=radial(phase+i*2.39996+r(-.4,.4))
+            long=size*r(.68,1.22)*(1.12-.42*at)
+            if h>.45:
+                # Leaves of a taller shoot sit out along short side twigs.
+                twig=node+(out*r(.5,1.)+up*r(-.05,.5))*h*r(.09,.24)
+                wood.tube([node,(node+twig)*.5+up*.012,twig],[.0026,.0019,.001],4,.7)
+                node=twig
+            blade(leaves,node,long*(out+up*r(-.5,.34)),long*r(.34,.56),long*.05,r(-.6,.6),
+                  green*r(.76,1.28),rng,.8,7)
+
+
 def fruit(m, centre, size, rng, height):
     # Pear-shaped receptacle, darker ostiole and narrowing neck, irregular
     # pigmentation as fallen figs ripen. Dimensions are in metres.
@@ -571,10 +616,15 @@ def floor_detail(litter, wood, forms, base, ground, rng, out):
     def height(x,z):
         return ground(base[0]+x,base[2]+z)-base[1]
     tones=np.array([[.216,.104,.046],[.38,.21,.066],[.12,.061,.03],[.302,.16,.043],
-                    [.141,.134,.035],[.081,.056,.027],[.25,.129,.073],[.083,.12,.041]])
-    for i in range(1430):
+                    [.141,.114,.055],[.081,.056,.037],[.19,.129,.083],[.103,.082,.055]])
+    for i in range(5200):
         d=r(.19,10.76)
         side=track(d)+(-1)**i*(width(d)+r(-.26,.9)+.21*np.sin(d*2.7))
+        if i>=1430:
+            # A closed carpet over the patch. Fewer leaves survive on the
+            # trodden line, where they break up and work into the mud.
+            d,side=r(-5.4,12.6),r(-7.6,9.4)
+            if abs(side-track(d))<width(d)*.8 and rng.random()<.55:continue
         if i%3==0:
             d=r(.44,9.71)
             side=r(-3.4,6.48)
@@ -596,9 +646,10 @@ def floor_detail(litter, wood, forms, base, ground, rng, out):
             wood.tube([a,a-axis*.044+up*.006,a-axis*.059-up*.014],[.0019,.0014,.0009],4,.93)
     # Finer debris around the edge. Branches have a taper and one broken fork.
     sticks=[]
-    for i in range(77):
+    for i in range(310):
         d=r(.49,10.7)
         side=track(d)+(-1)**i*(width(d)+r(-.24,1.94))
+        if i>=77: d,side=r(-5.2,12.4),r(-7.3,9.2)
         t=np.linspace(0,1,10)
         axis=radial(r(0,tau))
         q=np.array([-side,0,d])+t[:,None]*axis*r(.18,.91)
@@ -640,6 +691,7 @@ def populate(Model, add, models, seed, spawn, trees, floor_at, out):
     for mesh in (wood,cord,canopy,forms):
         mesh.p=list(np.asarray(mesh.p)+base-spawn)
     saplings(shoots,canopy,np.random.default_rng(seed+475),floor_at,spawn)
+    undergrowth(shoots,canopy,np.random.default_rng(seed+961),floor_at,spawn)
     floor_detail(litter,shoots,forms,spawn,floor_at,np.random.default_rng(seed+207),out)
     for kind,m in [('figwood',wood),('figcord',cord),('figleaf',canopy),('figfall',litter),
                    ('figform',forms),('figtwig',shoots)]:
