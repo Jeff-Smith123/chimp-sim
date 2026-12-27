@@ -5,6 +5,8 @@ heightfield and all of the existing climbable geometry independent of it.
 """
 import numpy as np
 from scipy.ndimage import gaussian_filter
+from scipy.interpolate import PchipInterpolator
+from scipy.spatial import cKDTree
 import cv2
 if __package__:
     from .canopy import on_bark
@@ -16,6 +18,9 @@ tau = np.pi * 2
 origin = np.array([-3., -8.])  # metres, shared with M_ForestFloor
 extent = 20.
 fig = 1616
+fall_rows,fall_cols = 23,9
+contact_corner = np.array([1., -.5])  # 7 m patch in M_ForestFloor / M_figfall
+contact_span = 7.
 
 
 def unit(x):
@@ -195,6 +200,22 @@ def blade(m, base, vec, width, bow, roll, colour, rng, sway=.91, n=8, fall=False
         bend += width*(.22*s*s+.17*t**4)*rng.uniform(-.26,1.13)
     spine=base+t*vec+4*t*(1-t)*(up*bow+flat*width*rng.uniform(-.14,.14))
     p=spine[:,None,:]+w[:,:,None]*side+bend[:,:,None]*normal
+    if fall:
+        # Resample the width and curl separately. Interpolating positions
+        # directly introduces reversals near the narrow tips and torn edges.
+        u=np.linspace(0.,1.,fall_rows)
+        v=np.linspace(-1.,1.,fall_cols)
+        def fold(a):
+            return PchipInterpolator(s[0],PchipInterpolator(t[:,0],a)(u),axis=1)(v)
+        w,bend=fold(w),fold(bend)
+        spine=PchipInterpolator(t[:,0],spine)(u)
+        t,s=u[:,None],v[None,:]
+        seed=np.dot(base,[193.,225.,46.])
+        # Small uneven bites between the lateral ribs, with curled edges.
+        teeth=np.sin(t*63.+.74*s+seed)+.56*np.cos(t*49.-seed)
+        w*=1.-np.maximum(teeth,0.)*.082*s**12
+        bend+=width*(.016*np.sin(31.*t+seed+2*s)+.014*teeth*s*s)*np.sin(np.pi*t)
+        p=spine[:,None,:]+w[:,:,None]*side+bend[:,:,None]*normal
     normals=unit(np.cross(np.gradient(p,axis=1),np.gradient(p,axis=0)))
     # Stable atlas choice, independent of how many other plants are built.
     tile=int(abs(np.dot(base,[93.717,41.235,22.549])+width*182.))%16
@@ -453,9 +474,72 @@ def fruit(m, centre, size, rng, height):
     c[-3:]=[.068,.043,.012]
     c[:,0]=c[:,-1]=.5*(c[:,0]+c[:,-1])
     m.grid(p,normals,uv,np.dstack([np.clip(c,0,1),np.full(p.shape[:2],.9)]))
+    gap=p[:,:,1]-height(p[:,:,0],p[:,:,2])
+    # Average the underside, so a seam or an unusually long stem cannot
+    # move the centre of the impression to the wrong side of the fruit.
+    sole=p[gap<size*.10].mean(axis=0)
+    return (sole[0],sole[2],size)
 
 
-def floor_detail(litter, wood, forms, base, ground, rng):
+def impressions(out,base,litter,points,sticks,height):
+    """Near-field occlusion measured in the study, independent of plant
+    tint and of the heightfield resolution. Red also reaches the upper,
+    visible leaf surface. Green is for debris shading the ground only.
+    """
+    n=2048
+    scale=n/contact_span
+    offset=base[[0,2]]-contact_corner
+    rgb=np.zeros((n,n,3),np.float32)
+    debris=np.zeros((n,n),np.uint8)
+    points=np.asarray(points)
+    shadow=rgb[:,:,2]
+    for x,z,size in points:
+        u,v=([x,z]+offset)*scale-.5
+        r=scale*size
+        i,j=round(u),round(v)
+        b=int(np.ceil(4.3*r))
+        assert b<=min(i,j) and max(i,j)<n-b
+        yy,xx=np.mgrid[j-b:j+b+1,i-b:i+b+1]
+        d2=((xx-u)**2+(yy-v)**2)/r**2
+        # Tight core and a broad penumbra from light under the canopy.
+        alpha=.91*np.exp(-1.17*d2)+.29*np.exp(-.30*d2)
+        area=shadow[j-b:j+b+1,i-b:i+b+1]
+        area+=np.minimum(.965,alpha)*(1.-area)
+    def screen(p):
+        return np.rint((p[..., [0,2]]+offset)*scale-.5).astype(np.int32)
+    for path,radii in sticks:
+        xy=screen(path)
+        for a,b,r in zip(xy,xy[1:],radii):
+            cv2.line(debris,a,b,213,max(1,round(r*scale*1.92)))
+    blades=np.asarray(litter.p).reshape(-1,fall_rows,fall_cols,3)
+    distances,idx=cKDTree(points[:,:2]).query(blades[:,:,:,[0,2]].reshape(-1,2))
+    influence=(distances/points[idx,2]).reshape(blades.shape[:3])
+    # Dry leaves flatten below a fig. Avoid pinching the fold into a
+    # sharp crease where the fruit and the leaf occupy the same space.
+    h=height(blades[:,:,:,0],blades[:,:,:,2])
+    lift=blades[:,:,:,1]-h
+    amt=np.clip((influence-.62)/1.26,0.,1.)
+    lift=.00044+(lift-.00044)*(amt*amt*(3.-2.*amt))
+    blades[:,:,:,1]=h+lift
+    litter.p=list(blades.reshape(-1,3))
+    normals=unit(np.cross(np.gradient(blades,axis=2),np.gradient(blades,axis=1)))
+    litter.n=list(normals.reshape(-1,3))
+    for p,gap in zip(screen(blades),lift):
+        if np.any(p.max(axis=(0,1))<0) or np.any(p.min(axis=(0,1))>=n):continue
+        outline=np.vstack([p[:,0],p[::-1,-1]])
+        cv2.fillPoly(debris,[outline],int(240*np.exp(-gap.mean()*28.)))
+    body=debris.astype('f')/255.
+    rgb[:,:,1]=.53*cv2.GaussianBlur(body,(0,0),1.17)+.41*cv2.GaussianBlur(body,(0,0),4.8)
+    grain=np.random.default_rng(628).normal(size=(n,n)).astype('f')
+    rgb[:,:,0]=np.clip(.5+.112*grain+.46*cv2.GaussianBlur(grain,(0,0),1.42),0.,1.)
+    edge=np.clip(np.minimum(np.arange(n),np.arange(n)[::-1])/48,0.,1.)
+    rgb*=np.outer(edge,edge)[:,:,None]
+    if not cv2.imwrite(str(out/'Underfoot.png'),np.rint(255*rgb).astype(np.uint8)):
+        raise IOError('Missing contact masks')
+    print('Kibale detail:',len(points),'fruit impressions and',len(blades),'leaf contacts')
+
+
+def floor_detail(litter, wood, forms, base, ground, rng, out):
     r=rng.uniform
     # Taper the fan of a fallen leaf into a fine petiole and press the low
     # points onto the actual terrain triangle. Some windrows overlap.
@@ -483,9 +567,10 @@ def floor_detail(litter, wood, forms, base, ground, rng):
         p[:,:,1]+=np.max(terrain-p[:,:,1]) + r(.0006,.0031)
         litter.p[n:]=p.reshape(-1,3)
         if i%5==0:
-            a=p[0,2]
+            a=p[0,fall_cols//2]
             wood.tube([a,a-axis*.044+up*.006,a-axis*.059-up*.014],[.0019,.0014,.0009],4,.93)
     # Finer debris around the edge. Branches have a taper and one broken fork.
+    sticks=[]
     for i in range(77):
         d=r(.49,10.7)
         side=track(d)+(-1)**i*(width(d)+r(-.24,1.94))
@@ -496,9 +581,10 @@ def floor_detail(litter, wood, forms, base, ground, rng):
         radius=r(.006,.028)*(1.2-t)
         q[:,1]=height(q[:,0],q[:,2])+radius*.42+.013*np.sin(t*7+i)
         wood.tube(q,radius,7,r(.57,.97),.14)
+        sticks.append((q,radius))
         wood.tube([q[3],q[4]+radial(i)*.049+up*.016,q[5]+radial(i)*.115+up*.029],
                   radius[[4,6,9]],6,.63)
-    occupied=[]
+    occupied,points=[],[]
     for d,side,n in [(3.39,2.53,14),(4.39,3.16,12),(3.71,2.93,7),(4.93,2.79,8),(3.14,3.48,4),
                      (5.84,2.11,5),(4.15,4.87,13),(6.13,3.18,9),(3.37,1.75,4)]:
         for _ in range(n):
@@ -506,7 +592,8 @@ def floor_detail(litter, wood, forms, base, ground, rng):
             radius=r(.014,.030)
             if any(np.hypot(xx-x,zz-z)<size+radius for xx,zz,size in occupied):continue
             occupied.append((x,z,radius))
-            fruit(forms,np.array([x,height(x,z),z]),radius,rng,height)
+            points.append(fruit(forms,np.array([x,height(x,z),z]),radius,rng,height))
+    impressions(out,base,litter,points,sticks,height)
 
 
 def populate(Model, add, models, seed, spawn, trees, floor_at, out):
@@ -528,7 +615,7 @@ def populate(Model, add, models, seed, spawn, trees, floor_at, out):
     for mesh in (wood,cord,canopy,forms):
         mesh.p=list(np.asarray(mesh.p)+base-spawn)
     saplings(shoots,canopy,np.random.default_rng(seed+475),floor_at,spawn)
-    floor_detail(litter,shoots,forms,spawn,floor_at,np.random.default_rng(seed+207))
+    floor_detail(litter,shoots,forms,spawn,floor_at,np.random.default_rng(seed+207),out)
     for kind,m in [('figwood',wood),('figcord',cord),('figleaf',canopy),('figfall',litter),
                    ('figform',forms),('figtwig',shoots)]:
         pts=np.array(m.p)+spawn
