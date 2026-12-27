@@ -184,7 +184,8 @@ def trail_map(out, spawn, rng):
 def open_trail(models, spawn):
     # Thin just the movable ground scatter. Retain all trunks, roots, crowns
     # and large deadwood so that the original routes and grips stay valid.
-    soft = {'fern','grass','shoot','herb','tuft','shrub','litter','sapling','sapleaf','palm',
+    soft = {'fern','grass','shoot','tuft','litter','sapling','palm',
+            'shrub_01_leaves','calathea_orbifolia_01_leaves','anthurium_botany_01_leaves',
             'fern_02','nettle_plant','shrub_sorrel_01','periwinkle_plant','dry_branches_medium_01'}
     removed=0
     rng=np.random.default_rng(2203)
@@ -195,7 +196,8 @@ def open_trail(models, spawn):
         m=macro(x,z)
         share={'fern':.03+.94*ramp(.56,.74,m),'fern_02':.02+.95*ramp(.54,.72,m),'nettle_plant':.02+.8*ramp(.62,.82,m),
                'shrub_sorrel_01':.05+.9*ramp(.36,.56,m),'shoot':.02+.42*ramp(.40,.6,m),'periwinkle_plant':ramp(.36,.56,m),
-               'herb':.02+.62*ramp(.40,.24,m),'shrub':.55*ramp(.40,.24,m),'tuft':.05,'grass':.05,'stone':.10,
+               'calathea_orbifolia_01_leaves':.02+.62*ramp(.40,.24,m),'anthurium_botany_01_leaves':.02+.5*ramp(.44,.28,m),
+               'shrub_01_leaves':.5*ramp(.40,.24,m),'tuft':.05,'grass':.05,'stone':.10,
                'rock_moss_set_02':.42,'litter':.4,'dry_branches_medium_01':.5}.get(name)
         if share is not None:
             deep=np.minimum(np.minimum(x-origin[0],origin[0]+extent-x),np.minimum(z-origin[1],origin[1]+extent-z))
@@ -216,7 +218,7 @@ def open_trail(models, spawn):
         x,z = rows[:,3],rows[:,11]
         d,side = z-spawn[2],spawn[0]-x
         reach = np.hypot(rows[:,0],rows[:,8])
-        limit = .7 if name in ('palm','sapling','sapleaf') else .12 if name in ('shoot','tuft','grass','litter') else .44
+        limit = .7 if name in ('palm','sapling') else .12 if name in ('shoot','tuft','grass','litter') else .44
         edge = abs(side-track(d)) - width(d)
         worn = edge < np.minimum(1.22,limit*reach)+.11*np.sin(d*13+side*11)
         front = (d<3.85) & (abs(side-(.9+.30*d))<.72+.51*reach)
@@ -500,79 +502,62 @@ def bark_garden(details, foliage, surface, rng):
                           np.array([.085,.164,.024])*r(.71,1.34),rng,.24,5)
 
 
-def saplings(wood, leaves, rng, ground, base):
-    """Asymmetric side shoots with alternately attached, pendent blades."""
+def saplings(grove, rng, ground, spawn):
+    """Scanned young trees around the study. Three stand back as a screen,
+    the rest are seedlings that have found a little light."""
     r=rng.uniform
-    for idx,(d,side,h) in enumerate([
-        (3.15,.33,2.67),(4.74,-.18,1.21),(6.72,2.16,3.78),(3.29,4.77,1.93),
-        (8.16,2.32,1.37),(7.6,4.64,1.79),(1.93,-1.97,2.36),(4.86,-2.11,3.11),
-        (8.35,-2.81,2.22),(9.73,3.82,2.66),(6.04,6.24,3.44),(4.1,7.22,1.44),
-        (5.75,-4.96,2.71),(9.36,-5.1,3.17),(7.74,6.73,3.36),(8.96,.87,2.12)]):
-        if idx not in (0,2,3,5,7,8,10,13):continue
-        origin=np.array([-side,ground(base[0]-side,base[2]+d)-base[1],d])
-        lean=radial(r(0,tau))*.155+up
-        t=np.linspace(0,1,15)[:,None]
-        shoot=origin+h*t*(lean+.038*np.sin(7*t+idx)*radial(idx))-.15*up
-        wood.tube(shoot,h*(.012+.012*(1-t[:,0])**1.67)*.68*(1.-.88*t[:,0]**4),12,r(.62,.97),.07,smooth=48)
-        for j in range(4,15):
-            if j<8 and r(0,1)>.51: continue
-            a=idx*4.+j*2.39996+r(-.69,.69)
-            axis=radial(a)
-            reach=r(.18,.59)*np.sqrt(h)
-            t=np.linspace(0,1,rng.integers(5,9))[:,None]
-            twig=shoot[j]+reach*(axis*t+up*(t*r(.23,.67)+t*(1-t)*.39))
-            twig+=.022*np.sin(6*t)*radial(a+1.57)
-            wood.tube(twig,.004+reach*(1-t[:,0])*.012,6,.74,.04)
-            for p in range(1,len(twig)):
-                new=(j>11 and p>=len(twig)-2)
-                v=radial(a+(-1)**p*r(.53,1.41))
-                size=r(.143,.362)*(.73 if new else 1.)
-                vec=size*(v+up*r(-.87,.23))
-                green=np.array([.061,.126,.043])
-                if new:green=np.array([.25,.103,.043]) if idx%3==1 else np.array([.15,.246,.079])
-                blade(leaves,twig[p],vec,size*r(.29,.57),size*r(.1,.37),r(-.94,.94),green*r(.66,1.21),rng,.92,7)
+    # Asset, variant, metres ahead of the entry, metres to the left, height.
+    for asset,variant,d,side,h in [
+        ('pachira_aquatica_01',3,3.35,.62,1.95),('pachira_aquatica_01',2,6.72,2.42,2.25),
+        ('pachira_aquatica_01',0,4.3,4.95,1.35),('pachira_aquatica_01',3,4.86,-2.35,2.55),
+        ('pachira_aquatica_01',2,7.6,4.9,1.55),('pachira_aquatica_01',3,8.45,-3.3,2.05),
+        ('pachira_aquatica_01',2,9.6,-5.2,1.75),('pachira_aquatica_01',0,1.6,-3.6,1.2),
+        ('tree_small_02',0,11.2,-4.7,4.6),('tree_small_02',0,9.4,6.3,3.7),('island_tree_01',0,5.6,-7.4,5.4),
+        ('jacaranda_tree',0,13.4,2.2,5.6),('tree_small_02',0,14.2,-8.4,6.8),('island_tree_01',0,12.6,8.3,6.2),
+        ('jacaranda_tree',0,-6.4,5.8,4.9),('tree_small_02',0,-4.2,-6.6,4.2)]:
+        x,z=spawn[0]-side,spawn[2]+d
+        y=float(ground(x,z))
+        yaw=r(0,tau)
+        if asset=='pachira_aquatica_01':
+            scale=h/grove.height[asset][variant]
+            grove.plant(asset,variant,x,y-.02*scale,z,yaw,scale,r(0,.09),r(0,tau))
+        else:
+            scale=h/grove.height[asset]
+            sink={'island_tree_01':.13}.get(asset,.03)
+            grove.tree(asset,x,y-sink*scale,z,yaw,scale,r(0,.06),r(0,tau))
 
 
-def undergrowth(wood, leaves, rng, ground, base):
-    """Drifts of one kind of seedling, tall in the middle and fading into the
+def undergrowth(grove, rng, ground, spawn):
+    """Drifts of one kind of plant, tall in the middle and fading into the
     leaf litter. The floor between them stays open."""
     r=rng.uniform
-    for d0,side0,spread,tall in [
-        (-3.7,-2.1,.92,.52),(-3.3,2.3,.86,.42),(.8,-2.8,1.15,.71),(3.7,-1.5,.88,.78),
-        (5.7,-2.9,1.32,1.02),(7.7,1.9,.79,.49),(9.8,2.5,1.28,1.08),(10.6,-1.1,1.17,.86),
-        (8.5,6.7,1.37,.98),(2.9,7.1,1.22,.74),(-.8,5.4,1.06,.55),(4.5,-6.4,1.41,.93)]:
-        kind=np.array([.066,.128,.036])*r(.85,1.2)*[r(.88,1.16),1.,r(.8,1.1)]
-        width_ratio=r(.36,.54)
-        for _ in range(int(9+11*spread)):
-            offset=rng.normal(0,.46*spread,2)
+    kinds=['calathea_orbifolia_01','anthurium_botany_01','shrub_01','anthurium_botany_01','calathea_orbifolia_01',
+           'shrub_01','anthurium_botany_01','calathea_orbifolia_01','anthurium_botany_01','calathea_orbifolia_01',
+           'anthurium_botany_01','shrub_01']
+    for asset,(d0,side0,spread,tall) in zip(kinds,[
+        (-3.7,-2.1,.92,.46),(-3.3,2.3,.86,.42),(.8,-2.8,1.15,.71),(3.7,-1.5,.88,.62),
+        (5.7,-2.9,1.32,.66),(7.7,1.9,.79,.49),(9.8,2.5,1.28,.82),(10.6,-1.1,1.17,.62),
+        (8.5,6.7,1.37,.78),(2.9,7.1,1.22,.56),(-.8,5.4,1.06,.55),(4.5,-6.4,1.41,.93)]):
+        heights=np.array(grove.height[asset])
+        taken=[]
+        for _ in range(int(24*spread)):
+            offset=rng.normal(0,.50*spread,2)
             far=np.hypot(*offset)/spread
             d,side=d0+offset[0],side0+offset[1]
-            if d>-.5 and abs(side-track(d))<width(d)+.12:continue
+            h=max(.11,tall*np.exp(-1.2*far*far)*r(.72,1.08))
+            # The young ones look unlike a small copy of the old ones.
+            variant=int(np.argmin(abs(np.log(h/heights)-.45)+r(0,.35,len(heights))))
+            scale=h/heights[variant]
+            reach=.62*h if asset=='shrub_01' else .78*h
+            if d>-.5 and abs(side-track(d))<width(d)+.10+.45*reach:continue
             if np.hypot(side-4.35,d-5.87)<1.15:continue
-            x,z=-side,d
-            y=ground(base[0]+x,base[2]+z)-base[1]
-            if y<-.42:continue
-            h=max(.075,tall*np.exp(-1.35*far*far)*r(.68,1.08))
-            lean=up+radial(np.arctan2(-offset[1],offset[0]))*(.10+.31*far)+radial(r(0,tau))*r(0.,.16)
-            t=np.linspace(0,1,7)[:,None]
-            stem=np.array([x,y-.02,z])+h*t*lean+h*.10*np.sin(3.1*t)*radial(r(0,tau))
-            wood.tube(stem,(.0022+.0045*h)*(1.-.78*t[:,0]),5,r(.5,.72),smooth=12)
-            size=.052+h*r(.09,.15)
-            count=int(5+h*r(10,16))
-            phase=r(0,tau)
-            for i in range(count):
-                at=.24+.76*(i+.6)/count
-                j=min(5,int(at*6))
-                node=stem[j]+(stem[j+1]-stem[j])*(at*6-j)
-                out=radial(phase+i*2.39996+r(-.4,.4))
-                long=size*r(.74,1.18)*(1.12-.42*at)
-                if h>.45:
-                    # Leaves of a taller shoot sit out along short side twigs.
-                    twig=node+(out*r(.5,1.)+up*r(-.05,.5))*h*r(.09,.24)
-                    wood.tube([node,(node+twig)*.5+up*.012,twig],[.0026,.0019,.001],4,.6)
-                    node=twig
-                blade(leaves,node,long*(out+up*r(-.5,.2)),long*width_ratio*r(.88,1.12),long*.05,r(-.45,.45),
-                      kind*r(.88,1.13),rng,.8,7)
+            if any(np.hypot(d-a,side-b)<.62*(reach+c) for a,b,c in taken):continue
+            taken.append((d,side,reach))
+            x,z=spawn[0]-side,spawn[2]+d
+            y=float(ground(x,z))
+            if y-spawn[1]<-.42:continue
+            towards=np.arctan2(-offset[1],offset[0])
+            grove.plant(asset,variant,x,y-.018*scale,z,r(0,tau),scale,.05+.20*far,towards)
 
 
 def drifts(models, spawn, wood, ground, rng):
@@ -765,7 +750,7 @@ def floor_detail(litter, wood, forms, base, ground, rng, out, edges):
     impressions(out,base,litter,points,sticks,height)
 
 
-def populate(Model, add, models, seed, spawn, trees, floor_at, out):
+def populate(Model, add, grove, models, seed, spawn, trees, floor_at, out):
     """Build a single study beside tree 1616. Append meshes after every old
     prototype so that their instancing seeds and asset names remain stable.
     """
@@ -776,6 +761,9 @@ def populate(Model, add, models, seed, spawn, trees, floor_at, out):
     venation(out)
     peel(out)
     removed=open_trail(models, spawn)
+    scatter=[(asset+'_'+part,None,np.vstack(rows)) for (asset,part,_),rows in grove.rows.items()]
+    removed+=open_trail(scatter, spawn)
+    for key,(_,_,rows) in zip(list(grove.rows),scatter): grove.rows[key]=[rows]
     wood,cord,canopy,litter,forms,shoots=[Model() for _ in range(6)]
     bark=fig_surface(models,base)
     flanges(wood,cord,base,bark,floor_at,np.random.default_rng(seed+149))
@@ -784,8 +772,8 @@ def populate(Model, add, models, seed, spawn, trees, floor_at, out):
     # Put attachments and the forest floor in a common local frame.
     for mesh in (wood,cord,canopy,forms):
         mesh.p=list(np.asarray(mesh.p)+base-spawn)
-    saplings(shoots,canopy,np.random.default_rng(seed+475),floor_at,spawn)
-    undergrowth(shoots,canopy,np.random.default_rng(seed+961),floor_at,spawn)
+    saplings(grove,np.random.default_rng(seed+475),floor_at,spawn)
+    undergrowth(grove,np.random.default_rng(seed+961),floor_at,spawn)
     floor_detail(litter,shoots,forms,spawn,floor_at,np.random.default_rng(seed+207),out,
                  drifts(models,spawn,wood,floor_at,np.random.default_rng(seed+1187)))
     for kind,m in [('figwood',wood),('figcord',cord),('figleaf',canopy),('figfall',litter),

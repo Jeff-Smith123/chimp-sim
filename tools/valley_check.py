@@ -1,6 +1,7 @@
 """Check the Primal bake against the gameplay archive and an optional earlier bake."""
 import argparse
 from collections import Counter, defaultdict
+from scipy.spatial import cKDTree
 import io
 from pathlib import Path
 import struct
@@ -76,6 +77,27 @@ def check_plot_maps():
             assert not pixels[[0,-1]].any() and not pixels[:,[0,-1]].any(), 'hard edge at plot boundary'
 
 
+def check_crowns(clusters):
+    """Every climbable trunk carries a scanned crown, joined near its top."""
+    joints = []
+    for asset,(level,_) in valley.scanned.Grove.cuts.items():
+        rows = np.concatenate(clusters[asset+'_trunk'])
+        foot = valley.scanned.load(asset)['trunk'][0]
+        ring = foot[abs(foot[:,1]-level) < .05*max(1.,level)]
+        middle = (ring.min(0)+ring.max(0))/2
+        joints.append(rows[:,:12].reshape(-1,3,4) @ np.array([middle[0],level,middle[2],1.]))
+        parts = [len(np.concatenate(clusters[asset+'_'+k])) for k in ('trunk','branch','leaves')]
+        assert len(set(parts)) == 1, (asset,'parts out of step',parts)
+    joints = np.concatenate(joints)
+    placed = np.concatenate(clusters['trunk'])
+    base, tall = placed[:,[3,7,11]], placed[:,5]*np.where(np.isin(np.arange(len(placed)),
+        np.arange(sum(map(len,clusters['trunk'][:4])))),5.,20.)
+    tree = cKDTree(np.column_stack([joints[:,[0,2]],joints[:,1]]))
+    gap, _ = tree.query(np.column_stack([base[:,[0,2]],base[:,1]+tall*1.08]))
+    print('Crown joints: furthest %.2f m from the top of its trunk'%gap.max())
+    assert (gap < .16*tall+.75).all(), 'Trunk without a crown'
+
+
 def read_bake(path, validate_plot=False):
     raw = path.read_bytes()
     data = zlib.decompress(raw[4:])
@@ -144,9 +166,13 @@ def read_bake(path, validate_plot=False):
     if validate_plot:
         assert all(counts[k]==1 for k in ('figwood','figcord','figtwig','figform','figleaf','figfall'))
         check_plot_maps()
-    for kind in ('root','limb','crown'):
-        for a,b in zip(clusters['trunk'], clusters[kind], strict=True):
+    # The four small trunk prototypes come first and have no limbs of their own.
+    modern = 'jacaranda_tree_leaves' in clusters
+    for kind in ('root','limb') if modern else ('root','limb','crown'):
+        bare = 4 if modern and kind=='limb' else 0
+        for a,b in zip(clusters['trunk'][bare:], clusters[kind], strict=True):
             assert np.array_equal(a,b), f'{kind} detached from climbing trunk'
+    if modern: check_crowns(clusters)
     mats = {k:np.vstack(v) for k,v in clusters.items()}
     print(path.name, variants, 'meshes,', sum(counts.values()), 'instances,', len(valley.trees), 'climbing trees')
     print(sum(tris.values()),'source triangles shared across all instances')

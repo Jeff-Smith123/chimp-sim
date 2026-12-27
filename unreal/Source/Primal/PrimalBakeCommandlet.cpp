@@ -307,7 +307,18 @@ UStaticMesh* Mesh(FReader& R,FString Name,UMaterial* M,bool Plant=false,bool Riv
         Nanite.PositionPrecision=4;
         Nanite.FallbackRelativeError=.2f;
     }
-    if (!Solid || Blades || Name.StartsWith(TEXT("figform_")) || Name.StartsWith(TEXT("figtwig_")))
+    const bool GroveLeaf=IsGroveLeaf(Name);
+    if (GroveLeaf)
+    {
+        // Crowns must not thin out with distance. Two of the trees have
+        // leaves cut close to their outline, so they can turn into voxels.
+        // The jacaranda and the small plants depend on their alpha mask.
+        auto& Nanite=S->GetNaniteSettings();
+        const bool Dense=IsTree(Name) && !Name.StartsWith(TEXT("jacaranda"));
+        Nanite.ShapePreservation=Dense?ENaniteShapePreservation::Voxelize:ENaniteShapePreservation::PreserveArea;
+        Nanite.FallbackRelativeError=IsTree(Name)?4.f:.5f;
+    }
+    if (!Solid || Blades || GroveLeaf || (IsTree(Name) && Name.Contains(TEXT("_branch_"))) || Name.StartsWith(TEXT("figform_")) || Name.StartsWith(TEXT("figtwig_")))
         Settings.DistanceFieldResolutionScale=0;
     else if (!Plant)
     {
@@ -1012,7 +1023,6 @@ void Populate(UWorld* World)
     auto* Ground=ValleyMaterial(TEXT("ForestFloor"),Forest->Interaction);
     auto* Foliage=ValleyMaterial(TEXT("Greenery"),Forest->Interaction);
     auto* Limbs=ValleyMaterial(TEXT("Branches"),Forest->Interaction);
-    auto* Canopy=ValleyMaterial(TEXT("Canopy"),Forest->Interaction);
     auto* Litter=ValleyMaterial(TEXT("Litter"),Forest->Interaction);
     auto* Bark=ValleyMaterial(TEXT("Bark"),Forest->Interaction);
     auto* Stone=ValleyMaterial(TEXT("Stone"),Forest->Interaction);
@@ -1049,44 +1059,45 @@ void Populate(UWorld* World)
         FString Label=FString::Printf(TEXT("%s_%02d"),*Kind,I);
         bool Wood=Kind==TEXT("trunk")||Kind==TEXT("log")||Kind==TEXT("root")||
             Kind==TEXT("figcord") || Kind==TEXT("figtwig");
-        const bool Distant=Kind==TEXT("distant");
         const bool Ridge=Kind==TEXT("ridge");
         const bool Sapling=Kind==TEXT("sapling");
         auto* Surface=Foliage;
         if (Kind==TEXT("figcord")) Surface=Scans.FindChecked(TEXT("figtwig"));
         else if (Wood) Surface=Bark;
         else if (Kind==TEXT("limb") || Sapling) Surface=Limbs;
-        else if (Kind==TEXT("crown") || Distant) Surface=Canopy;
         else if (Kind==TEXT("stone") || Ridge) Surface=Stone;
         else if (Kind==TEXT("litter")) Surface=Litter;
         UMaterial* Scan=Scans.FindRef(Kind);
         if (Scan) Surface=Scan;
         const bool PlantScan=IsLeafScan(Kind);
-        const bool Solid=Wood || (Scan && !PlantScan) || Ridge;
+        const bool Woody=IsTree(Kind), GroveLeaf=IsGroveLeaf(Kind);
+        const bool Solid=Wood || (Scan && !PlantScan) || Ridge || GroveLeaf;
         const int Profile=Kind==TEXT("trunk")?Forest->Boles.AddDefaulted():INDEX_NONE;
         auto* S=Mesh(R,Label,Surface,true,false,Solid,Profile==INDEX_NONE?nullptr:&Forest->Boles[Profile]);
         auto* C=NewObject<UHierarchicalInstancedStaticMeshComponent>(Forest,*Label,RF_Transactional);
         C->InstancingRandomSeed=Forest->Seed+I*7919;
-        bool Tall=Kind==TEXT("trunk") || Kind==TEXT("crown") || Kind==TEXT("limb");
+        bool Tall=Kind==TEXT("trunk") || Kind==TEXT("limb");
         bool Fine=Kind==TEXT("shoot") || Kind==TEXT("tuft") || Kind==TEXT("litter") || Kind==TEXT("grass");
-        C->SetCastShadow(!Fine && !Ridge && !Distant);
+        C->SetCastShadow(!Fine && !Ridge);
         const bool Blade=Kind==TEXT("figleaf");
-        C->bAffectDistanceFieldLighting=Solid && !Blade && Kind!=TEXT("figfall") &&
+        C->bAffectDistanceFieldLighting=Solid && !Blade && !GroveLeaf && !(Woody && Kind.EndsWith(TEXT("_branch"))) && Kind!=TEXT("figfall") &&
             Kind!=TEXT("figform") && Kind!=TEXT("figtwig");
-        if (Surface==Foliage || Surface==Canopy || PlantScan || Blade)
+        if (Surface==Foliage || PlantScan || Blade)
         {
             // A few cm of wind movement should not redraw the entire
             // shadow atlas. Keep close brush responsive to the player.
-            C->SetWorldPositionOffsetDisableDistance(Surface==Canopy?6400:2400);
+            C->SetWorldPositionOffsetDisableDistance(Woody?5600:2400);
             C->ShadowCacheInvalidationBehavior=EShadowCacheInvalidationBehavior::Rigid;
         }
-        int Range=Tall?21500:Fine?2100:Kind==TEXT("shrub")?4950:3380;
+        int Range=Tall?21500:Fine?2100:3380;
         if (Scan) Range=8500;
         if (PlantScan) Range=Kind==TEXT("fern_02")?2650:Kind==TEXT("shrub_sorrel_01")?960:1630;
         if (Kind==TEXT("dry_branches_medium_01")) Range=2250;
+        if (GroveLeaf) Range=Kind==TEXT("shrub_01_leaves")?4950:3380;
+        if (Kind.StartsWith(TEXT("pachira"))) Range=6200;
+        if (Woody) Range=62000;
         if (Kind==TEXT("litter")) Range=1350;
-        if (Sapling || Kind==TEXT("sapleaf") || Kind==TEXT("palm")) Range=6200;
-        if (Distant) Range=52800;
+        if (Sapling || Kind==TEXT("palm")) Range=6200;
         if (Ridge) Range=0;
         if (Kind.StartsWith(TEXT("fig"))) Range=Kind==TEXT("figwood")?9800:5300;
         C->SetCullDistances(Range*3/4,Range);
@@ -1130,6 +1141,7 @@ void Populate(UWorld* World)
     World->SpawnActor<APlayerStart>(Forest->Spawn+FVector(0,0,100),FRotator::ZeroRotator);
     PlantSaplings(Forest,Scans.FindChecked(TEXT("figtwig")),Scans.FindChecked(TEXT("figleaf")));
     Airborne(Forest);
+    MistBanks(Forest);
     // The bank gets roughly 102 klux incident sunlight above the canopy.
     // Meter the editor viewport as well as the player's actual camera.
     auto* Meter=World->SpawnActor<APostProcessVolume>();
@@ -1224,13 +1236,14 @@ int32 UPrimalBakeCommandlet::Main(const FString& Params)
         if (!Fields) return 1;
         PrimalBake::AddContactFields(Fields);
         for (const TCHAR* Key:{TEXT("ForestFloor"),TEXT("River"),TEXT("Bark"),TEXT("Branches"),
-                               TEXT("Canopy"),TEXT("Greenery"),TEXT("Stone"),TEXT("Litter")})
+                               TEXT("Greenery"),TEXT("Stone"),TEXT("Litter")})
             PrimalBake::ValleyMaterial(Key,Fields);
         for (const TCHAR* Key:PrimalBake::ScanNames) PrimalBake::ValleyMaterial(Key,Fields);
         for (const TCHAR* Key:PrimalBake::LeafNames) PrimalBake::ValleyMaterial(Key,Fields);
         for (const TCHAR* Key:PrimalBake::FigNames) PrimalBake::ValleyMaterial(Key,Fields);
         PrimalBake::AirMaterial(false);
         PrimalBake::AirMaterial(true);
+        PrimalBake::MistMaterial();
         return 0;
     }
     if (FParse::Param(*Params,TEXT("ContactOnly")))

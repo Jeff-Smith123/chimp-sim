@@ -2,10 +2,18 @@
 // then referenced by cooked assets. No file access in the shipped runtime.
 constexpr const TCHAR* ScanNames[]={
     TEXT("rock_moss_set_01"),TEXT("tree_stump_01"),TEXT("dead_tree_trunk_02"),
-    TEXT("rock_moss_set_02"),TEXT("rock_face_02"),TEXT("root_cluster_01"),TEXT("dry_branches_medium_01")
+    TEXT("rock_moss_set_02"),TEXT("rock_face_02"),TEXT("root_cluster_01"),TEXT("dry_branches_medium_01"),
+    TEXT("tree_small_02_trunk"),TEXT("tree_small_02_branch"),TEXT("island_tree_01_trunk"),TEXT("island_tree_01_branch"),
+    TEXT("jacaranda_tree_trunk"),TEXT("jacaranda_tree_branch"),TEXT("pachira_aquatica_01_trunk")
 };
 constexpr const TCHAR* LeafNames[]={
-    TEXT("fern_02"),TEXT("nettle_plant"),TEXT("periwinkle_plant"),TEXT("shrub_sorrel_01")
+    TEXT("fern_02"),TEXT("nettle_plant"),TEXT("periwinkle_plant"),TEXT("shrub_sorrel_01"),
+    TEXT("tree_small_02_leaves"),TEXT("island_tree_01_leaves"),TEXT("jacaranda_tree_leaves"),TEXT("pachira_aquatica_01_leaves"),
+    TEXT("calathea_orbifolia_01_leaves"),TEXT("anthurium_botany_01_leaves"),TEXT("shrub_01_leaves")
+};
+// Colour in RGB and roughness in alpha, packed by tools/trees.py.
+constexpr const TCHAR* BarkNames[]={
+    TEXT("bark_platanus"),TEXT("eucalyptus_bark"),TEXT("chinese_hackberry_bark")
 };
 constexpr const TCHAR* FigNames[]={
     TEXT("figleaf"),TEXT("figfall"),TEXT("figform"),TEXT("figwood"),TEXT("figtwig")
@@ -21,13 +29,30 @@ bool IsSolidScan(const FString& Name)
     return false;
 }
 
+// Meshes from tools/trees.py carry the name of their scan and the part of
+// the plant: tree_small_02_leaves or, with an index, tree_small_02_leaves_12.
+bool IsTree(const FString& Name)
+{
+    for (auto* Tree:{TEXT("tree_small_02_"),TEXT("island_tree_01_"),TEXT("jacaranda_tree_")})
+        if (Name.StartsWith(Tree)) return true;
+    return false;
+}
+bool IsGroveLeaf(const FString& Name)
+{
+    for (auto* Plant:LeafNames)
+        if (FString(Plant).EndsWith(TEXT("_leaves")) && Name.StartsWith(Plant)) return true;
+    return false;
+}
+
 UTexture2D* ValleyTexture(FString Name,bool Normal=false)
 {
     const bool LeafScan=IsLeafScan(Name);
+    bool BarkMap=false;
+    for (auto* Bark:BarkNames) BarkMap|=Name==Bark;
     const bool Shore=Name==TEXT("Waterline") || Name==TEXT("Land");
     const bool Trail=Name==TEXT("FigFloor") || Name==TEXT("Underfoot");
     const bool Veins=Name==TEXT("Lamina") || Name==TEXT("Peel");
-    const bool Atlas=Name==TEXT("Botany") || Name==TEXT("Canopy") || Veins || Trail || Shore || (LeafScan && !Normal);
+    const bool Atlas=Name==TEXT("Botany") || Veins || Trail || Shore || (LeafScan && !Normal);
     FString Suffix=Normal?TEXT("_nor_dx"):TEXT("_Diffuse");
     FString Key=TEXT("Environment/T_")+Name+(Atlas?FString():Suffix);
     // Loading a previous version of a material can also load its obsolete
@@ -41,7 +66,10 @@ UTexture2D* ValleyTexture(FString Name,bool Normal=false)
         File=FPaths::ProjectDir()/TEXT("Intermediate/Valley")/(Name+(Normal?TEXT("_nor_dx.png"):TEXT("_leaf.png")));
     if (IsSolidScan(Name))
         File=Normal?FPaths::ProjectDir()/TEXT("Intermediate/Valley")/(Name+TEXT("_nor_dx.png")):
+            Name.EndsWith(TEXT("_trunk")) || Name.EndsWith(TEXT("_branch"))?FPaths::ProjectDir()/TEXT("Intermediate/Valley")/(Name+TEXT("_diff.png")):
             FPaths::ProjectDir()/TEXT("../assets/forest")/Name/TEXT("textures")/(Name+TEXT("_diff_2k.jpg"));
+    if (BarkMap)
+        File=FPaths::ProjectDir()/TEXT("Intermediate/Valley")/(Name+(Normal?TEXT("_nor_dx.png"):TEXT("_bark.png")));
     FImage Image;
     if (!FImageUtils::LoadImage(*File,Image)) UE_LOG(LogTemp,Fatal,TEXT("Missing %s"),*File);
     auto* T=Asset<UTexture2D>(Key);
@@ -49,7 +77,7 @@ UTexture2D* ValleyTexture(FString Name,bool Normal=false)
     T->SRGB=!Normal && !Shore && !Trail && !Veins && Name!=TEXT("Contacts") && !Name.EndsWith(TEXT("_orm"));
     if (Trail) { T->AddressX=TA_Clamp; T->AddressY=TA_Clamp; }
     T->CompressionSettings=Normal?TC_Normalmap:TC_Default;
-    T->CompressionNoAlpha=!Atlas;
+    T->CompressionNoAlpha=!Atlas && !BarkMap;
     if (Shore)
     {
         // An exact RG byte pair is needed for millimetre water and soil heights.
@@ -59,12 +87,12 @@ UTexture2D* ValleyTexture(FString Name,bool Normal=false)
         T->AddressX=TA_Clamp;
         T->AddressY=TA_Clamp;
     }
-    if (Name==TEXT("Canopy") || (LeafScan && !Normal))
+    if (LeafScan && !Normal)
     {
-        // Keep the fine sprays visible in distant crowns as mips average out
-        // the tiny gaps between leaves. Only the mask is rescaled.
+        // Keep the fine leaflets visible in distant crowns as mips average
+        // out the tiny gaps between them. Only the mask is rescaled.
         T->bDoScaleMipsForAlphaCoverage=true;
-        T->AlphaCoverageThresholds=FVector4(0,0,0,LeafScan?.32:.37);
+        T->AlphaCoverageThresholds=FVector4(0,0,0,.32);
     }
     // Keep leaf silhouettes sharp as soon as the first camera becomes active.
     T->NeverStream=Atlas || Name==TEXT("forest_leaves_03") || Name==TEXT("brown_mud_leaves_01");
@@ -83,15 +111,15 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
     const bool Twig=Name==TEXT("figtwig");
     const bool CutLeaf=Name==TEXT("figleaf") || Name==TEXT("figfall");
     const bool Bark=Name==TEXT("Bark") || Branches || Buttress, Rock=Name==TEXT("Stone");
-    const bool Crown=Name==TEXT("Canopy");
+    const bool Tree=IsTree(Name), GroveLeaf=IsGroveLeaf(Name);
     const bool LeafScan=IsLeafScan(Name), SolidScan=IsSolidScan(Name);
-    const bool Leaves=Crown || LeafScan || Name==TEXT("Greenery") || Name==TEXT("Litter");
+    const bool Leaves=LeafScan || Name==TEXT("Greenery") || Name==TEXT("Litter");
     auto* M=Asset<UMaterial>(TEXT("Materials/M_")+Name);
     M->SetUsageByFlag(MATUSAGE_InstancedStaticMeshes,!Ground && !Water);
     // The commandlet runs without a viewport. Persist the shader usage
     // before saving, since editor auto-detection happens after this bake.
-    M->SetUsageByFlag(MATUSAGE_Nanite,Ground || Rock || (Bark && !Branches) || SolidScan || CutLeaf || Twig || Name==TEXT("figform"));
-    if (CutLeaf || Twig || Name==TEXT("Bark")) M->SetUsageByFlag(MATUSAGE_Voxels,true);
+    M->SetUsageByFlag(MATUSAGE_Nanite,Ground || Rock || (Bark && !Branches) || SolidScan || CutLeaf || Twig || GroveLeaf || Name==TEXT("figform"));
+    if (CutLeaf || Twig || GroveLeaf || Name==TEXT("Bark")) M->SetUsageByFlag(MATUSAGE_Voxels,true);
     M->TwoSided=true;
     auto* D=M->GetEditorOnlyData();
     // Some graph nodes do not export their C++ classes to game modules.
@@ -273,75 +301,123 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
         Input(R,"Soil",Mud);
         D->Roughness.Connect(0,R);
     }
-    if (Bark || Rock)
-    {
-        FString Layer=Bark?TEXT("tree_bark_03"):TEXT("mossy_rock");
-        Input(Color,"Base",Map(Layer,UV));
-        if (Rock) D->Normal.Connect(0,Map(Layer,UV,true));
-        if (Rock)
+    // Sample a bark along the three world axes. It keeps its real size on any
+    // shape, without a seam or a stretched side. Works in centimetres.
+    struct FPlanes { UMaterialExpressionTextureSample *X,*Y,*Z; };
+    auto Planes=[&](const TCHAR* Layer,float Size,bool Normal){
+        FPlanes Out;
+        const TCHAR* Axes[]={TEXT("Point.y,-Point.z"),TEXT("Point.x,-Point.z"),TEXT("Point.x,Point.y")};
+        UMaterialExpressionTextureSample** Sides[]={&Out.X,&Out.Y,&Out.Z};
+        for (int I=0;I<3;++I)
         {
-            Color->Code=TEXT("return Base*Tint*.82*lerp(1.,.57,Wet);");
-            auto* Gloss=Code(-330,120,TEXT("return lerp(.79,.24,Wet);"),CMOT_Float1);
-            Input(Gloss,"Wet",Wet);
-            D->Roughness.UseConstant=false;
-            D->Roughness.Connect(0,Gloss);
+            auto* C=Code(-1490,TY,*FString::Printf(TEXT("return float2(%s)/%.1f+%.2f;"),Axes[I],Size,I*.37f),CMOT_Float2);
+            Input(C,"Point",Point);
+            *Sides[I]=Map(Layer,C,Normal);
+            (*Sides[I])->SamplerSource=SSM_Wrap_WorldGroupSettings;
+        }
+        return Out;
+    };
+    auto Sides=[&](UMaterialExpressionCustom* C,const TCHAR* Key,const FPlanes& P,int Output){
+        Input(C,*(FString(Key)+TEXT("X")),P.X,Output);
+        Input(C,*(FString(Key)+TEXT("Y")),P.Y,Output);
+        Input(C,*(FString(Key)+TEXT("Z")),P.Z,Output);
+    };
+    const TCHAR* Weights=TEXT("float3 w=abs(N);w*=w;w*=w;w/=w.x+w.y+w.z;");
+    if (Rock)
+    {
+        Input(Color,"Base",Map(TEXT("mossy_rock"),UV));
+        D->Normal.Connect(0,Map(TEXT("mossy_rock"),UV,true));
+        Color->Code=TEXT("return Base*Tint*.82*lerp(1.,.57,Wet);");
+        auto* Gloss=Code(-330,120,TEXT("return lerp(.79,.24,Wet);"),CMOT_Float1);
+        Input(Gloss,"Wet",Wet);
+        D->Roughness.UseConstant=false;
+        D->Roughness.Connect(0,Gloss);
+    }
+    if (Bark)
+    {
+        D->Specular.UseConstant=true;
+        D->Specular.Constant=Branches?.21f:.29f;
+        D->Roughness.UseConstant=false;
+        // Two slow patterns move lichen and moss over the trunk.
+        const FString Drift=TEXT("float3 p=Point.xyz*.01;float a=sin(p.x*.34+p.y*.45+Age*17.)+.47*sin(p.z*1.1+p.x*1.3-p.y*.9);")
+            TEXT("float b=sin(p.x*.67-p.y*.42+sin(p.z*.86))+.36*sin(p.z*2.+p.x*3.1+p.y*2.3);");
+        // Most rainforest bark is a grey brown. Pale crusts of lichen spread
+        // over it and moss gathers where the scan is already green.
+        const FString Weathered=TEXT("float3 wood=lerp(dot(bark.rgb,float3(.33,.45,.22)).xxx,bark.rgb,.68)*lerp(float3(1.38,1.33,1.22),float3(.93,.98,.90),smoothstep(-.9,1.2,a+.5*b));")
+            TEXT("float l=smoothstep(.083,.19,Lichen.g+.045*b-.05*Age);")
+            TEXT("wood=lerp(wood,Lichen*float3(.66,.70,.58),l*.42);")
+            TEXT("float moss=smoothstep(.30,.64,Velvet.g*.89+bark.g*.9+.16*a+.091*b);");
+        Input(Color,"Age",Variation);
+        auto* Rough=Code(-330,120,TEXT(""),CMOT_Float1);
+        auto* Relief=Code(-320,420,TEXT(""));
+        if (Buttress)
+        {
+            // Smooth fig bark breaks into rough plates in places.
+            auto* Facing=Node<UMaterialExpressionVertexNormalWS>(M,-1800,3700);
+            const FPlanes Skin=Planes(TEXT("chinese_hackberry_bark"),165.f,false), Plate=Planes(TEXT("bark_platanus"),140.f,false);
+            const FPlanes SkinN=Planes(TEXT("chinese_hackberry_bark"),165.f,true), PlateN=Planes(TEXT("bark_platanus"),140.f,true);
+            const FString Mix=FString(Weights)+Drift+TEXT("float4 skin=SX*w.x+SY*w.y+SZ*w.z,plate=PX*w.x+PY*w.y+PZ*w.z;")
+                TEXT("float f=smoothstep(.1,.75,.55*a+.35*b+4.*(plate.g-skin.g)+.25);float4 bark=lerp(skin,plate,f);");
+            for (auto* C:{Color,Rough,Relief})
+            {
+                Input(C,"N",Facing);
+                Sides(C,TEXT("S"),Skin,5);
+                Sides(C,TEXT("P"),Plate,5);
+                if (C==Color) continue;
+                Input(C,"Point",Point);
+                Input(C,"Age",Variation);
+            }
+            auto* Across=Code(-1490,2820,TEXT("return float2(Point.x-.58*Point.y,Point.y*.42-Point.z)/79.;"),CMOT_Float2);
+            Input(Across,"Point",Point);
+            Input(Color,"Lichen",Map(TEXT("lichen_rock"),Across));
+            Input(Color,"Velvet",Map(TEXT("moss_wood"),Across));
+            Input(Color,"Ridge",Tint,4);
+            Color->Code=Mix+Weathered+TEXT("float tip=smoothstep(.38,.93,Ridge+.8*Velvet.g+.24*b+.18*a);moss=max(moss*.7,tip*.84);")
+                TEXT("return lerp(wood,Velvet*float3(.38,.50,.29),moss)*Tint*lerp(1.,.52,Wet);");
+            Rough->Code=Mix+TEXT("return clamp(bark.a,.45,.95);");
+            // The planes give a slope in world space, so the material takes
+            // a world space normal as well.
+            M->bTangentSpaceNormal=false;
+            Sides(Relief,TEXT("A"),SkinN,0);
+            Sides(Relief,TEXT("B"),PlateN,0);
+            Relief->Code=Mix+TEXT("float2 x=lerp(AX.xy*1.5,BX.xy*1.1,f),y=lerp(AY.xy*1.5,BY.xy*1.1,f),z=lerp(AZ.xy*1.5,BZ.xy*1.1,f);")
+                TEXT("return normalize(N+w.x*float3(0,x.x,-x.y)+w.y*float3(y.x,0,-y.y)+w.z*float3(z.x,z.y,0));");
         }
         else
         {
-            D->Specular.UseConstant=true;
-            D->Specular.Constant=Branches?.21f:.29f;
-            D->Roughness.Constant=.86f;
-            Input(Color,"Detail",Map(TEXT("bark_brown_02"),Coords(TEXT("return UV*1.42;"))));
-            Input(Color,"Smooth",Map(TEXT("fever_tree_bark"),Coords(TEXT("return UV*.68;"))));
-            Input(Color,"Lichen",Map(TEXT("lichen_rock"),Coords(TEXT("return UV*1.26;"))));
-            Input(Color,"Velvet",Map(TEXT("moss_wood"),Coords(TEXT("return UV*.62;"))));
-            Input(Color,"UV",UV);
-            // Instance age selects a bark family. Contrast and moss then
-            // change continuously within the trunk. Warp only at a low
-            // frequency so that relief and colour remain registered.
-            auto* Grain=Coords(TEXT("return UV*1.073+.033*sin(UV.yx*3.4+Age*17.)+Age*4.29;"));
+            // Vertex alpha names the kind of bark, see species in
+            // tools/canopy.py. Every part of one tree shares it. Warp only at
+            // a low frequency so that relief and colour stay registered.
+            auto* Kind=Code(-1040,2820,TEXT("return saturate(1.-abs(Species*3.-float4(0.,1.,2.,3.)));"),CMOT_Float4);
+            Input(Kind,"Species",Tint,4);
+            auto* Grain=Coords(TEXT("return UV+.021*sin(UV.yx*3.4+Age*17.)+Age*float2(4.29,7.13);"));
             Input(Grain,"Age",Variation);
-            auto* Plates=Map(TEXT("bark_bluegum"),Grain);
-            auto* Speckle=Map(TEXT("japanese_hackberry_bark"),Grain);
-            Input(Color,"Age",Variation);
-            Input(Color,"Plates",Plates);
-            Input(Color,"Speckle",Speckle);
-            auto* Furrows=Code(-320,420,
-                TEXT("float2 n=lerp(A.xy*1.14,B.xy*1.28,smoothstep(.11,.39,Age));")
-                TEXT("n=lerp(n,D.xy*1.27,smoothstep(.41,.53,Age));n=lerp(n,E.xy*1.17,smoothstep(.71,.85,Age));")
-                TEXT("return normalize(float3(n+A.xy*.17,.91));"));
-            Input(Furrows,"A",Map(Layer,UV,true));
-            Input(Furrows,"B",Map(TEXT("bark_brown_02"),Coords(TEXT("return UV*1.42;")),true));
-            Input(Furrows,"D",Map(TEXT("bark_bluegum"),Grain,true));
-            Input(Furrows,"E",Map(TEXT("japanese_hackberry_bark"),Grain,true));
-            Input(Furrows,"Age",Variation);
-            D->Normal.Connect(0,Furrows);
-            Color->Code=TEXT("float3 p=Point.xyz*.01;float a=sin(p.x*.34+p.y*.45+Age*17.)+.47*sin(p.z*1.1+UV.x*5.); ")
-                TEXT("float b=sin(p.x*.67-p.y*.42+sin(p.z*.86))+.36*sin(p.z*2.+UV.x*13.); ")
-                TEXT("float3 wood=lerp(Base*float3(.63,.6,.58),Detail*1.15,smoothstep(.11,.39,Age));")
-                TEXT("wood=lerp(wood,Plates*float3(1.13,1.16,1.24),smoothstep(.41,.53,Age));")
-                TEXT("wood=lerp(wood,Speckle*float3(1.03,1.04,.94),smoothstep(.71,.85,Age));")
-                TEXT("wood=lerp(wood,min(Smooth,float3(.24,.27,.19)),.41*smoothstep(.21,1.26,a));")
-                TEXT("float l=smoothstep(.083,.19,Lichen.g+.045*b-.05*Age); ")
-                TEXT("float moss=smoothstep(.27,.61,Velvet.g*.89+Speckle.g*.33+.16*a+.091*b+Base.g-Base.r);")
-                TEXT("wood=lerp(wood*float3(.62,.60,.56),Lichen*float3(.60,.66,.54),l*.55); ")
-                TEXT("float3 result=lerp(wood,Velvet*float3(.34,.44,.31)+Speckle*.085,moss*.86)*Tint;");
-            if (Buttress)
+            auto Layer=[&](const TCHAR* Key,bool Normal){
+                auto* T=Map(Key,Grain,Normal);
+                T->SamplerSource=SSM_Wrap_WorldGroupSettings;
+                return T;
+            };
+            const TCHAR* Keys[]={TEXT("A"),TEXT("B"),TEXT("C")};
+            for (int I=0;I<3;++I)
             {
-                Input(Color,"Ridge",Tint,4);
-                // Secondary flaking across the long sloping faces. UVs
-                // stretch along a buttress, so place this layer in metres.
-                auto* Across=Code(-1490,2820,
-                    TEXT("float3 p=Point.xyz*.01;return float2(p.x-.58*p.y,p.y*.42-p.z)*1.87;"),CMOT_Float2);
-                Input(Across,"Point",Point);
-                Input(Color,"Flake",Map(TEXT("bark_brown_02"),Across));
-                Input(Color,"Tuft",Map(TEXT("moss_wood"),Across));
-                Color->Code+=TEXT("float tip=smoothstep(.38,.93,Ridge+.69*Velvet.g+.24*b+.18*a+Tuft.g-.19);")
-                    TEXT("float3 flecks=lerp(float3(.7,.64,.54),float3(1.38,1.22,1.06),smoothstep(.018,.21,Flake.g));")
-                    TEXT("result=lerp(result*flecks,Velvet*float3(.39,.52,.27)+Tuft*float3(.12,.2,.074),tip*.84);");
+                auto* T=Layer(BarkNames[I],false);
+                Input(Color,Keys[I],T,5);
+                Input(Rough,Keys[I],T,5);
+                Input(Relief,Keys[I],Layer(BarkNames[I],true));
             }
-            Color->Code+=Branches?TEXT("return result;"):TEXT("return result*lerp(1.,.52,Wet);");
+            Input(Color,"D",Layer(TEXT("bark_brown_02"),false));
+            Input(Relief,"D",Layer(TEXT("bark_brown_02"),true));
+            for (auto* C:{Color,Rough,Relief}) Input(C,"Kind",Kind);
+            Input(Color,"Lichen",Map(TEXT("lichen_rock"),Coords(TEXT("return UV*1.26;"))));
+            Input(Color,"Velvet",Map(TEXT("moss_wood"),Coords(TEXT("return UV*.92;"))));
+            Color->Code=Drift+TEXT("float4 bark=A*Kind.x+B*Kind.y+C*Kind.z+float4(D*1.2,1.)*Kind.w;")+Weathered+
+                TEXT("float3 result=lerp(wood,Velvet*float3(.36,.47,.31),moss*.8)*Tint;")+
+                (Branches?TEXT("return result;"):TEXT("return result*lerp(1.,.52,Wet);"));
+            Rough->Code=TEXT("return clamp(A.a*Kind.x+B.a*Kind.y+C.a*Kind.z+.86*Kind.w,.45,.95);");
+            Relief->Code=TEXT("float2 n=A.xy*Kind.x*1.1+B.xy*Kind.y*1.45+C.xy*Kind.z*1.6+D.xy*Kind.w*1.3;return normalize(float3(n,.91));");
         }
+        D->Roughness.Connect(0,Rough);
+        D->Normal.Connect(0,Relief);
     }
     if (Branches)
     {
@@ -357,20 +433,26 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
     if (Twig)
     {
         // PVE and the hand-placed lianas have very different UV scales.
-        // Sample bark in physical space on two axes so the grain spans
-        // the continuous forks without a seam or uniform tubular streak.
-        auto* A=Code(-1310,650,TEXT("return float2(Point.x+.17*Point.y,-Point.z+.29*Point.y)/44.;"),CMOT_Float2);
+        // Sample bark in physical space so the grain spans the continuous
+        // forks without a seam or uniform tubular streak.
+        auto* Facing=Node<UMaterialExpressionVertexNormalWS>(M,-1800,3700);
+        const FPlanes Skin=Planes(TEXT("eucalyptus_bark"),58.f,false), SkinN=Planes(TEXT("eucalyptus_bark"),58.f,true);
         auto* B=Code(-1310,960,TEXT("return float2(Point.y-.36*Point.x,-Point.z-.41*Point.x)/67.;"),CMOT_Float2);
-        Input(A,"Point",Point);
         Input(B,"Point",Point);
-        Input(Color,"Bark",Map(TEXT("bark_brown_02"),A));
-        Input(Color,"Pale",Map(TEXT("japanese_hackberry_bark"),B));
+        Input(Color,"N",Facing);
+        Sides(Color,TEXT("S"),Skin,0);
         Input(Color,"Moss",Map(TEXT("moss_wood"),B));
         Input(Color,"Age",Variation);
-        Color->Code=TEXT("float3 p=Point.xyz;float v=.5+.27*sin(.048*p.x+.071*p.z+Age*31.)+.2*sin(.083*p.y-.043*p.z);")
-            TEXT("float3 cambium=Bark*float3(.51,.53,.43)+Pale*float3(.22,.196,.143);")
+        Color->Code=FString(Weights)+TEXT("float3 p=Point.xyz;float v=.5+.27*sin(.048*p.x+.071*p.z+Age*31.)+.2*sin(.083*p.y-.043*p.z);")
+            TEXT("float3 bark=SX*w.x+SY*w.y+SZ*w.z;bark=lerp(dot(bark,float3(.33,.45,.22)).xxx,bark,.6)*float3(1.12,1.1,1.02);")
             TEXT("float3 lichen=Moss*float3(.33,.37,.16);float mask=smoothstep(.135,.41,Moss.g+.16*v-.09*Age);")
-            TEXT("return lerp(cambium,lichen,mask*.68)*(.63+.49*v);");
+            TEXT("return lerp(bark,lichen,mask*.68)*(.63+.49*v);");
+        M->bTangentSpaceNormal=false;
+        auto* Relief=Code(-320,420,*(FString(Weights)+
+            TEXT("return normalize(N+1.5*(w.x*float3(0,AX.x,-AX.y)+w.y*float3(AY.x,0,-AY.y)+w.z*float3(AZ.x,AZ.y,0)));")));
+        Input(Relief,"N",Facing);
+        Sides(Relief,TEXT("A"),SkinN,0);
+        D->Normal.Connect(0,Relief);
         D->Roughness.Constant=.79f;
         D->Specular.UseConstant=true;
         D->Specular.Constant=.21f;
@@ -388,7 +470,7 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
         Color->Code=TEXT("float3 skin=pow(max(.0,(Tint+.055)/1.055),2.4);")
             TEXT("float3 fruit=skin*(.52+.81*Grain.b)*lerp(float3(1,1,1),float3(.52,.27,.23),Grain.g);")
             TEXT("fruit+=Grain.r*float3(.125,.061,.015);")
-            TEXT("float ring=.73+.23*sin(89.*Coord.y+1.9*Grain.b+2.4*sin(Coord.x*19.));")
+            TEXT("float ring=.79+.07*sin(41.*Coord.y+6.3*Grain.b+2.4*sin(Coord.x*11.))+.16*sin(17.*Coord.y+3.*Grain.b);")
             TEXT("float3 cap=skin*lerp(1.,ring,1.-smoothstep(.49,.69,Coord.y))*(.49+Grain.b);")
             TEXT("float3 tube=skin*float3(.43,.36,.38)*(.46+Grain.b);")
             TEXT("return Finish>.68?fruit:Finish>.11?cap:tube;");
@@ -450,27 +532,20 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
     }
     if (Leaves)
     {
-        auto* Atlas=Map(LeafScan?Name:FString(Crown?TEXT("Canopy"):TEXT("Botany")),UV);
+        auto* Atlas=Map(LeafScan?Name:FString(TEXT("Botany")),UV);
         M->BlendMode=BLEND_Masked;
-        M->OpacityMaskClipValue=Crown?.37f:.32f;
+        M->OpacityMaskClipValue=.32f;
         Input(Color,"Blade",Atlas);
         Color->Code=Name==TEXT("Litter")?TEXT("return Blade.g*Tint*float3(.96,.65,.39);"):
             TEXT("float var=.73+.23*sin(dot(Point.xy,float2(.024,.035))+Point.z*.011);return Blade*Tint*float3(1.10,1.24,.62)*var;");
-        if (!Crown) D->Normal.Connect(0,Map(LeafScan?Name:FString(TEXT("BotanyNormals")),UV,true));
+        D->Normal.Connect(0,Map(LeafScan?Name:FString(TEXT("BotanyNormals")),UV,true));
         if (LeafScan)
         {
             Input(Color,"Age",Variation);
             Color->Code=TEXT("float3 hue=lerp(float3(.86,1.12,.66),float3(1.34,1.30,.55),smoothstep(.13,.95,Age));")
                 TEXT("return Blade*Tint*lerp(hue,float3(1.06,.87,.91),saturate((Blade.r-Blade.g)*9.));");
-        }
-        if (Crown)
-        {
-            D->Normal.Connect(0,Map(TEXT("CanopyNormals"),UV,true));
-            Color->Code=TEXT("float3 p=Point.xyz*.01; float light=.74+.19*sin(dot(p,float3(.72,.38,.49))+sin(p.y*1.63))+.08*sin(p.x*2.73+p.y*2.2); ")
-                TEXT("float fresh=.5+.5*sin(p.x*.21+p.y*.28+sin(p.z*.43)); ")
-                TEXT("return Blade*Tint*light*lerp(float3(.92,1.04,.72),float3(1.38,1.27,.66),fresh);");
-            auto* Spec=Code(-340,150,TEXT("return .22;"),CMOT_Float1);
-            D->Specular.Connect(0,Spec);
+            // Whole crowns vary less than single plants on the ground.
+            if (Tree) Color->Code=TEXT("return Blade*Tint*lerp(float3(.84,1.04,.72),float3(1.22,1.24,.62),Age);");
         }
         // Feather the line of sight instead of carving a cylinder through every
         // spray. Keep the distant canopy mask and its shadow coverage intact.
@@ -493,38 +568,25 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
         if (Name!=TEXT("Litter"))
         {
             M->SetShadingModel(MSM_TwoSidedFoliage);
-            if (Crown)
-            {
-                // Diffuse skylight reaching the undersides of overlapping sprays.
-                auto* Sky=Code(-120,890,TEXT("return Vegetation*float3(.044,.055,.064);"));
-                Input(Sky,"Vegetation",Color);
-                D->EmissiveColor.Connect(0,Sky);
-                auto* Back=Code(-390,480,TEXT("return Light*float3(.95,1.07,.44);"));
-                Input(Back,"Light",Color);
-                Through=Back;
-                D->SubsurfaceColor.Connect(0,Back);
-            }
-            else
-            {
-                // Leaves pass about as much yellow-green light as they reflect.
-                auto* Glow=Code(-390,480,TEXT("return Light*float3(.92,1.06,.33);"));
-                Input(Glow,"Light",Color);
-                Through=Glow;
-                D->SubsurfaceColor.Connect(0,Glow);
-            }
+            // Leaves pass about as much yellow-green light as they reflect.
+            auto* Glow=Code(-390,480,TEXT("return Light*float3(.92,1.06,.33);"));
+            Input(Glow,"Light",Color);
+            Through=Glow;
+            D->SubsurfaceColor.Connect(0,Glow);
             auto* Breeze=Code(-370,650,
                 TEXT("float3 d=Point.xyz-ActorPos.xyz;float f=(1.-smoothstep(16.,85.,length(d.xy)))*(1.-smoothstep(72.,162.,abs(d.z)));")
                 TEXT("float gust=sin(TimeSec*1.68+Point.x*.006+Point.z*.021)+.34*sin(Point.y*.027+TimeSec*2.61);")
                 TEXT("return Tip*(float3(2.25,1.36,.47)*gust+float3(d.xy/max(1.,length(d.xy)),-.54)*f*44);"));
-            if (Crown)
+            if (Tree)
                 Breeze->Code=TEXT("float3 p=Point.xyz*.01; float wave=sin(TimeSec*1.19+dot(p,float3(.21,.41,.029))); ")
                     TEXT("float flutter=sin(p.y*2.73+TimeSec*2.71+p.x*2.1);return Tip*float3(5.73,3.86,1.87)*(wave+.32*flutter);");
+            if (GroveLeaf) M->MaxWorldPositionOffsetDisplacement=Tree?9.6f:48.f;
             Input(Breeze,"ActorPos",ActorPos);
             Input(Breeze,"Point",Point);
             Input(Breeze,"TimeSec",Clock);
             Input(Breeze,"Tip",Tint,4);
             D->WorldPositionOffset.Connect(0,Breeze);
-            D->Roughness.Constant=Crown?.61:.495;
+            D->Roughness.Constant=Tree?.56f:.495f;
         }
     }
     if (Water)
@@ -676,7 +738,7 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
         }
         else if (Fallen)
             Cover=Code(-560,3100,*(FString(Height)+TEXT("return float3(.34*inside,0.,1.);")));
-        else if (Plant && !Crown)
+        else if (Plant)
             Cover=Code(-560,3100,*(FString(Height)+
                 TEXT("float soil=.72*(1.-smoothstep(1.,12.,above-2.6*rough));")
                 TEXT("return float3(soil*inside,0.,lerp(1.,lerp(.46,1.,smoothstep(-2.,38.,above)),inside));")));
@@ -688,7 +750,7 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
         // Water left by rain. It runs down bark in dark streaks, lies in the
         // hollows of rocks and logs and films the upper side of leaves.
         UMaterialExpressionCustom* Rain=nullptr;
-        const bool Film=Fallen || (Plant && !Crown);
+        const bool Film=Fallen || Plant;
         if (Solid || Film)
         {
             Rain=Code(-560,3900,Solid?
@@ -714,6 +776,9 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
         FString Shared=FString::Printf(TEXT("const float Mid=%.3f,Pull=%.2f,Flat=%.2f;"),Mid,Pull,Flat);
         Shared+=TEXT("float3 c=max(Albedo,0.);float green=")+FString(Plant?TEXT("saturate(.4+5.*(c.g-c.r)/(c.g+c.r+.001))"):Solid?TEXT("Cover.g"):TEXT("0."))+TEXT(";");
         if (Rain) Shared+=Solid?TEXT("c*=lerp(1.,.58,Rain);"):Fallen?TEXT("c*=lerp(1.,.62,Rain);"):TEXT("c*=lerp(1.,.88,Rain);");
+        // Low leaves live in shade and are deep green. In a sun patch they
+        // still have to stay short of white.
+        if (Plant) Shared+=Tree?TEXT("c*=.9;"):TEXT("c*=.72;");
         // Shoots and sticks are bare young bark, still darker than a leaf.
         if (Twig) Shared+=TEXT("c*=.66;");
         if (Solid) Shared+=TEXT("c=lerp(c,Cushion*float3(.36,.46,.25),Cover.g);");
@@ -737,24 +802,21 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
         if (Through) Through->Inputs[0].Input.Connect(0,Seat);
         if (Rain)
         {
-            // Soil and moss are matte, whatever they lie on. Bark has no
-            // roughness scan: its dark furrows hold more moisture than its
-            // ridges.
+            // Soil and moss are matte, whatever they lie on.
             UMaterialExpression* Old=nullptr;
             if (!D->Roughness.UseConstant) Old=D->Roughness.Expression;
             auto* Matte=Code(-120,60,*((Old?FString():FString::Printf(TEXT("const float Under=%.3f;"),D->Roughness.Constant))+
-                (Bark?TEXT("float dry=lerp(.60,.93,saturate(dot(Albedo,float3(1.3,1.6,.8))));"):TEXT("float dry=Under;"))+
+                TEXT("float dry=Under;")+
                 (Solid?TEXT("return lerp(lerp(dry,.33,Rain*.85),.86,max(Cover.r,Cover.g)*.9);"):
                     TEXT("return lerp(lerp(dry,.35,Rain),.86,Cover.r);"))),CMOT_Float1);
             if (Old) Input(Matte,"Under",Old,D->Roughness.OutputIndex);
-            if (Bark) Input(Matte,"Albedo",Color);
             Input(Matte,"Rain",Rain);
             Input(Matte,"Cover",Cover);
             D->Roughness.UseConstant=false;
             D->Roughness.Connect(0,Matte);
             if (Film)
             {
-                auto* Gloss=Code(-120,240,TEXT("return lerp(.26,.42,Rain);"),CMOT_Float1);
+                auto* Gloss=Code(-120,240,TEXT("return lerp(.20,.30,Rain);"),CMOT_Float1);
                 Input(Gloss,"Rain",Rain);
                 D->Specular.UseConstant=false;
                 D->Specular.Connect(0,Gloss);

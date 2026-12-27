@@ -171,3 +171,56 @@ static void Airborne(APrimalForest* Forest)
         C->RegisterComponent();
     }
 }
+
+// Mist drifts in banks with clear air between them, so trunks at different
+// distances separate. An even fog flattens them into one pale wall. Peak is
+// the extinction per metre in the middle of a bank.
+constexpr float MistPeak=.026f;
+
+UMaterial* MistMaterial()
+{
+    auto* M=Asset<UMaterial>(TEXT("Materials/M_Mist"));
+    M->MaterialDomain=MD_Volume;
+    M->BlendMode=BLEND_Additive;
+    auto* D=M->GetEditorOnlyData();
+    auto* Bank=Node<UMaterialExpressionCustom>(M,-400,0);
+    Bank->Description=TEXT("Mist banks");
+    Bank->OutputType=CMOT_Float3;
+    Bank->Code=FString::Printf(TEXT("float3 p=Point.xyz*.01+TimeSec*float3(.11,.07,.01);")
+        TEXT("p+=1.3*sin(p.yzx*.43+float3(1.7,4.1,.6));")
+        TEXT("float n=sin(p.x*.61+1.3*sin(p.y*.37))*sin(p.y*.53+1.1*sin(p.x*.29))+.45*sin(p.x*1.37+p.z*.9)*sin(p.y*1.21-p.z*.7);")
+        TEXT("return (%.4f*smoothstep(.12,.95,n)).xxx;"),MistPeak);
+    Bank->Inputs.Reset();
+    auto& At=Bank->Inputs.AddDefaulted_GetRef();
+    At.InputName=TEXT("Point");
+    At.Input.Connect(0,Node<UMaterialExpressionWorldPosition>(M,-800,0));
+    auto& When=Bank->Inputs.AddDefaulted_GetRef();
+    When.InputName=TEXT("TimeSec");
+    When.Input.Connect(0,Node<UMaterialExpressionTime>(M,-800,200));
+    // A volume reads its extinction from the subsurface slot.
+    D->SubsurfaceColor.Connect(0,Bank);
+    D->BaseColor.UseConstant=true;
+    D->BaseColor.Constant=FColor(214,240,222);
+    M->PostEditChange();
+    Save(M);
+    return M;
+}
+
+static void MistBanks(APrimalForest* Forest)
+{
+    auto* C=NewObject<UStaticMeshComponent>(Forest,TEXT("Mist banks"),RF_Transactional);
+    C->SetMobility(EComponentMobility::Static);
+    C->SetupAttachment(Forest->GetRootComponent());
+    C->SetStaticMesh(LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cube.Cube")));
+    C->SetMaterial(0,MistMaterial());
+    // The unit cube is a metre wide. Cover the valley around the trail.
+    C->SetRelativeLocation(FVector(0,0,300));
+    C->SetRelativeScale3D(FVector(240,240,24));
+    C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    C->SetCastShadow(false);
+    C->bAffectDistanceFieldLighting=false;
+    C->bAffectDynamicIndirectLighting=false;
+    C->bVisibleInRayTracing=false;
+    Forest->AddInstanceComponent(C);
+    C->RegisterComponent();
+}

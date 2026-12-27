@@ -631,6 +631,19 @@ void APrimalPawn::CaptureReview()
                     S.Stop=Row%2?4.5:5.6;
                 }
             }
+            // A look line can also set a camera: AtX, AtY and Up in centimetres
+            // above the ground in world space, looking down towards ToX, ToY.
+            float AtX=0,AtY=0,Up=0,ToX=0,ToY=0;
+            if (Tuning && FParse::Value(*Looks[Sample/4],TEXT("AtX="),AtX))
+            {
+                FParse::Value(*Looks[Sample/4],TEXT("AtY="),AtY); FParse::Value(*Looks[Sample/4],TEXT("Up="),Up);
+                FParse::Value(*Looks[Sample/4],TEXT("ToX="),ToX); FParse::Value(*Looks[Sample/4],TEXT("ToY="),ToY);
+                // Four stops along the line between the two points.
+                const FVector Step=FVector(ToX-AtX,ToY-AtY,0)*.25*(Sample%4);
+                FVector From=FVector(AtX,AtY,0)+Step, To=From+FVector(ToX-AtX,ToY-AtY,0).GetSafeNormal()*250.;
+                From.Z=Valley->HeightAt(From)+Up; To.Z=Valley->HeightAt(To);
+                S={From-Valley->Spawn,To-Valley->Spawn,24.,16.};
+            }
             if (S.Lens>0)
             {
                 const bool AtFig=Shot==0 || Shot==6 || Shot==7 || Shot==10 || Shot==15;

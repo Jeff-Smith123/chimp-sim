@@ -37,20 +37,24 @@ enum class EPrimalMotion : uint8 { Idle, Walk, Sprint, Jump, Fall, Climb, Rock, 
 struct FPrimalLook
 {
     // Sun: angles in degrees, strength relative to the baked daylight unit.
-    // This angle slips under the canopy and lights the fig and the trail.
-    float SunPitch=-32,SunYaw=-75,Sun=8,SunSize=.68f,SunG=.94f,SunB=.84f,Shafts=6;
+    // This angle slips under the canopy and lights the fig and the trail. A
+    // wide, weak disc is a hazy morning. Above 6 the sun patches look staged.
+    float SunPitch=-32,SunYaw=-75,Sun=4.2f,SunSize=2.4f,SunG=.97f,SunB=.92f,Shafts=2;
     // Sky dome and the unshadowed canopy fill. More fill means flatter form.
-    float Sky=5.5f,Fill=.75f;
+    float Sky=8.5f,Fill=.5f;
     // Mist. Start distances in cm. Higher Glow scatters more towards the lens.
-    float Fog=.06f,FogStart=700,FogR=.7f,FogG=.95f,FogB=.72f,Falloff=.44f;
-    float AirStart=600,Air=1.4f,Glow=.73f;
+    float Fog=.035f,FogStart=700,FogR=.52f,FogG=.60f,FogB=.54f,Falloff=.44f;
+    float AirStart=600,Air=1.4f,Glow=.4f;
     // Exposure in stops, metered for the shade under the trees as a wildlife
     // photographer would. The flythrough sees full sun and has its own.
-    float Exposure=3.7f,Aerial=.32f;
-    float Saturation=1.05f,Contrast=1.1f,Toe=.5f,Bloom=.3f,Vignette=0,Occlusion=1.04f,Sharp=0;
+    float Exposure=3.85f,Aerial=.32f;
+    float Saturation=.94f,Contrast=1,Toe=.5f,Bloom=.15f,Vignette=0,Occlusion=1.04f,Sharp=0;
     // Light on the chimp from the canopy opening, in lumens, and the strength
     // of the bounce light built into the coat and eye materials.
     float Coat=24,CoatBounce=.25f;
+    // Light coming back up from the bright trail, in lumens. It opens the
+    // shaded legs and rump. From about 5 the thin hair there looks bare.
+    float Soil=1.5f;
     void Parse(const TCHAR* Text);
     // Set every light and the mist in a level. Used by the bake and by play.
     void Light(UWorld* World,float Unit) const;
@@ -68,6 +72,7 @@ public:
     UPROPERTY(VisibleAnywhere) TObjectPtr<UPoseableMeshComponent> Body;
     UPROPERTY(VisibleAnywhere) TObjectPtr<UCameraComponent> View;
     UPROPERTY(VisibleAnywhere) TObjectPtr<URectLightComponent> CanopyLight;
+    UPROPERTY(VisibleAnywhere) TObjectPtr<class UPointLightComponent> SoilLight;
     UPROPERTY() TObjectPtr<APrimalForest> Valley;
 
     EPrimalMotion Mode=EPrimalMotion::Idle;

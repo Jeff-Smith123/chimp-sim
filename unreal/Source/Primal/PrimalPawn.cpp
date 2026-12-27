@@ -24,6 +24,7 @@
 #include "Components/DirectionalLightComponent.h"
 #include "Components/SkyLightComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Kismet/KismetMaterialLibrary.h"
 #include "Materials/MaterialParameterCollection.h"
 
@@ -35,7 +36,7 @@ void FPrimalLook::Parse(const TCHAR* Text)
         {TEXT("Fog="),&Fog},{TEXT("FogStart="),&FogStart},{TEXT("FogR="),&FogR},{TEXT("FogG="),&FogG},{TEXT("FogB="),&FogB},
         {TEXT("Falloff="),&Falloff},{TEXT("AirStart="),&AirStart},{TEXT("Air="),&Air},{TEXT("Glow="),&Glow},
         {TEXT("Exposure="),&Exposure},{TEXT("Aerial="),&Aerial},{TEXT("Saturation="),&Saturation},{TEXT("Contrast="),&Contrast},{TEXT("Toe="),&Toe},
-        {TEXT("Bloom="),&Bloom},{TEXT("Vignette="),&Vignette},{TEXT("Occlusion="),&Occlusion},{TEXT("Sharp="),&Sharp},{TEXT("Coat="),&Coat},{TEXT("CoatBounce="),&CoatBounce}};
+        {TEXT("Bloom="),&Bloom},{TEXT("Vignette="),&Vignette},{TEXT("Occlusion="),&Occlusion},{TEXT("Sharp="),&Sharp},{TEXT("Coat="),&Coat},{TEXT("CoatBounce="),&CoatBounce},{TEXT("Soil="),&Soil}};
     for (const auto& Field:Fields) FParse::Value(Text,Field.Key,*Field.Value);
 }
 
@@ -106,6 +107,19 @@ APrimalPawn::APrimalPawn()
     CanopyLight->SetIntensity(Scene.Coat);
     CanopyLight->SetVolumetricScatteringIntensity(0.f);
     CanopyLight->SetIndirectLightingIntensity(0.f);
+    SoilLight=CreateDefaultSubobject<UPointLightComponent>(TEXT("SoilBounce"));
+    SoilLight->SetupAttachment(Body);
+    SoilLight->SetAbsolute(true,true,true);
+    SoilLight->SetMobility(EComponentMobility::Movable);
+    SoilLight->SetCastShadows(false);
+    SoilLight->SetLightingChannels(false,true,false);
+    SoilLight->SetAttenuationRadius(420.f);
+    SoilLight->SetSourceRadius(70.f);
+    SoilLight->SetSpecularScale(.35f);
+    SoilLight->SetLightColor(FLinearColor(1.f,.93f,.82f));
+    SoilLight->SetIntensityUnits(ELightUnits::Lumens);
+    SoilLight->SetVolumetricScatteringIntensity(0.f);
+    SoilLight->SetIndirectLightingIntensity(0.f);
     View=CreateDefaultSubobject<UCameraComponent>(TEXT("FollowCamera"));
     View->SetupAttachment(Body);
     View->SetAbsolute(true,true,true);
@@ -194,6 +208,7 @@ void APrimalPawn::ApplyLook()
     const float Unit=FMath::Exp2(Valley->DaylightStops);
     Scene.Light(GetWorld(),Unit);
     CanopyLight->SetIntensity(Scene.Coat*Unit);
+    SoilLight->SetIntensity(Scene.Soil*Unit);
     Body->SetCustomPrimitiveDataFloat(PrimalCoat::LightScaleIndex,Scene.CoatBounce*Unit);
     auto& PP=View->PostProcessSettings;
     PP.AutoExposureBias=Scene.Exposure-Valley->DaylightStops;
@@ -620,6 +635,9 @@ void APrimalPawn::WaterTrail()
 void APrimalPawn::Camera(double Dt)
 {
     CanopyLight->SetWorldLocation(Pos+FVector(113,-152,234+85*BodyScale));
+    // The ground that faces the viewer lights the side the viewer sees.
+    const FVector Near=(View->GetComponentLocation()-Pos).GetSafeNormal2D();
+    SoilLight->SetWorldLocation(Pos+Near*165.*BodyScale+FVector(0,0,28));
     // Ease up the exposure in deep shade as the chimp enters the branches.
     // Keep the aerial route at its usual exposure even when started mid-climb.
     const double Shade=Fly || ClimbBlend<.001?0.:ClimbBlend*FMath::SmoothStep(85.,590.,Pos.Z-Valley->HeightAt(Pos));
