@@ -192,7 +192,7 @@ def flex_check(path):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--dir', type=Path, default=Path('unreal/Intermediate/Western'))
+    parser.add_argument('--dir', type=Path, default=Path('tests/characters'))
     parser.add_argument('--old', type=Path)
     parser.add_argument('--blink', action='store_true')
     parser.add_argument('--flex', action='store_true')

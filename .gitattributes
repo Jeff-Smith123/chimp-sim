@@ -2,3 +2,6 @@
 *.umap binary
 *.bin binary
 *.png binary
+*.blend binary
+*.npz binary
+*.fbx binary

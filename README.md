@@ -6,9 +6,9 @@ This branch contains the last saved UE 5.3 project before the UE 5.9 migration. 
 
 Keep this copy separate from [UE 5.9](https://github.com/Jeff-Smith123/chimp-sim/tree/main) to avoid upgrading the map or sharing generated files.
 
-Chimpanzee simulator for Windows, Unreal Engine **5.3.2**. Clone the repository into a short path such as C:\Primal. The editable RiverValley level, C++ gameplay code and procedural chimp are included. Private imported characters and their texture sources are omitted.
+Chimpanzee simulator for Windows, Unreal Engine **5.3.2**. Clone the repository into a short path such as C:\Primal. The editable RiverValley level, C++ gameplay code and procedural chimp are included. The adult male, adult female, juvenile and earlier adult are included with their models and textures. No separate installation is needed. Press P, choose 1, 2 or 3, then press Enter.
 
-See [team setup and character installation](CONTRIBUTING.md) and the [Claude handoff](CLAUDE.md) before starting a change.
+See [team setup and character editing](CONTRIBUTING.md) and the [Claude handoff](CLAUDE.md) before starting a change.
 
 ## Build and play
 
@@ -33,10 +33,13 @@ For the valley geometry and waterline tests, install Python 3 and run
 
 The test reads tests/valley unless you have generated a newer scene in unreal/Intermediate/Valley. The two binary files in godot/data are shared bake inputs. No Godot installation is needed. To regenerate the valley inputs, run tools/forest_assets.py and then tools/valley.py with Python. See [credits](CREDITS.md).
 
-The optional western_check.py test needs separately supplied private character exports (male.bin, female.bin and juvenile.bin). Run python tools/western_check.py --dir PATH --blink --flex with those files. The standard gameplay and valley tests use the included data.
+Run the character export checks and the headless three-character gameplay review from the repository root. See [known results](CONTRIBUTING.md#current-baseline-and-next-milestones) for the current failures.
+
+    python tools/western_check.py --dir tests/characters --blink --flex
+    .\unreal\Build.ps1 ReviewCharacters
 
 ## Verification
 
 The 5.3.2 editor target compiled on Windows. The valley checks and all 23 headless gameplay checks passed with SK_Chimp. To repeat the headless run after building, set UE53_ROOT to your engine installation and run in PowerShell
 
-    & "$env:UE53_ROOT\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" (Resolve-Path unreal/Primal.uproject).Path -game -PrimalReview -NoCaptures -nullrhi -unattended -nop4 -nosound -NoLiveCoding
+    & "$env:UE53_ROOT\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" (Resolve-Path unreal/Primal.uproject).Path -game -ProceduralChimp -PrimalReview -NoCaptures -nullrhi -unattended -nop4 -nosound -NoLiveCoding
