@@ -23,6 +23,8 @@ node_modules/
 
 # Track the game inputs only. Keep local exports and other assets ignored.
 !/assets/chimp3.fbx
+!/assets/trees/
+!/assets/trees/*.npz
 !/assets/chimp_ALB.png
 !/assets/chimp_NRM.png
 !/assets/chimp_RGH.png

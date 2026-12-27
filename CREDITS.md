@@ -36,6 +36,19 @@ The riverbank uses these Poly Haven CC0 scans. The same downloader retrieves eac
 - [Periwinkle Plant](https://polyhaven.com/a/periwinkle_plant)
 - [Shrub Sorrel 01](https://polyhaven.com/a/shrub_sorrel_01)
 
+The trees, young plants and their bark come from these Poly Haven CC0 models and scans. `tools/trees.py` reduces the geometry, which is stored in `assets/trees`.
+
+- [Tree Small 02](https://polyhaven.com/a/tree_small_02)
+- [Island Tree 01](https://polyhaven.com/a/island_tree_01)
+- [Jacaranda Tree](https://polyhaven.com/a/jacaranda_tree)
+- [Pachira Aquatica 01](https://polyhaven.com/a/pachira_aquatica_01)
+- [Calathea Orbifolia 01](https://polyhaven.com/a/calathea_orbifolia_01)
+- [Anthurium Botany 01](https://polyhaven.com/a/anthurium_botany_01)
+- [Shrub 01](https://polyhaven.com/a/shrub_01)
+- [Bark Platanus](https://polyhaven.com/a/bark_platanus)
+- [Eucalyptus Bark](https://polyhaven.com/a/eucalyptus_bark)
+- [Chinese Hackberry Bark](https://polyhaven.com/a/chinese_hackberry_bark)
+
 `tools/valley.py` extracts each mesh in local space, converts the normal maps to DirectX orientation and packs linear roughness and occlusion data for Unreal. Plant cutouts use the separate opacity or alpha map from each asset's download manifest. The plant forms are visual proxies for the forest habitat.
 
 Epic's Electric Dreams project served as a visual and technical reference. No assets from the sample are needed to regenerate or play Primal.

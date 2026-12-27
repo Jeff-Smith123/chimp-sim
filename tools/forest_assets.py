@@ -9,6 +9,20 @@ plants='fern_02 shrub_02 shrub_03 shrub_04 grass_medium_01 island_tree_01'.split
 scans=['rock_moss_set_01','dead_tree_trunk_02','tree_stump_01',
        'rock_moss_set_02','root_cluster_01','dry_branches_medium_01','rock_face_02']
 leaf_scans=['fern_02','shrub_sorrel_01','nettle_plant','periwinkle_plant']
+# Trees and saplings use the reduced geometry in assets/trees. Only their
+# maps are needed here: colour, DirectX normals and packed AO, roughness.
+wood={'tree_small_02':('','branch_','leaves_'),'island_tree_01':('','branches_','leaves_'),
+      'jacaranda_tree':('trunk_','branches_','leaves_'),'pachira_aquatica_01':('bark_','leaves_'),
+      'calathea_orbifolia_01':('',),'anthurium_botany_01':('',),'shrub_01':('',)}
+barks=['bark_platanus','eucalyptus_bark','chinese_hackberry_bark']
+def tree_maps(key,d):
+    """(file name, manifest entry) for each map of a tree or bark."""
+    lower={k.lower():v for k,v in d.items()}
+    for part in wood.get(key,('',)):
+        names={'diff':part+'diff' if part else 'diffuse','nor_dx':part+'nor_dx','arm':part+'arm'}
+        if part=='leaves_' or key in ('calathea_orbifolia_01','anthurium_botany_01','shrub_01'): names['alpha']=part+'alpha'
+        for short,name in names.items():
+            yield f'{key}/{part}{short}_2k.jpg',lower[name]['2k']['jpg']
 def read(url):
     if not url.startswith(('https://api.polyhaven.com/','https://dl.polyhaven.org/')):
         raise ValueError('Unexpected Poly Haven download host')
@@ -18,6 +32,16 @@ def task(key):
     manifest=root/(key+'.json')
     if not manifest.exists(): manifest.write_bytes(read('https://api.polyhaven.com/files/'+key))
     d=json.loads(manifest.read_bytes())
+    if key in wood or key in barks:
+        for name,item in tree_maps(key,d):
+            path=root/name
+            path.parent.mkdir(exist_ok=True)
+            if path.exists() and hashlib.md5(path.read_bytes()).hexdigest()==item['md5']: continue
+            data=read(item['url'])
+            if hashlib.md5(data).hexdigest()!=item['md5']: raise ValueError(name)
+            path.write_bytes(data)
+            print(name,len(data),flush=True)
+        return
     if key in scans or key in leaf_scans:
         model=d['gltf']['2k']['gltf']
         folder=root/key
@@ -57,5 +81,5 @@ def task(key):
     time.sleep(.3)
 if __name__=='__main__':
     with concurrent.futures.ThreadPoolExecutor(4) as pool:
-        list(pool.map(task,dict.fromkeys(surfaces+plants+scans+leaf_scans)))
+        list(pool.map(task,dict.fromkeys(surfaces+plants+scans+leaf_scans+list(wood)+barks)))
 
