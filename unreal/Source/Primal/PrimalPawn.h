@@ -131,6 +131,8 @@ private:
     TArray<FTransform> Pose;
     TMap<FName,int32> Id;
     int32 Frame=0, Failures=0;
+    struct FRouteSample { double Tick,Gpu,Game,Render; };
+    TArray<FRouteSample> RouteSamples;
     int32 SwimFrames=0;
     double NoseClearance=0, PeakWet=0, CrownWet=0;
     double QuitHeld=0;

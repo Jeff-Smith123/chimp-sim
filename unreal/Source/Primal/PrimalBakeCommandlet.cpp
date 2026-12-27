@@ -962,9 +962,12 @@ static void PlantSaplings(APrimalForest* Forest,UMaterial* Sapwood,UMaterial* Le
 void ConfigureMist(UExponentialHeightFogComponent* Fog,float SunScale=1.f)
 {
     // Let the foreground retain its colour while distant tree layers fade.
-    Fog->SetFogDensity(.078f);
-    Fog->SetStartDistance(550.f);
-    Fog->SetFogInscatteringColor(FLinearColor(.176f,.26f,.293f)*SunScale);
+    Fog->SetFogDensity(.010f);
+    Fog->SetStartDistance(970.f);
+    Fog->SetFogInscatteringColor(FLinearColor(.062f*SunScale,.09f*SunScale,.084f*SunScale));
+    Fog->SetVolumetricFogStartDistance(320.f);
+    Fog->SetVolumetricFogNearFadeInDistance(415.f);
+    Fog->SetVolumetricFogExtinctionScale(.82f);
     Fog->SetFogHeightFalloff(.44f);
     Fog->SetVolumetricFogScatteringDistribution(.73f);
     Fog->SetVolumetricFog(true);
@@ -1133,7 +1136,7 @@ void Populate(UWorld* World)
     PP.bOverride_AutoExposureBias=true;
     PP.AutoExposureBias=.73f-Forest->DaylightStops;
     World->SpawnActor<ASkyAtmosphere>();
-    const FRotator SunAngle(-48,15,0);
+    const FRotator SunAngle(-32,-75,0);
     auto* Sun=World->SpawnActor<ADirectionalLight>(FVector(0,0,3000),SunAngle);
     auto* L=CastChecked<UDirectionalLightComponent>(Sun->GetLightComponent());
     L->SetMobility(EComponentMobility::Movable);
@@ -1151,7 +1154,7 @@ void Populate(UWorld* World)
     auto* Sky=World->SpawnActor<ASkyLight>()->GetLightComponent();
     Sky->SetMobility(EComponentMobility::Movable);
     Sky->SetIntensity(3.66f);
-    Sky->SetLowerHemisphereColor(FLinearColor(.108f,.127f,.095f)*SunScale);
+    Sky->SetLowerHemisphereColor(FLinearColor(.108f*SunScale,.127f*SunScale,.095f*SunScale));
     const FRotator BounceAngle(-46,-23,0);
     auto* Fill=World->SpawnActor<ADirectionalLight>(FVector(0,0,2950),BounceAngle);
     Fill->SetActorLabel(TEXT("Canopy bounce"));

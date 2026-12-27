@@ -26,7 +26,7 @@ UTexture2D* ValleyTexture(FString Name,bool Normal=false)
     const bool LeafScan=IsLeafScan(Name);
     const bool Shore=Name==TEXT("Waterline");
     const bool Trail=Name==TEXT("FigFloor");
-    const bool Veins=Name==TEXT("Lamina");
+    const bool Veins=Name==TEXT("Lamina") || Name==TEXT("Peel");
     const bool Atlas=Name==TEXT("Botany") || Name==TEXT("Canopy") || Veins || Trail || Shore || (LeafScan && !Normal);
     FString Suffix=Normal?TEXT("_nor_dx"):TEXT("_Diffuse");
     FString Key=TEXT("Environment/T_")+Name+(Atlas?FString():Suffix);
@@ -316,8 +316,16 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
             if (Buttress)
             {
                 Input(Color,"Ridge",Tint,4);
-                Color->Code+=TEXT("float tip=smoothstep(.43,.83,Ridge+.43*Velvet.g+.23*b);")
-                    TEXT("result=lerp(result*float3(1.42,1.21,1.06),Velvet*float3(.57,.72,.35),tip*.81);");
+                // Secondary flaking across the long sloping faces. UVs
+                // stretch along a buttress, so place this layer in metres.
+                auto* Across=Code(-1490,2820,
+                    TEXT("float3 p=Point.xyz*.01;return float2(p.x-.58*p.y,p.y*.42-p.z)*1.87;"),CMOT_Float2);
+                Input(Across,"Point",Point);
+                Input(Color,"Flake",Map(TEXT("bark_brown_02"),Across));
+                Input(Color,"Tuft",Map(TEXT("moss_wood"),Across));
+                Color->Code+=TEXT("float tip=smoothstep(.38,.93,Ridge+.69*Velvet.g+.24*b+.18*a+Tuft.g-.19);")
+                    TEXT("float3 flecks=lerp(float3(.7,.64,.54),float3(1.38,1.22,1.06),smoothstep(.018,.21,Flake.g));")
+                    TEXT("result=lerp(result*flecks,Velvet*float3(.39,.52,.27)+Tuft*float3(.12,.2,.074),tip*.84);");
             }
             Color->Code+=Branches?TEXT("return result;"):TEXT("return result*lerp(1.,.52,Wet);");
         }
@@ -360,13 +368,23 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
         // distinguishes rough caps, dry soil and waxy fruit skins.
         Input(Color,"Coord",UV);
         Input(Color,"Finish",Tint,4);
-        Color->Code=TEXT("float2 p=Coord*float2(37.,19.);float2 cell=floor(p);")
-            TEXT("float randCell=frac(sin(dot(cell,float2(13.77,51.25)))*12637.1);")
-            TEXT("float spot=1.-smoothstep(.055,.23,length(frac(p)-.5));")
-            TEXT("float weight=1.-smoothstep(.14,.89,length(fwidth(p)));")
-            TEXT("return Tint*(.96+.21*randCell*weight)+spot*weight*step(.79,randCell)*Finish*float3(.33,.17,.068);");
-        auto* Surface=Code(-190,440,TEXT("return lerp(.86,.32,Finish);"),CMOT_Float1);
+        auto* Peel=Map(TEXT("Peel"),UV);
+        Input(Color,"Grain",Peel);
+        // StaticMeshBuilder encodes linear mesh colours into sRGB bytes.
+        // Decode the colour before applying the mottling. Alpha is linear.
+        Color->Code=TEXT("float3 skin=pow(max(.0,(Tint+.055)/1.055),2.4);")
+            TEXT("float3 fruit=skin*(.52+.81*Grain.b)*lerp(float3(1,1,1),float3(.52,.27,.23),Grain.g);")
+            TEXT("fruit+=Grain.r*float3(.125,.061,.015);")
+            TEXT("float ring=.73+.23*sin(89.*Coord.y+1.9*Grain.b+2.4*sin(Coord.x*19.));")
+            TEXT("float3 cap=skin*lerp(1.,ring,1.-smoothstep(.49,.69,Coord.y))*(.49+Grain.b);")
+            TEXT("float3 tube=skin*float3(.43,.36,.38)*(.46+Grain.b);")
+            TEXT("return Finish>.68?fruit:Finish>.11?cap:tube;");
+        auto* Surface=Code(-190,440,TEXT("return lerp(.91,.28+.17*Grain.g+.11*Grain.b,Finish);"),CMOT_Float1);
         Input(Surface,"Finish",Tint,4);
+        Input(Surface,"Grain",Peel);
+        D->Specular.UseConstant=true;
+        D->Specular.Constant=.17f;
+        D->Normal.Connect(0,Map(TEXT("PeelNormals"),UV,true));
         D->Roughness.UseConstant=false;
         D->Roughness.Connect(0,Surface);
     }
@@ -379,13 +397,13 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
         Input(Color,"Grain",Grain);
         D->Normal.Connect(0,Map(TEXT("LaminaNormals"),UV,true));
         if (Alive)
-            Color->Code=TEXT("float3 blade=Tint*float3(.77,.82,.64)*(.36+1.18*Grain.r);")
+            Color->Code=TEXT("float3 blade=pow(max(Tint,.0001),1.52)*float3(.92,1.,.74)*(.25+1.26*Grain.r);")
                 TEXT("blade*=lerp(float3(1,1,1),float3(.96,.46,.24),Grain.b);")
-                TEXT("return blade+Grain.g*float3(.081,.083,.024);");
+                TEXT("return blade+Grain.g*float3(.043,.055,.013);");
         else
         {
             Input(Color,"Damp",Tint,4);
-            Color->Code=TEXT("float3 dead=Tint*float3(.91,.72,.61)*(.17+1.19*Grain.r);")
+            Color->Code=TEXT("float3 dead=pow(max(Tint,.0001),1.73)*float3(.98,.9,.83)*(.17+1.19*Grain.r);")
                 TEXT("dead*=1.-.62*Grain.b;return (dead+Grain.g*float3(.057,.037,.018))*(1.-Damp*.5);");
         }
         auto* Cuticle=Code(-240,310,Alive?TEXT("return .54-.29*Grain.r+.15*Grain.b;"):

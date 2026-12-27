@@ -7,12 +7,19 @@
 #include "Materials/MaterialInterface.h"
 #include "UnrealClient.h"
 #include "Misc/App.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "HAL/FileManager.h"
+#include "DynamicRHI.h"
+#include "RenderTimer.h"
 #include "AudioDevice.h"
 #include "ISubmixBufferListener.h"
 #include "Engine/World.h"
 #include "Engine/SkeletalMesh.h"
 #include "EngineUtils.h"
 #include "Engine/DirectionalLight.h"
+#include "Engine/SkyLight.h"
+#include "Components/SkyLightComponent.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Engine/ExponentialHeightFog.h"
 #include "Components/ExponentialHeightFogComponent.h"
@@ -459,14 +466,21 @@ void APrimalPawn::CaptureReview()
             {{-203, 149,122},{399,188,122},135,5.6},
             {{-207,-185,114},{490,242,178},38,8},
             {{ 110, -40,118},{568,378,454},42,8},
-            {{   0,   0,  0},{  0,  0,  0},0,0}  // live chase camera
+            {{   0,   0,  0},{  0,  0,  0},0,0}, // live chase camera
+            {{-533, -50,128},{438,220,112},96,5.6},
+            {{ 241, 197,109},{339,253, 39},105,11},
+            {{ 397, 277,184},{546,359,144},105,9},
+            {{ 321, 164, 83},{340,254, 39},85,11},
+            {{ 240, 111, 97},{504,348,194},42,5.6},
+            {{-485, -50,117},{438,247,106},85,4.5}
         };
         const bool Angles=FParse::Param(FCommandLine::Get(),TEXT("PatchAngles"));
         const bool Scout=FParse::Param(FCommandLine::Get(),TEXT("PatchScout"));
         const bool Wind=FParse::Param(FCommandLine::Get(),TEXT("PatchWind"));
-        const int Hold=Angles?23:Scout?32:Wind?75:84;
+        const bool Weather=FParse::Param(FCommandLine::Get(),TEXT("PatchWeather"));
+        const int Hold=Angles?23:Scout?32:Weather?45:Wind?75:84;
         const int Sample=(Frame-1)/Hold;
-        const int Shot=Angles || Wind?0:Scout?Sample<16?4:Sample<32?5:0:Sample;
+        const int Shot=Angles || Wind || Weather?0:Scout?Sample<16?4:Sample<32?5:0:Sample;
         if (Frame==Hold && !Angles)
         {
             int PlantedCount=0;
@@ -511,11 +525,46 @@ void APrimalPawn::CaptureReview()
             }
             return;
         }
-        if (Sample>=(Angles?72:Scout?48:int(UE_ARRAY_COUNT(Shots))))
+        if (Sample>=(Angles?72:Scout || Weather?48:int(UE_ARRAY_COUNT(Shots))))
         {
             UE_LOG(LogTemp,Display,TEXT("PRIMAL REVIEW failures=%d"),Failures);
             FPlatformMisc::RequestExitWithStatus(false,Failures?1:0);
             return;
+        }
+        if (Weather && (Frame-1)%Hold==0)
+        {
+            struct FSolar { float Altitude,Azimuth; };
+            constexpr FSolar Skies[]={{48,15},{32,-75},{44,-54},{56,15},{38,97},{38,165}};
+            constexpr float Densities[]={0.f,.006f,.018f,.041f};
+            const FSolar Sun=Skies[Sample/8];
+            const bool Diffuse=(Sample%8)>=4;
+            const float Density=Densities[Sample%4];
+            for (TActorIterator<AExponentialHeightFog> It(GetWorld());It;++It)
+            {
+                auto* Mist=It->GetComponent();
+                Mist->SetFogDensity(Density);
+                Mist->SetFogInscatteringColor(FLinearColor(.062f*SunScale,.09f*SunScale,.084f*SunScale));
+                Mist->SetStartDistance(970.f);
+                Mist->SetVolumetricFogStartDistance(320.f);
+                Mist->SetVolumetricFogNearFadeInDistance(415.f);
+                Mist->SetVolumetricFogExtinctionScale(.82f);
+            }
+            for (TActorIterator<ASkyLight> It(GetWorld());It;++It)
+                It->GetLightComponent()->SetIntensity(Diffuse?2.48f:3.66f);
+            for (TActorIterator<ADirectionalLight> It(GetWorld());It;++It)
+            {
+                auto* Lamp=CastChecked<UDirectionalLightComponent>(It->GetLightComponent());
+                if (Lamp->CastShadows)
+                {
+                    It->SetActorRotation(FRotator(-Sun.Altitude,Sun.Azimuth,0));
+                    Lamp->SetLightSourceAngle(Diffuse?1.36f:.68f);
+                    Lamp->SetIntensity((Diffuse?9.4f:12.4f)*SunScale);
+                    Lamp->SetVolumetricScatteringIntensity(Diffuse?3.8f:2.14f);
+                }
+                else Lamp->SetIntensity((Diffuse?1.25f:1.52f)*SunScale);
+            }
+            UE_LOG(LogTemp,Display,TEXT("PRIMAL weather %d alt %.0f az %.0f density %.3f soft %d"),
+                Sample,Sun.Altitude,Sun.Azimuth,Density,int(Diffuse));
         }
         if (Angles && (Frame-1)%Hold==0)
         {
@@ -566,7 +615,7 @@ void APrimalPawn::CaptureReview()
             }
             if (S.Lens>0)
             {
-                const bool AtFig=Shot==0 || Shot==6 || Shot==7;
+                const bool AtFig=Shot==0 || Shot==6 || Shot==7 || Shot==10 || Shot==15;
                 Pos=Valley->Spawn+(AtFig?FVector(405,208,0):FVector(50,-380,0));
                 Pos.Z=Valley->HeightAt(Pos);
                 Heading=-148.;
@@ -586,7 +635,7 @@ void APrimalPawn::CaptureReview()
                 View->FieldOfView=FMath::RadiansToDegrees(2.*FMath::Atan(18./S.Lens));
                 PP.DepthOfFieldSensorWidth=36.f;
                 PP.DepthOfFieldFstop=S.Stop;
-                PP.DepthOfFieldFocalDistance=Shot==0 || Shot==6 || Shot==7 ? (Eyes-At)|Axis :
+                PP.DepthOfFieldFocalDistance=Shot==0 || Shot==6 || Shot==7 || Shot==10 || Shot==15 ? (Eyes-At)|Axis :
                     Shot==1 ? 924. : (S.Aim-S.At).Size();
                 UE_LOG(LogTemp,Display,TEXT("PRIMAL patch %d lens=%.0f focus=%.1f height=%.1f"),
                     Shot,S.Lens,PP.DepthOfFieldFocalDistance,At.Z-Valley->HeightAt(At));
@@ -862,12 +911,45 @@ void APrimalPawn::CaptureReview()
     {
         // Fixed steps keep this traversal identical on slow and fast GPUs.
         // Skip startup frames in the CSV. Include on-foot and vertical travel.
-        if (Frame==1) ResetPlayer();
+        if (Frame==1)
+        {
+            ResetPlayer();
+            RouteSamples.Reserve(801);
+        }
+        // The fixed 1/60 motion step is independent of wall time. Store
+        // actual tick timestamps then write once OUTSIDE the measured run.
+        // Thread counters are asynchronous and are for orientation only.
+        if (Frame<=801)
+            RouteSamples.Add({FPlatformTime::Seconds(),FPlatformTime::ToMilliseconds64(RHIGetGPUFrameCycles()),
+                FPlatformTime::ToMilliseconds64(GGameThreadTime),FPlatformTime::ToMilliseconds64(GRenderThreadTime)});
+        if (Frame==810)
+        {
+            FString Text=TEXT("FrameTime,GPUTime,GameThreadTime,RenderThreadTime\n");
+            const FString Folder=FPaths::ProjectSavedDir()/TEXT("Profiling/Primal");
+            IFileManager::Get().MakeDirectory(*Folder,true);
+            for (int I=1;I<RouteSamples.Num();++I)
+            {
+                const auto& R=RouteSamples[I];
+                Text+=FString::Printf(TEXT("%.5f,%.4f,%.4f,%.4f\n"),
+                    (R.Tick-RouteSamples[I-1].Tick)*1000.,R.Gpu,R.Game,R.Render);
+            }
+            const bool OK=RouteSamples.Num()==801 &&
+                FFileHelper::SaveStringToFile(Text,*(Folder/TEXT("Traversal.csv")),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+            UE_LOG(LogTemp,Display,TEXT("PRIMAL %s river samples %d"),OK?TEXT("PASS"):TEXT("FAIL"),RouteSamples.Num()-1);
+            if (!OK) ++Failures;
+        }
         Advance(1./60,Frame>120?FVector::ForwardVector:FVector::ZeroVector,false,false);
         Camera(1./60);
         if (Frame==460 || Frame==700)
+        {
             UE_LOG(LogTemp,Display,TEXT("PRIMAL river traversal frame=%d tree=%d height=%.0f"),Frame,Tree,Pos.Z-Valley->HeightAt(Pos));
-        if (Frame>=920) FPlatformMisc::RequestExitWithStatus(false,0);
+            if (Tree!=1617 || FMath::Abs((Pos.Z-Valley->HeightAt(Pos))-(Frame==460?205.:781.))>1.) ++Failures;
+        }
+        if (Frame>=920)
+        {
+            UE_LOG(LogTemp,Display,TEXT("PRIMAL REVIEW failures=%d"),Failures);
+            FPlatformMisc::RequestExitWithStatus(false,Failures?1:0);
+        }
         return;
     }
     if (FParse::Param(FCommandLine::Get(),TEXT("ForestStudy")))

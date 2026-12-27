@@ -45,10 +45,17 @@ def check_plot(name, p, n, c, f, uv, rows):
 
 
 def check_plot_maps():
-    for name,side in [('FigFloor',1024),('Lamina',2048),('LaminaNormals',2048)]:
+    for name,side in [('FigFloor',1024),('Lamina',2048),('LaminaNormals',2048),('Peel',512),('PeelNormals',512)]:
         pixels=cv2.imread(str(valley.out/(name+'.png')),cv2.IMREAD_UNCHANGED)
         assert pixels is not None and pixels.shape[:2]==(side,side), name
-        assert (np.ptp(pixels[:,:,:3],axis=(0,1))>8).all(), name
+        if name.endswith('Normals'):
+            # A nearly flat normal map has a narrow blue channel. Test
+            # encoded length, positive Z and actual slope across X and Y.
+            assert pixels[:,:,0].min()>127
+            assert (np.ptp(pixels[:,:,1:3],axis=(0,1))>12).all(), name
+            assert np.allclose(np.linalg.norm(pixels.astype(np.float32)/127.5-1,axis=2),1.,atol=.008), name
+        else:
+            assert (np.ptp(pixels[:,:,:3],axis=(0,1))>8).all(), name
         if name=='FigFloor':
             assert not pixels[[0,-1]].any() and not pixels[:,[0,-1]].any(), 'hard edge at plot boundary'
 
