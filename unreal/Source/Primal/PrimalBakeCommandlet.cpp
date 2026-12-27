@@ -1095,7 +1095,8 @@ void Populate(UWorld* World)
         if (Kind==TEXT("dry_branches_medium_01")) Range=2250;
         if (GroveLeaf) Range=Kind==TEXT("shrub_01_leaves")?4950:3380;
         if (Kind.StartsWith(TEXT("pachira"))) Range=6200;
-        if (Woody) Range=62000;
+        // A crown never outlives the trunk that carries it.
+        if (Woody || Kind==TEXT("trunk")) Range=62000;
         if (Kind==TEXT("litter")) Range=1350;
         if (Sapling || Kind==TEXT("palm")) Range=6200;
         if (Ridge) Range=0;
