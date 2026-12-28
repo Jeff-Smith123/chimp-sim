@@ -233,7 +233,7 @@ void APrimalPawn::RunChecks()
     Step(310,W);
     if (Western())
     {
-        double Miss=0,Slide=0,PeakSwing=0;
+        double Miss=0,Slid=0,PeakSwing=0;
         int Changes[4]={}, Samples=0, MinContacts=4;
         TArray<double> Fingers;
         double Deepest=0.,Farthest=0.;
@@ -262,7 +262,7 @@ void APrimalPawn::RunChecks()
                 if (!Holds[I].Locked) continue;
                 ++Count;
                 if (!Locked[I]) ++Changes[I];
-                else Slide=FMath::Max(Slide,Delta);
+                else Slid=FMath::Max(Slid,Delta);
                 const double Error=FVector::Distance(PadWorld(I),Holds[I].Point);
                 if (Error>Miss && Error>.5)
                     UE_LOG(LogTemp,Display,TEXT("PRIMAL reach frame=%d limb=%d error=%.2f"),K,I,Error);
@@ -301,9 +301,9 @@ void APrimalPawn::RunChecks()
             Test(FingerPads.Num()==10 && Fingers.Num()>1000 && Fingers[Fingers.Num()*95/100]<.25 &&
                 Deepest>-.9 && Farthest<1.5,TEXT("fingertips on bark"));
         UE_LOG(LogTemp,Display,TEXT("PRIMAL climb n=%d miss=%.2f slide=%.2f swing=%.2f min=%d changes=%d,%d,%d,%d"),
-            Samples,Miss,Slide,PeakSwing,MinContacts,Changes[0],Changes[1],Changes[2],Changes[3]);
+            Samples,Miss,Slid,PeakSwing,MinContacts,Changes[0],Changes[1],Changes[2],Changes[3]);
         Test(Tree>=0 && MinContacts>=2 && Changes[0]>=4 && Changes[1]>=4 && Changes[2]>=4 && Changes[3]>=4,TEXT("alternating trunk support"));
-        Test(Samples>400 && Slide<.5 && Miss<1.,TEXT("fixed climbing holds"));
+        Test(Samples>400 && Slid<.5 && Miss<1.,TEXT("fixed climbing holds"));
         Test(PeakSwing<16.*BodyScale,TEXT("continuous reach through reversals"));
         const double BeforeFast=Pos.Z;
         Step(36,W,true);
