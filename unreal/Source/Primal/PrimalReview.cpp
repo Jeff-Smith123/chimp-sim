@@ -709,6 +709,80 @@ void APrimalPawn::CaptureReview()
             Picture(FString::Printf(TEXT("Patch%02d.png"),Sample),false,false);
         return;
     }
+    if (FParse::Param(FCommandLine::Get(),TEXT("DiveStudy")))
+    {
+        // Under water, just up again, and ten seconds later, in the deepest
+        // part of the river near the start.
+        static FVector Deep;
+        if (Frame==1)
+        {
+            double Most=0;
+            for (double X=-5000;X<=5000;X+=100) for (double Y=-5000;Y<=5000;Y+=100)
+            {
+                FVector P=Valley->Spawn+FVector(X,Y,0);
+                P.Z=Valley->HeightAt(P);
+                const double Depth=Valley->River(P)-P.Z;
+                bool Clear=true;
+                for (const auto& T:Valley->Trees) if (FVector::Dist2D(T.Base,P)<350) { Clear=false; break; }
+                if (Clear && Depth>Most) { Most=Depth; Deep=P; }
+            }
+            UE_LOG(LogTemp,Display,TEXT("PRIMAL dive depth %.0f at %s"),Most,*Deep.ToString());
+        }
+        const double Level=Valley->River(Deep);
+        FVector At=Deep;
+        At.Z=Frame<=90?FMath::Max(Deep.Z+15.,Level-35.):Level+45.;
+        float Turn=0;
+        FParse::Value(FCommandLine::Get(),TEXT("DiveYaw="),Turn);
+        View->SetWorldLocationAndRotation(At,FRotator(Frame<=90?6.:-4.,Turn,0));
+        View->FieldOfView=70;
+        WetLens(1./60);
+        if (Frame==90) Picture(TEXT("Dive0.png"),false,false);
+        if (Frame==120) Picture(TEXT("Dive1.png"),false,false);
+        if (Frame==690) Picture(TEXT("Dive2.png"),false,false);
+        if (Frame>=720)
+        {
+            UE_LOG(LogTemp,Display,TEXT("PRIMAL REVIEW failures=%d"),Failures);
+            FPlatformMisc::RequestExitWithStatus(false,0);
+        }
+        return;
+    }
+    FString Spots;
+    if (FParse::Value(FCommandLine::Get(),TEXT("Spots="),Spots,false))
+    {
+        // Each spot is x/y/height/pitch/yaw/lens, separated by semicolons. With
+        // -Dolly=cm the camera moves that far forward from every spot at
+        // 1.5 m/s, and saves a picture every half second.
+        TArray<FString> List;
+        Spots.ParseIntoArray(List,TEXT(";"));
+        float Dolly=0;
+        FParse::Value(FCommandLine::Get(),TEXT("Dolly="),Dolly);
+        constexpr int Wait=60, Every=30;
+        const int Moves=Dolly>0?FMath::CeilToInt(Dolly/75.f):0, Span=Wait+Moves*Every;
+        const int Which=(Frame-1)/Span, Step=(Frame-1)%Span+1;
+        if (Which>=List.Num())
+        {
+            UE_LOG(LogTemp,Display,TEXT("PRIMAL REVIEW failures=%d"),Failures);
+            FPlatformMisc::RequestExitWithStatus(false,0);
+            return;
+        }
+        TArray<FString> F;
+        List[Which].ParseIntoArray(F,TEXT("/"));
+        if (F.Num()!=6) { UE_LOG(LogTemp,Error,TEXT("PRIMAL spot %d needs six numbers"),Which); FPlatformMisc::RequestExitWithStatus(false,1); return; }
+        auto V=[&F](int I){ return FCString::Atod(*F[I]); };
+        const FRotator Facing(V(3),V(4),0);
+        FVector At(V(0),V(1),0);
+        At+=FRotator(0,V(4),0).Vector()*(2.5*FMath::Max(0,Step-Wait));
+        At.Z=Valley->HeightAt(At)+V(2);
+        View->SetWorldLocationAndRotation(At,Facing);
+        View->FieldOfView=V(5);
+        if (Step==Wait || (Step>Wait && (Step-Wait)%Every==0))
+        {
+            const int Shot=(Step-Wait)/Every;
+            UE_LOG(LogTemp,Display,TEXT("PRIMAL spot %d shot %d at %s"),Which,Shot,*At.ToString());
+            Picture(Moves?FString::Printf(TEXT("Spot%02d_%02d.png"),Which,Shot):FString::Printf(TEXT("Spot%02d.png"),Which),false,false);
+        }
+        return;
+    }
     if (FParse::Param(FCommandLine::Get(),TEXT("GripStudy")))
     {
         constexpr int Hold=30;
