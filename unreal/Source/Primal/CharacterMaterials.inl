@@ -196,10 +196,17 @@ UMaterial* WesternSurface(const FString& Variant,bool Eyes)
         In(Hand,"Region",Mask);
         auto* Color=Code(-570,TEXT("Melanin, bare skin and short coat"),TEXT(R"(
             float exposed=smoothstep(.016,.117,Base.r);
-            float3 under=Base*lerp(float3(2.,2.,2.1),float3(.88,.88,.94),exposed);
+            // The atlas is reddish under the sparse chest coat. Read it as dark
+            // skin and short hair instead of a painted flat patch.
+            float3 shaded=lerp(dot(Base,float3(.33,.45,.22)).xxx,Base,.38)*float3(1.86,1.68,1.55)+.007;
+            float3 under=lerp(shaded,Base*float3(.88,.88,.94),exposed);
             // The new short inner-arm hair lies over a formerly bare
             // patch on the source atlas. Occlude that skin progressively.
             under=lerp(under,min(under,float3(.019,.016,.014)),smoothstep(.07,.96,Region.g)*.87);
+            // Between the hairs of the trunk and limbs lies dense, short
+            // underfur as dark as the coat, not the painted skin.
+            float furred=(1.-Region.r)*(1.-Hand)*(1.-saturate(Ear*1.6));
+            under=lerp(under,min(under,float3(.0112,.0097,.0089)*(.5+.9*Grain.r)),max(.90*furred,.9*smoothstep(.07,.96,Region.g)));
             float3 dermis=lerp(float3(.083,.074,.071),float3(.183,.124,.092),Pattern.g);
             dermis*=.26+1.41*Pattern.r*Pattern.r;
             float3 variation=clamp(pow(max(.001,Base)/float3(.158,.098,.073),.36),.13,1.28);
@@ -209,12 +216,17 @@ UMaterial* WesternSurface(const FString& Variant,bool Eyes)
             float lip=(1.-smoothstep(4.,12.,abs(seam)))*(1.-smoothstep(44.,66.,abs(xy.x)));
             face=lerp(face,float3(.107,.063,.055)*(.56+.72*Pattern.r),lip*.71);
             face*=1.-.67*lip*(1.-smoothstep(.4,2.4,abs(seam)));
+            // An adult's face is close to black. In a sun patch it still has to
+            // stay darker than dry leaves.
+            face=lerp(dot(face,float3(.33,.45,.22)).xxx,face,.8)*.34;
             float3 skin=lerp(under,face,Region.r*(1.-Region.g*.86));
-            float3 pad=lerp(float3(.071,.060,.058),float3(.047,.046,.045),Digits.g);
+            float3 pad=lerp(float3(.052,.045,.043),float3(.036,.035,.034),Digits.g);
             float3 tint=clamp(pow(max(.002,Base)/float3(.090,.047,.032),.29),.47,1.49);
             pad*=tint*(.26+2.81*Digits.r*Digits.r);
             skin=lerp(skin,pad,Hand*.82);
             float water=saturate(Damp*(1.17-.45*Grain.r));
+            // Bare skin anywhere else is as dark. Only the brightest gives way.
+            skin/=1.+6.*dot(skin,float3(.2126,.7152,.0722));
             return skin*(.32+.68*Cavity.r)*Region.b*(1.-water*lerp(.23,.48,Region.g));
         )"));
         In(Color,"Base",Albedo);
@@ -226,6 +238,7 @@ UMaterial* WesternSurface(const FString& Variant,bool Eyes)
         In(Color,"Digits",Pad);
         In(Color,"Damp",Wet);
         In(Color,"Grain",Grain);
+        In(Color,"Ear",Mask,4);
         D->BaseColor.Connect(0,Color);
         auto* Roughness=Code(-232,TEXT("Lips, nose and coat roughness"),TEXT(R"(
             float body=clamp(.16+.64*Grain.r,.39,.76);
@@ -259,7 +272,13 @@ UMaterial* WesternSurface(const FString& Variant,bool Eyes)
         In(Fine,"Hand",Hand);
         In(Fine,"Creases",Lines);
         D->Normal.Connect(0,Fine);
-        auto* Contact=Code(570,TEXT("Fold occlusion"),TEXT("return Region.b*(.22+.78*Cavity.r);"),CMOT_Float1);
+        auto* Sheen=Code(330,TEXT("Low sheen beneath the coat"),TEXT("return lerp(.05,.27,saturate(Region.r*(1.-Region.g)+Hand+Ear));"),CMOT_Float1);
+        In(Sheen,"Region",Mask);
+        In(Sheen,"Hand",Hand);
+        In(Sheen,"Ear",Mask,4);
+        D->Specular.UseConstant=false;
+        D->Specular.Connect(0,Sheen);
+        auto* Contact=Code(570,TEXT("Fold occlusion"),TEXT("return Region.b*(.44+.56*Cavity.r);"),CMOT_Float1);
         In(Contact,"Region",Mask);
         In(Contact,"Cavity",AO);
         D->AmbientOcclusion.Connect(0,Contact);

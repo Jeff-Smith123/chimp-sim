@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>At first glance</title>
+<style>
+:root{color-scheme:dark;--dim:#b5bdb4;--accent:#eff0db;--gold:#ebbf83}
+*{box-sizing:border-box}
+body{margin:0;background:#101612;color:var(--accent);font:16px/1.4 "Segoe UI",sans-serif}
+main{max-width:1280px;padding:clamp(18px,4vh,46px) 4vw 20px;margin:auto;text-align:center}
+h1{font:400 clamp(1.9rem,3.6vw,3.15rem)/1.1 Georgia,serif;letter-spacing:-.04em;margin:0 0 .55rem}
+p{margin:.4em auto;max-width:65ch;color:var(--dim)}
+#pair{display:flex;justify-content:center;gap:clamp(8px,1.5vw,24px);margin:clamp(16px,3vh,32px) 0 .9rem}
+button{padding:0;display:block;background:#19211a;cursor:pointer;color:inherit;font:600 1rem "Segoe UI",sans-serif;border:1px solid #3e4c3f;width:min(44vw,52vh,540px)}
+button:disabled{cursor:default}button:enabled:hover,button:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
+button img{display:block;width:100%;aspect-ratio:4/5;object-fit:cover;background:#1b241e}
+button span{display:block;padding:.66rem}
+a{color:inherit;text-underline-offset:.21em}
+#round{font-size:.8rem;color:var(--dim)}#result{font-weight:600;color:var(--gold)}
+#again{display:inline-block;margin:1rem}footer{margin-top:1.1rem;font-size:.8rem;color:var(--dim)}
+@media(max-width:570px){body{font-size:14px}h1{margin-top:1rem}button span{font-size:.85rem}}
+</style>
+</head>
+<body>
+<main>
+<h1>Which one is a photograph?</h1>
+<p id="lead">One image is from the game. Pick the photograph on first impression.</p>
+<div id="pair">
+<button disabled type="button"><img alt="Image A"><span>A</span></button>
+<button disabled type="button"><img alt="Image B"><span>B</span></button>
+</div>
+<p id="result" role="status">Loading both pictures…</p>
+<div id="round" hidden>
+<p>Both images are framed to fit. Open an original to see the full composition.</p>
+<a href="[[PHOTO]]">Photograph</a> &nbsp; · &nbsp; <a href="[[FRAME]]">Game frame</a>
+<footer>Photo by © Giles Laurent, gileslaurent.com, <a href="[[SOURCE]]">Wikimedia Commons</a>, <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.<br>Game frame from Primal, Unreal Engine 5.9.</footer>
+<a href="index.html" id="again">View all the art passes</a>
+</div>
+</main>
+<script>
+const photos=['[[PHOTO]]','[[FRAME]]'];
+const buttons=Array.from(document.querySelectorAll('button'));
+const answer=Math.floor(Math.random()*2);
+const status=document.getElementById('result');
+let ready=false;
+function choose(i){
+ if(!ready)return;
+ ready=false;
+ buttons.forEach((b,n)=>{
+  b.disabled=true;
+  b.querySelector('span').textContent=(n?'B':'A')+'   /   '+(n===answer?'Kibale':'Primal');
+ });
+ status.textContent=(i===answer?'You picked the photograph.':'You picked the game frame.');
+ document.getElementById('lead').textContent='The photograph shows a male chimpanzee walking in Kibale National Park, Uganda.';
+ document.getElementById('round').hidden=false;
+}
+Promise.all(buttons.map(async (b,i)=>{
+ const im=b.querySelector('img');
+ im.src=photos[i===answer?0:1];
+ if(i!==answer)im.style.objectPosition='[[POSITION]]% 50%';
+ im.style.visibility='hidden';
+ b.onclick=()=>choose(i);
+ await im.decode();
+})).then(()=>{
+ buttons.forEach(b=>{b.querySelector('img').style.visibility='visible';b.disabled=false});
+ ready=true;
+ status.textContent='Click A or B. This page runs locally and saves no answers.';
+}).catch(()=>{status.textContent='A file is missing. Keep this page together with the RiverStudy folder.'});
+</script>
+</body>
+</html>

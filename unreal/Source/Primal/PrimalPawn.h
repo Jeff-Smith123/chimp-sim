@@ -31,6 +31,59 @@ public:
 
 enum class EPrimalMotion : uint8 { Idle, Walk, Sprint, Jump, Fall, Climb, Rock, Swim };
 
+// The light, air and exposure of the whole scene. One set of numbers drives
+// play, photo mode and the review shots. Any field can be overridden from
+// the command line or a -LookFile line, for example "SunYaw=165 Fog=.05".
+struct FPrimalLook
+{
+    // Sun: angles in degrees, strength relative to the baked daylight unit.
+    // This angle slips under the canopy and lights the fig and the trail. A
+    // wide, weak disc is a hazy morning. Above 6 the sun patches look staged.
+    float SunPitch=-32,SunYaw=-75,Sun=3.4f,SunSize=2.4f,SunG=.97f,SunB=.92f,Shafts=1.7f;
+    // Sky dome and the unshadowed canopy fill. More fill means flatter form.
+    float Sky=8.5f,Fill=.28f;
+    // Mist. Start distances in cm. Higher Glow scatters more towards the lens.
+    float Fog=.028f,FogStart=700,FogR=.52f,FogG=.60f,FogB=.54f,Falloff=.44f;
+    float AirStart=600,Air=1.15f,Glow=.4f;
+    // Exposure in stops, metered for the shade under the trees as a wildlife
+    // photographer would. The flythrough sees full sun and has its own.
+    float Exposure=3.85f,Aerial=.85f;
+    float Saturation=.94f,Contrast=1,Toe=.55f,Bloom=.15f,Vignette=0,Occlusion=1.04f,Sharp=0;
+    // Contrast kept in areas brighter than their surroundings. A camera's
+    // sensor holds detail in a sun patch that a fixed exposure would bleach.
+    float Highlights=.55f;
+    // Light on the chimp from the canopy opening, in lumens, and the strength
+    // of the bounce light built into the coat and eye materials.
+    float Coat=32,CoatBounce=.25f;
+    // Light coming back up from the bright trail, in lumens. It opens the
+    // shaded legs and rump. Much above 5 the thin hair there looks bare.
+    float Soil=5;
+    // The camera that films it. Stop is the aperture of the follow camera and
+    // Blur the share of a 1/30 s frame that its shutter is open. Zero is off.
+    float Stop=0,Blur=0,Grain=0,Fringe=0;
+    // Split pushes shade towards blue and highlights towards amber. Halo
+    // warms the glow around bright leaves, as light spreading in film does.
+    float Split=1,Halo=0,Slope=.88f,Shoulder=.26f;
+    // Sway moves the sun flecks with the wind overhead. Spray lets the river
+    // leave drops on the lens.
+    float Sway=1,Spray=0;
+    // Rain wets every surface, fills the hollows and falls around the camera.
+    float Rain=0;
+    // Brightness of the sky dome for each colour. It follows the sun, so a
+    // cloudy sky with little sun needs more, and less blue.
+    float DomeR=1,DomeG=1,DomeB=1;
+    // Below 1, Shadows opens the dark side of the animal without touching the
+    // black of deep shade. Lift is the faint veil that film has over black.
+    float Shadows=1,Lift=0;
+    // Looks the player can switch between. The bake and the review use the first.
+    static constexpr int Count=5;
+    static const TCHAR* Name(int Look);
+    static FPrimalLook Preset(int Look);
+    void Parse(const TCHAR* Text);
+    // Set every light and the mist in a level. Used by the bake and by play.
+    void Light(UWorld* World,float Unit) const;
+};
+
 UCLASS()
 class APrimalPawn : public APawn
 {
@@ -43,7 +96,9 @@ public:
     UPROPERTY(VisibleAnywhere) TObjectPtr<UPoseableMeshComponent> Body;
     UPROPERTY(VisibleAnywhere) TObjectPtr<UCameraComponent> View;
     UPROPERTY(VisibleAnywhere) TObjectPtr<URectLightComponent> CanopyLight;
+    UPROPERTY(VisibleAnywhere) TObjectPtr<class UPointLightComponent> SoilLight;
     UPROPERTY() TObjectPtr<APrimalForest> Valley;
+    UPROPERTY() TObjectPtr<class UMaterialInstanceDynamic> Lens;
 
     EPrimalMotion Mode=EPrimalMotion::Idle;
     bool Climbing() const { return Mode==EPrimalMotion::Climb || Mode==EPrimalMotion::Rock; }
@@ -53,6 +108,8 @@ public:
     int ChimpIndex=-1;
     int PlayLimit=60;
     const TCHAR* GraphicsName() const;
+    int LookIndex=0;
+    double LookShown=0;
     bool Western() const { return ChimpIndex>=0; }
 private:
     bool SelectChimp(int Choice);
@@ -61,6 +118,14 @@ private:
     EPrimalGraphics Graphics=EPrimalGraphics::Balanced;
     void CycleGraphics();
     void ApplyRendering();
+    void ApplyLook();
+    void NextLook();
+    void FollowFocus();
+    void WetLens(double Dt);
+    UPROPERTY() TObjectPtr<class UMaterialInterface> SwayPattern;
+    double LensDrops=0, LensUnder=0;
+    UPROPERTY() TObjectPtr<class UStaticMeshComponent> Shower;
+    FPrimalLook Scene;
     void ResetPlayer();
     void Advance(double Dt,FVector Stick,bool Run,bool Jump);
     void Animate(double Dt,double Travel);
@@ -131,6 +196,8 @@ private:
     TArray<FTransform> Pose;
     TMap<FName,int32> Id;
     int32 Frame=0, Failures=0;
+    struct FRouteSample { double Tick,Gpu,Game,Render; };
+    TArray<FRouteSample> RouteSamples;
     int32 SwimFrames=0;
     double NoseClearance=0, PeakWet=0, CrownWet=0;
     double QuitHeld=0;

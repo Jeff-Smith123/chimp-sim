@@ -19,6 +19,7 @@ UPrimalBakeCommandlet::UPrimalBakeCommandlet()
 #include "Materials/MaterialExpressionVectorParameter.h"
 #include "Materials/MaterialExpressionScalarParameter.h"
 #include "Engine/PostProcessVolume.h"
+#include "PrimalPawn.h"
 #include "Materials/MaterialExpressionVertexInterpolator.h"
 #include "Materials/MaterialExpressionVertexTangentWS.h"
 #include "Materials/MaterialExpressionVertexNormalWS.h"
@@ -42,6 +43,7 @@ UPrimalBakeCommandlet::UPrimalBakeCommandlet()
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionVertexColor.h"
 #include "Materials/MaterialExpressionTextureSample.h"
+#include "Materials/MaterialExpressionTextureObject.h"
 #include "Materials/MaterialExpressionReflectionVectorWS.h"
 #include "Engine/Texture2D.h"
 #include "ImageUtils.h"
@@ -49,6 +51,8 @@ UPrimalBakeCommandlet::UPrimalBakeCommandlet()
 #include "Materials/MaterialExpressionCustom.h"
 #include "Materials/MaterialExpressionTextureCoordinate.h"
 #include "Materials/MaterialExpressionTime.h"
+#include "Materials/MaterialExpressionSceneTexture.h"
+#include "Materials/MaterialExpressionScreenPosition.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Materials/MaterialExpressionCollectionParameter.h"
 #include "Materials/MaterialExpressionWorldPosition.h"
@@ -85,7 +89,7 @@ struct FReader
             UE_LOG(LogTemp,Fatal,TEXT("Missing %s. Run npm run bake."),*Path);
         int32 Size;
         FMemory::Memcpy(&Size,File.GetData(),4);
-        check(Size>0 && Size<256*1024*1024);
+        check(Size>0 && Size<512*1024*1024);
         Bytes.SetNumUninitialized(Size);
         if (!FCompression::UncompressMemory(NAME_Zlib,Bytes.GetData(),Size,File.GetData()+4,File.Num()-4))
             UE_LOG(LogTemp,Fatal,TEXT("Invalid archive %s"),*Path);
@@ -153,11 +157,20 @@ void AddContactFields(UMaterialParameterCollection* Fields)
         Parameter.ParameterName=Name;
         Parameter.DefaultValue=FLinearColor(0,0,-100000,1);
     }
+    // How hard it rains, 0 to 1, in the first channel. Wets every surface.
+    if (!Fields->GetParameterId(TEXT("Storm")).IsValid())
+    {
+        auto& Parameter=Fields->VectorParameters.AddDefaulted_GetRef();
+        Parameter.ParameterName=TEXT("Storm");
+        Parameter.DefaultValue=FLinearColor(0,0,0,0);
+    }
     Fields->PostEditChange();
     Save(Fields);
 }
 
 #include "ValleyMaterials.inl"
+#include "Airborne.inl"
+#include "CameraMaterials.inl"
 
 UMaterial* Material(FString Name,float Rough,bool Skin=false,bool Plant=false,bool River=false,UMaterialParameterCollection* Fields=nullptr)
 {
@@ -305,7 +318,16 @@ UStaticMesh* Mesh(FReader& R,FString Name,UMaterial* M,bool Plant=false,bool Riv
         Nanite.PositionPrecision=4;
         Nanite.FallbackRelativeError=.2f;
     }
-    if (!Solid || Blades || Name.StartsWith(TEXT("figform_")) || Name.StartsWith(TEXT("figtwig_")))
+    const bool GroveLeaf=IsGroveLeaf(Name);
+    if (GroveLeaf)
+    {
+        // Crowns must not thin out with distance. Simplifying separate
+        // leaves drops them one by one, voxels keep the volume they fill.
+        auto& Nanite=S->GetNaniteSettings();
+        Nanite.ShapePreservation=IsTree(Name)?ENaniteShapePreservation::Voxelize:ENaniteShapePreservation::PreserveArea;
+        Nanite.FallbackRelativeError=IsTree(Name)?4.f:.5f;
+    }
+    if (!Solid || Blades || GroveLeaf || (IsTree(Name) && Name.Contains(TEXT("_branch_"))) || Name.StartsWith(TEXT("figform_")) || Name.StartsWith(TEXT("figtwig_")))
         Settings.DistanceFieldResolutionScale=0;
     else if (!Plant)
     {
@@ -490,7 +512,7 @@ UMaterial* GuardHair(bool Western=false)
             return C;
         };
         D->BaseColor.Connect(0,Fiber(-350,CMOT_Float3,
-            TEXT("float grey=saturate(floor(Coord.x)/15.); float3 dye=lerp(float3(.024,.020,.018),float3(.315,.298,.257),grey*grey); ")
+            TEXT("float grey=saturate(floor(Coord.x)/15.); float3 dye=lerp(float3(.0165,.0142,.0131),float3(.17,.163,.147),grey*grey*grey); ")
             TEXT("float w=saturate(Damp*(.75+.54*Strand.g)); ")
             TEXT("return dye*(.49+.85*Strand.g+.49*Strand.b)*(1.-.54*w);")));
         D->OpacityMask.Connect(0,Fiber(-80,CMOT_Float1,
@@ -498,7 +520,8 @@ UMaterial* GuardHair(bool Western=false)
         auto* Rim=Fiber(180,CMOT_Float3,
             TEXT("float3 N=Parameters.TangentToWorld[2]; float rim=1.-saturate(abs(dot(N,Parameters.CameraVector))); ")
             TEXT("float sky=saturate(.46+.54*N.z); float grey=floor(Coord.x)/15.; ")
-            TEXT("return max(1.,Daylight)*float3(.94,.969,1.)*(.002+.018*grey*grey+.005*sky+.025*rim*rim*sky)*(.31+.72*Strand.g+.46*Strand.b)*(1.-.55*Damp);"));
+            TEXT("float3 soil=float3(1.,.78,.58)*.0034*saturate(.25-N.z);")
+            TEXT("return max(1.,Daylight)*(soil+float3(.94,.969,1.)*(.0006+.009*grey*grey+.0014*sky+.009*rim*rim*sky))*(.31+.72*Strand.g+.46*Strand.b)*(1.-.55*Damp);"));
         auto& Scale=Rim->Inputs.AddDefaulted_GetRef();
         Scale.InputName=TEXT("Daylight");
         Scale.Input.Connect(0,LightUnits(M));
@@ -526,7 +549,9 @@ UMaterial* GuardHair(bool Western=false)
         Clump->Code=TEXT("return -Weight*(Tangent*WidthLength.x*.43+(Up*.14+float3(0,0,.085))*WidthLength.y);");
         D->WorldPositionOffset.Connect(0,Clump);
         D->Specular.UseConstant=true;
-        D->Specular.Constant=.37f;
+        // A broad card reflects like a sheet, not a bundle of thin fibres.
+        // Keep its sheen below the pigment, or black fur turns grey in sun.
+        D->Specular.Constant=.07f;
         M->PostEditChange();
         Save(M);
         return M;
@@ -850,28 +875,29 @@ static UStaticMesh* BankSapling(UStaticMesh* Source,const TCHAR* Label,UMaterial
             const double Roll=Stream.FRandRange(-.59f,.59f);
             const int Tile=Stream.RandRange(0,15);
             const float Green=Stream.FRandRange(.62f,1.24f);
-            FVertexID Ids[9][5];
+            FVertexID Ids[17][7];
             auto LeafCorner=[&](int K,int N)
             {
-                const double T=K/8.,S=(N-2)*.5;
-                const FVector Normal=(-Axis*(Fall+.81-1.62*T)-Side*(Roll+.36*S)+FVector::UpVector).GetSafeNormal();
+                const double T=K/16.,S=(N-3)/3.;
+                const FVector Normal=(-Axis*(Fall+.26-.52*T)-Side*(Roll+.36*S)+FVector::UpVector).GetSafeNormal();
                 const FVector2D UV((Tile%4+.5+.48*S)/4.,(Tile/4+.019+.962*T)/4.);
                 const float Light=Green*(.69f+.31f*float(T));
                 return Corner(Ids[K][N],Normal,UV,FVector4f((.04f+.037f*Young)*Light,
                     (.09f+.065f*Young)*Light,.035f*Light,float(T)*.61f));
             };
-            for (int K=0;K<=8;++K)
+            for (int K=0;K<=16;++K)
             {
-                const double T=K/8.;
+                const double T=K/16.;
                 // PI is a float on some targets. Sin(PI) may be slightly
                 // negative, outside the domain of the fractional power.
                 const double Spread=FMath::Clamp(FMath::Sin(UE_DOUBLE_PI*T),0.,1.);
                 double Width=Half*FMath::Max(.015,FMath::Pow(Spread,.7))*(1.25-.53*T);
-                if (K==7) Width*=.49;
-                for (int N=0;N<5;++N)
+                // Narrow smoothly into the drip tip, as in tools/kibale.py.
+                Width*=1.-.58*FMath::SmoothStep(.70,.95,T);
+                for (int N=0;N<7;++N)
                 {
-                    const double S=(N-2)*.5;
-                    const double Rise=L*(Fall*T+.81*T*(1.-T))+Width*(Roll*S+.18*S*S);
+                    const double S=(N-3)/3.;
+                    const double Rise=L*(Fall*T+.26*T*(1.-T))+Width*(Roll*S+.18*S*S);
                     const FVector Blade=P+Axis*(L*T)+Side*(S*Width)+FVector(0,0,Rise);
                     checkf(!Blade.ContainsNaN(),TEXT("Invalid leaf coordinate in %s"),Label);
                     Ids[K][N]=B.AppendVertex(Blade);
@@ -962,9 +988,12 @@ static void PlantSaplings(APrimalForest* Forest,UMaterial* Sapwood,UMaterial* Le
 void ConfigureMist(UExponentialHeightFogComponent* Fog,float SunScale=1.f)
 {
     // Let the foreground retain its colour while distant tree layers fade.
-    Fog->SetFogDensity(.078f);
-    Fog->SetStartDistance(550.f);
-    Fog->SetFogInscatteringColor(FLinearColor(.176f,.26f,.293f)*SunScale);
+    Fog->SetFogDensity(.010f);
+    Fog->SetStartDistance(970.f);
+    Fog->SetFogInscatteringColor(FLinearColor(.062f*SunScale,.09f*SunScale,.084f*SunScale));
+    Fog->SetVolumetricFogStartDistance(320.f);
+    Fog->SetVolumetricFogNearFadeInDistance(415.f);
+    Fog->SetVolumetricFogExtinctionScale(.82f);
     Fog->SetFogHeightFalloff(.44f);
     Fog->SetVolumetricFogScatteringDistribution(.73f);
     Fog->SetVolumetricFog(true);
@@ -1002,8 +1031,8 @@ void Populate(UWorld* World)
     AddContactFields(Forest->Interaction);
     auto* Ground=ValleyMaterial(TEXT("ForestFloor"),Forest->Interaction);
     auto* Foliage=ValleyMaterial(TEXT("Greenery"),Forest->Interaction);
+    auto* Undergrowth=ValleyMaterial(TEXT("Undergrowth"),Forest->Interaction);
     auto* Limbs=ValleyMaterial(TEXT("Branches"),Forest->Interaction);
-    auto* Canopy=ValleyMaterial(TEXT("Canopy"),Forest->Interaction);
     auto* Litter=ValleyMaterial(TEXT("Litter"),Forest->Interaction);
     auto* Bark=ValleyMaterial(TEXT("Bark"),Forest->Interaction);
     auto* Stone=ValleyMaterial(TEXT("Stone"),Forest->Interaction);
@@ -1040,44 +1069,45 @@ void Populate(UWorld* World)
         FString Label=FString::Printf(TEXT("%s_%02d"),*Kind,I);
         bool Wood=Kind==TEXT("trunk")||Kind==TEXT("log")||Kind==TEXT("root")||
             Kind==TEXT("figcord") || Kind==TEXT("figtwig");
-        const bool Distant=Kind==TEXT("distant");
         const bool Ridge=Kind==TEXT("ridge");
         const bool Sapling=Kind==TEXT("sapling");
         auto* Surface=Foliage;
         if (Kind==TEXT("figcord")) Surface=Scans.FindChecked(TEXT("figtwig"));
         else if (Wood) Surface=Bark;
         else if (Kind==TEXT("limb") || Sapling) Surface=Limbs;
-        else if (Kind==TEXT("crown") || Distant) Surface=Canopy;
         else if (Kind==TEXT("stone") || Ridge) Surface=Stone;
-        else if (Kind==TEXT("litter")) Surface=Litter;
+        else if (Kind==TEXT("litter") || Kind==TEXT("duff")) Surface=Litter;
+        else if (Kind==TEXT("shoot") || Kind==TEXT("tuft") || Kind==TEXT("grass")) Surface=Undergrowth;
         UMaterial* Scan=Scans.FindRef(Kind);
         if (Scan) Surface=Scan;
         const bool PlantScan=IsLeafScan(Kind);
-        const bool Solid=Wood || (Scan && !PlantScan) || Ridge;
+        const bool Woody=IsTree(Kind), GroveLeaf=IsGroveLeaf(Kind);
+        const bool Solid=Wood || (Scan && !PlantScan) || Ridge || GroveLeaf;
         const int Profile=Kind==TEXT("trunk")?Forest->Boles.AddDefaulted():INDEX_NONE;
         auto* S=Mesh(R,Label,Surface,true,false,Solid,Profile==INDEX_NONE?nullptr:&Forest->Boles[Profile]);
         auto* C=NewObject<UHierarchicalInstancedStaticMeshComponent>(Forest,*Label,RF_Transactional);
         C->InstancingRandomSeed=Forest->Seed+I*7919;
-        bool Tall=Kind==TEXT("trunk") || Kind==TEXT("crown") || Kind==TEXT("limb");
-        bool Fine=Kind==TEXT("shoot") || Kind==TEXT("tuft") || Kind==TEXT("litter") || Kind==TEXT("grass");
-        C->SetCastShadow(!Fine && !Ridge && !Distant);
+        bool Tall=Kind==TEXT("trunk") || Kind==TEXT("limb");
+        bool Fine=Surface==Undergrowth || Surface==Litter;
+        C->SetCastShadow(!Fine && !Ridge);
         const bool Blade=Kind==TEXT("figleaf");
-        C->bAffectDistanceFieldLighting=Solid && !Blade && Kind!=TEXT("figfall") &&
+        C->bAffectDistanceFieldLighting=Solid && !Blade && !GroveLeaf && !(Woody && Kind.EndsWith(TEXT("_branch"))) && Kind!=TEXT("figfall") &&
             Kind!=TEXT("figform") && Kind!=TEXT("figtwig");
-        if (Surface==Foliage || Surface==Canopy || PlantScan || Blade)
+        if (Surface==Foliage || Surface==Undergrowth || PlantScan || Blade)
         {
             // A few cm of wind movement should not redraw the entire
             // shadow atlas. Keep close brush responsive to the player.
-            C->SetWorldPositionOffsetDisableDistance(Surface==Canopy?6400:2400);
+            C->SetWorldPositionOffsetDisableDistance(Woody?5600:2400);
             C->ShadowCacheInvalidationBehavior=EShadowCacheInvalidationBehavior::Rigid;
         }
-        int Range=Tall?21500:Fine?2100:Kind==TEXT("shrub")?4950:3380;
+        int Range=Tall?21500:3380;
         if (Scan) Range=8500;
-        if (PlantScan) Range=Kind==TEXT("fern_02")?2650:Kind==TEXT("shrub_sorrel_01")?960:1630;
         if (Kind==TEXT("dry_branches_medium_01")) Range=2250;
-        if (Kind==TEXT("litter")) Range=1350;
-        if (Sapling || Kind==TEXT("sapleaf") || Kind==TEXT("palm")) Range=6200;
-        if (Distant) Range=52800;
+        if (Kind.StartsWith(TEXT("pachira"))) Range=6200;
+        // A crown never outlives the trunk that carries it.
+        if (Woody || Kind==TEXT("trunk")) Range=62000;
+        if (const float Far=PlantReach(Kind)) Range=FMath::RoundToInt(Far);
+        if (Sapling || Kind==TEXT("palm")) Range=6200;
         if (Ridge) Range=0;
         if (Kind.StartsWith(TEXT("fig"))) Range=Kind==TEXT("figwood")?9800:5300;
         C->SetCullDistances(Range*3/4,Range);
@@ -1120,6 +1150,8 @@ void Populate(UWorld* World)
     R.Finish();
     World->SpawnActor<APlayerStart>(Forest->Spawn+FVector(0,0,100),FRotator::ZeroRotator);
     PlantSaplings(Forest,Scans.FindChecked(TEXT("figtwig")),Scans.FindChecked(TEXT("figleaf")));
+    Airborne(Forest);
+    MistBanks(Forest);
     // The bank gets roughly 102 klux incident sunlight above the canopy.
     // Meter the editor viewport as well as the player's actual camera.
     auto* Meter=World->SpawnActor<APostProcessVolume>();
@@ -1131,9 +1163,9 @@ void Populate(UWorld* World)
     PP.bOverride_AutoExposureApplyPhysicalCameraExposure=true;
     PP.AutoExposureApplyPhysicalCameraExposure=false;
     PP.bOverride_AutoExposureBias=true;
-    PP.AutoExposureBias=.73f-Forest->DaylightStops;
+    PP.AutoExposureBias=FPrimalLook().Exposure-Forest->DaylightStops;
     World->SpawnActor<ASkyAtmosphere>();
-    const FRotator SunAngle(-48,15,0);
+    const FRotator SunAngle(-32,-75,0);
     auto* Sun=World->SpawnActor<ADirectionalLight>(FVector(0,0,3000),SunAngle);
     auto* L=CastChecked<UDirectionalLightComponent>(Sun->GetLightComponent());
     L->SetMobility(EComponentMobility::Movable);
@@ -1151,7 +1183,7 @@ void Populate(UWorld* World)
     auto* Sky=World->SpawnActor<ASkyLight>()->GetLightComponent();
     Sky->SetMobility(EComponentMobility::Movable);
     Sky->SetIntensity(3.66f);
-    Sky->SetLowerHemisphereColor(FLinearColor(.108f,.127f,.095f)*SunScale);
+    Sky->SetLowerHemisphereColor(FLinearColor(.108f*SunScale,.127f*SunScale,.095f*SunScale));
     const FRotator BounceAngle(-46,-23,0);
     auto* Fill=World->SpawnActor<ADirectionalLight>(FVector(0,0,2950),BounceAngle);
     Fill->SetActorLabel(TEXT("Canopy bounce"));
@@ -1169,6 +1201,8 @@ void Populate(UWorld* World)
     auto* Fog=World->SpawnActor<AExponentialHeightFog>()->GetComponent();
     Fog->SetMobility(EComponentMobility::Movable);
     ConfigureMist(Fog,SunScale);
+    // The numbers above are fallbacks; the shared look has the final word.
+    FPrimalLook().Light(World,SunScale);
     UE_LOG(LogTemp,Display,TEXT("Primal: %d plants and %d climbable trees"),Total,Forest->Trees.Num());
 }
 
@@ -1196,13 +1230,14 @@ int32 UPrimalBakeCommandlet::Main(const FString& Params)
         // A lighting pass shouldn't have to regenerate the forest meshes.
         auto* World=UEditorLoadingAndSavingUtils::LoadMap(FPaths::ProjectContentDir()/TEXT("Primal/RiverValley.umap"));
         if (!World) return 1;
-        for (TActorIterator<AExponentialHeightFog> It(World);It;++It)
-        {
-            PrimalBake::ConfigureMist(It->GetComponent());
-            World->MarkPackageDirty();
-            return UEditorLoadingAndSavingUtils::SaveMap(World,TEXT("/Game/Primal/RiverValley")) ? 0 : 1;
-        }
-        return 1;
+        float Stops=0;
+        for (TActorIterator<APrimalForest> It(World);It;++It) Stops=It->DaylightStops;
+        const FPrimalLook Look;
+        Look.Light(World,FMath::Exp2(Stops));
+        for (TActorIterator<APostProcessVolume> It(World);It;++It)
+            It->Settings.AutoExposureBias=Look.Exposure-Stops;
+        World->MarkPackageDirty();
+        return UEditorLoadingAndSavingUtils::SaveMap(World,TEXT("/Game/Primal/RiverValley")) ? 0 : 1;
     }
     if (FParse::Param(*Params,TEXT("GroundOnly"))) return PrimalBake::RebuildGround();
     if (FParse::Param(*Params,TEXT("SurfacesOnly")))
@@ -1211,11 +1246,24 @@ int32 UPrimalBakeCommandlet::Main(const FString& Params)
         if (!Fields) return 1;
         PrimalBake::AddContactFields(Fields);
         for (const TCHAR* Key:{TEXT("ForestFloor"),TEXT("River"),TEXT("Bark"),TEXT("Branches"),
-                               TEXT("Canopy"),TEXT("Greenery"),TEXT("Stone"),TEXT("Litter")})
+                               TEXT("Greenery"),TEXT("Undergrowth"),TEXT("Stone"),TEXT("Litter")})
             PrimalBake::ValleyMaterial(Key,Fields);
         for (const TCHAR* Key:PrimalBake::ScanNames) PrimalBake::ValleyMaterial(Key,Fields);
         for (const TCHAR* Key:PrimalBake::LeafNames) PrimalBake::ValleyMaterial(Key,Fields);
         for (const TCHAR* Key:PrimalBake::FigNames) PrimalBake::ValleyMaterial(Key,Fields);
+        PrimalBake::AirMaterial(false);
+        PrimalBake::AirMaterial(true);
+        PrimalBake::MistMaterial();
+        PrimalBake::SwayMaterial();
+        PrimalBake::LensMaterial();
+        PrimalBake::RainStreaks();
+        return 0;
+    }
+    if (FParse::Param(*Params,TEXT("CameraOnly")))
+    {
+        PrimalBake::SwayMaterial();
+        PrimalBake::LensMaterial();
+        PrimalBake::RainStreaks();
         return 0;
     }
     if (FParse::Param(*Params,TEXT("ContactOnly")))
@@ -1248,6 +1296,9 @@ int32 UPrimalBakeCommandlet::Main(const FString& Params)
     auto* World=UEditorLoadingAndSavingUtils::NewBlankMap(false);
     if (!World) return 1;
     PrimalBake::Populate(World);
+    PrimalBake::SwayMaterial();
+    PrimalBake::LensMaterial();
+    PrimalBake::RainStreaks();
     return UEditorLoadingAndSavingUtils::SaveMap(World,TEXT("/Game/Primal/RiverValley")) ? 0 : 1;
 #else
     return 1;

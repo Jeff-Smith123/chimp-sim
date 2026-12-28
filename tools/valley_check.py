@@ -1,6 +1,7 @@
 """Check the Primal bake against the gameplay archive and an optional earlier bake."""
 import argparse
 from collections import Counter, defaultdict
+from scipy.spatial import cKDTree
 import io
 from pathlib import Path
 import struct
@@ -37,20 +38,64 @@ def check_plot(name, p, n, c, f, uv, rows):
         assert np.all(np.ptp(tiles[f],axis=1)==0.), 'leaf spans different atlas tiles'
         if name=='figfall':
             # Every curled blade is placed on the highest part of the
-            # matching triangle, measured at its own 60 sample points.
-            clearance=world[:,1]-valley.floor_at(world[:,0],world[:,2])
-            low=clearance.reshape(-1,60).min(axis=1)
+            # matching triangle, measured at every vertex of its own grid.
+            clearance=world[:,1]-valley.surface_at(world[:,0],world[:,2])
+            low=clearance.reshape(-1,valley.kibale.fall_rows*valley.kibale.fall_cols).min(axis=1)
             assert low.min()>-.0001 and low.max()<.0032, 'floating or buried litter'
             print(len(low),'fallen blades, maximum contact gap %.2f mm'%(low.max()*1000))
 
 
+def check_land():
+    """Materials read the ground height from this map to seat each object."""
+    land=cv2.imread(str(valley.out/'Land.png'),cv2.IMREAD_UNCHANGED)
+    assert land is not None and land.shape==(2048,2048,4), 'Land'
+    i,j=np.random.default_rng(12).integers(140,1908,(2,40000))
+    x,z=(i-1024)*1.5/7,(j-1024)*1.5/7
+    stored=(land[j,i,2]*256.+land[j,i,1])/1000.-32.
+    error=abs(stored-valley.floor_at(x,z)).max()
+    assert error<.002, 'Land.png does not match the terrain'
+    assert np.ptp(land[:,:,0])>200, 'Land.png has no tint pattern'
+
+
 def check_plot_maps():
-    for name,side in [('FigFloor',1024),('Lamina',2048),('LaminaNormals',2048)]:
+    maps = [('FigFloor',1024),('Lamina',2048),('LaminaNormals',2048),('Peel',512),('PeelNormals',512)]
+    if valley.out != valley.root/'tests/valley':
+        maps.append(('Underfoot',2048))
+        check_land()
+    for name,side in maps:
         pixels=cv2.imread(str(valley.out/(name+'.png')),cv2.IMREAD_UNCHANGED)
         assert pixels is not None and pixels.shape[:2]==(side,side), name
-        assert (np.ptp(pixels[:,:,:3],axis=(0,1))>8).all(), name
-        if name=='FigFloor':
+        if name.endswith('Normals'):
+            # A nearly flat normal map has a narrow blue channel. Test
+            # encoded length, positive Z and actual slope across X and Y.
+            assert pixels[:,:,0].min()>127
+            assert (np.ptp(pixels[:,:,1:3],axis=(0,1))>12).all(), name
+            assert np.allclose(np.linalg.norm(pixels.astype(np.float32)/127.5-1,axis=2),1.,atol=.008), name
+        else:
+            assert (np.ptp(pixels[:,:,:3],axis=(0,1))>8).all(), name
+        if name in ('FigFloor','Underfoot'):
             assert not pixels[[0,-1]].any() and not pixels[:,[0,-1]].any(), 'hard edge at plot boundary'
+
+
+def check_crowns(clusters):
+    """Every climbable trunk carries a scanned crown, joined near its top."""
+    joints = []
+    for asset,(level,_) in valley.scanned.Grove.cuts.items():
+        rows = np.concatenate(clusters[asset+'_trunk'])
+        foot = valley.scanned.load(asset)['trunk'][0]
+        ring = foot[abs(foot[:,1]-level) < .05*max(1.,level)]
+        middle = (ring.min(0)+ring.max(0))/2
+        joints.append(rows[:,:12].reshape(-1,3,4) @ np.array([middle[0],level,middle[2],1.]))
+        parts = [len(np.concatenate(clusters[asset+'_'+k])) for k in ('trunk','branch','leaves')]
+        assert len(set(parts)) == 1, (asset,'parts out of step',parts)
+    joints = np.concatenate(joints)
+    placed = np.concatenate(clusters['trunk'])
+    base, tall = placed[:,[3,7,11]], placed[:,5]*np.where(np.isin(np.arange(len(placed)),
+        np.arange(sum(map(len,clusters['trunk'][:4])))),5.,20.)
+    tree = cKDTree(np.column_stack([joints[:,[0,2]],joints[:,1]]))
+    gap, _ = tree.query(np.column_stack([base[:,[0,2]],base[:,1]+tall*1.08]))
+    print('Crown joints: furthest %.2f m from the top of its trunk'%gap.max())
+    assert (gap < .16*tall+.75).all(), 'Trunk without a crown'
 
 
 def read_bake(path, validate_plot=False):
@@ -78,9 +123,23 @@ def read_bake(path, validate_plot=False):
     assert number() == valley.seed
     for expected in (valley.spawn, valley.height, valley.water, valley.trees):
         assert blob() == expected.tobytes(), 'Gameplay record changed'
+    sheets = []
     for expected, _, _, _ in valley.ground:
-        p, *_ = mesh()
+        p, n, _, f = mesh()
         assert np.array_equal(p[:len(expected)], expected), 'Terrain changed'
+        a,b,d = p[f].transpose(1,0,2)
+        face = np.cross(b-a,d-a)
+        flat = abs(face[:,1]) > .02*np.linalg.norm(face,axis=1)
+        sheets.append((p[f][flat].mean(1),abs(face[flat,1])/2,np.sign(face[flat,1]),p[f][flat].reshape(-1,3)))
+    middle, area, facing, corners = [np.concatenate(v) for v in zip(*sheets)]
+    # One closed sheet over the whole map, all facing the same way.
+    assert abs(area.sum()-384.**2) < .5, 'Holes or overlaps in the ground'
+    assert abs(facing.sum()) == len(facing), 'Inverted ground'
+    offset = corners[:,1]-valley.floor_at(corners[:,0],corners[:,2])
+    assert abs(offset).max() < .0195, 'Ground too far from the walking surface'
+    if validate_plot:
+        assert abs(corners[:,1]-valley.surface_at(corners[:,0],corners[:,2])).max() < .0002, 'Relief mismatch'
+        print('Ground relief %.1f to %.1f mm over %d triangles'%(offset.min()*1000,offset.max()*1000,len(area)))
     river, *_ = mesh()
     flow, depth = array(2), array(4)
     assert np.array_equal(flow, valley.river[4])
@@ -107,9 +166,16 @@ def read_bake(path, validate_plot=False):
     if validate_plot:
         assert all(counts[k]==1 for k in ('figwood','figcord','figtwig','figform','figleaf','figfall'))
         check_plot_maps()
-    for kind in ('root','limb','crown'):
-        for a,b in zip(clusters['trunk'], clusters[kind], strict=True):
+    # The four small trunk prototypes come first and have no limbs of their own.
+    modern = 'jacaranda_tree_leaves' in clusters
+    for kind in ('root','limb') if modern else ('root','limb','crown'):
+        bare = 4 if modern and kind=='limb' else 0
+        fig = valley.trees[valley.kibale.fig,[0,2]]
+        for a,b in zip(clusters['trunk'][bare:], clusters[kind], strict=True):
+            # The fig in the study has buttresses of its own instead.
+            if modern and kind=='root': a = a[np.hypot(*(a[:,[3,11]]-fig).T) > .01]
             assert np.array_equal(a,b), f'{kind} detached from climbing trunk'
+    if modern: check_crowns(clusters)
     mats = {k:np.vstack(v) for k,v in clusters.items()}
     print(path.name, variants, 'meshes,', sum(counts.values()), 'instances,', len(valley.trees), 'climbing trees')
     print(sum(tris.values()),'source triangles shared across all instances')
@@ -140,7 +206,12 @@ if __name__ == '__main__':
     parser.add_argument('--old', type=Path)
     args = parser.parse_args()
     if not (valley.out/'scene.bin').exists():
+        # The committed sample predates the finer fallen blades and the two
+        # newest maps. Test it on its own terms.
         valley.out = valley.root/'tests/valley'
+        valley.kibale.fall_rows, valley.kibale.fall_cols = 12, 5
+        valley.surface_at = valley.floor_at
+        print('No local bake. Underfoot.png and Land.png are not tested.')
     print('Testing', valley.out)
     river, current = read_bake(valley.out/'scene.bin',validate_plot=True)
     shore_error(river)

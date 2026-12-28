@@ -6,13 +6,9 @@ The following maps come from [Poly Haven](https://polyhaven.com/license) under C
 - [forest_ground_04](https://polyhaven.com/a/forest_ground_04)
 - [forest_leaves_03](https://polyhaven.com/a/forest_leaves_03)
 - [mossy_rock](https://polyhaven.com/a/mossy_rock)
-- [fever_tree_bark](https://polyhaven.com/a/fever_tree_bark)
 - [lichen_rock](https://polyhaven.com/a/lichen_rock)
 - [moss_wood](https://polyhaven.com/a/moss_wood)
-- [tree_bark_03](https://polyhaven.com/a/tree_bark_03)
 - [bark_brown_02](https://polyhaven.com/a/bark_brown_02)
-- [bark_bluegum](https://polyhaven.com/a/bark_bluegum)
-- [japanese_hackberry_bark](https://polyhaven.com/a/japanese_hackberry_bark)
 - [dry_decay_leaves](https://polyhaven.com/a/dry_decay_leaves)
 - [river_small_rocks](https://polyhaven.com/a/river_small_rocks)
 - [fern_02](https://polyhaven.com/a/fern_02)
@@ -35,6 +31,19 @@ The riverbank uses these Poly Haven CC0 scans. The same downloader retrieves eac
 - [Nettle Plant](https://polyhaven.com/a/nettle_plant)
 - [Periwinkle Plant](https://polyhaven.com/a/periwinkle_plant)
 - [Shrub Sorrel 01](https://polyhaven.com/a/shrub_sorrel_01)
+
+The trees, young plants and their bark come from these Poly Haven CC0 models and scans. `tools/trees.py` reduces the geometry, which is stored in `assets/trees`.
+
+- [Tree Small 02](https://polyhaven.com/a/tree_small_02)
+- [Island Tree 01](https://polyhaven.com/a/island_tree_01)
+- [Jacaranda Tree](https://polyhaven.com/a/jacaranda_tree)
+- [Pachira Aquatica 01](https://polyhaven.com/a/pachira_aquatica_01)
+- [Calathea Orbifolia 01](https://polyhaven.com/a/calathea_orbifolia_01)
+- [Anthurium Botany 01](https://polyhaven.com/a/anthurium_botany_01)
+- [Shrub 01](https://polyhaven.com/a/shrub_01)
+- [Bark Platanus](https://polyhaven.com/a/bark_platanus)
+- [Eucalyptus Bark](https://polyhaven.com/a/eucalyptus_bark)
+- [Chinese Hackberry Bark](https://polyhaven.com/a/chinese_hackberry_bark)
 
 `tools/valley.py` extracts each mesh in local space, converts the normal maps to DirectX orientation and packs linear roughness and occlusion data for Unreal. Plant cutouts use the separate opacity or alpha map from each asset's download manifest. The plant forms are visual proxies for the forest habitat.
 
