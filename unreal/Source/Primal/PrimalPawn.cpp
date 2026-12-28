@@ -257,6 +257,10 @@ void APrimalPawn::BeginPlay()
     if (auto* Glass=Load(TEXT("M_Lens"))) Lens=UMaterialInstanceDynamic::Create(Glass,this);
     UE_LOG(LogTemp,Display,TEXT("PRIMAL camera materials sway=%d lens=%d"),int(SwayPattern!=nullptr),int(Lens!=nullptr));
     LookIndex=Review?0:1;
+    if (!GIsEditor)
+        if (auto* Settings=GEngine->GetGameUserSettings())
+            if (Settings->GetFrameRateLimit()>0) PlayLimit=FMath::RoundToInt(Settings->GetFrameRateLimit());
+    if (!Review) LoadSettings();
     FParse::Value(Args,TEXT("Look="),LookIndex);
     LookIndex=FMath::Clamp(LookIndex,0,FPrimalLook::Count-1);
     Scene=FPrimalLook::Preset(LookIndex);
@@ -275,14 +279,14 @@ void APrimalPawn::BeginPlay()
     // Leave editor viewports and scripted benchmarks alone.
     if (!GIsEditor && (!Review || FParse::Param(Args,TEXT("PlayLimit"))))
     {
-        if (auto* Settings=GEngine->GetGameUserSettings())
-            if (Settings->GetFrameRateLimit()>0) PlayLimit=FMath::RoundToInt(Settings->GetFrameRateLimit());
         if (!FParse::Param(Args,TEXT("Uncapped"))) GEngine->SetMaxFPS(PlayLimit);
         else PlayLimit=0;
         UE_LOG(LogTemp,Display,TEXT("PRIMAL gameplay limit %d"),PlayLimit);
     }
     ResetPlayer();
+    OpenInterface();
     if (!Review && FParse::Param(Args,TEXT("FigStart"))) FigPortrait();
+    else if (!Review && !FParse::Param(Args,TEXT("SkipTitle"))) ShowTitle();
     UE_LOG(LogTemp,Display,TEXT("PRIMAL READY seed=%d bones=%d trunks=%d"),Valley->Seed,Pose.Num(),Valley->Trees.Num());
 }
 
@@ -349,7 +353,7 @@ void APrimalPawn::ApplyLook()
     PP.FilmShoulder=Scene.Shoulder;
     PP.FilmGrainIntensity=Scene.Grain;
     PP.SceneFringeIntensity=Scene.Fringe;
-    PP.MotionBlurAmount=Scene.Blur;
+    PP.MotionBlurAmount=UI.MotionBlur?Scene.Blur:0;
     const FPostProcessSettings Plain;
     const FLinearColor Amber=FMath::Lerp(FLinearColor::White,FLinearColor(1.42f,.90f,.58f),Scene.Halo);
     PP.Bloom3Tint=Plain.Bloom3Tint*Amber;
@@ -358,10 +362,10 @@ void APrimalPawn::ApplyLook()
     FollowFocus();
 }
 
-void APrimalPawn::NextLook()
+void APrimalPawn::SetLook(int Look)
 {
     const float Before=Scene.Exposure;
-    LookIndex=(LookIndex+1)%FPrimalLook::Count;
+    LookIndex=Look;
     Scene=FPrimalLook::Preset(LookIndex);
     Scene.Parse(FCommandLine::Get());
     ApplyLook();
@@ -418,17 +422,6 @@ const TCHAR* APrimalPawn::GraphicsName() const
     if (Graphics==EPrimalGraphics::Cinematic) return TEXT("Cinematic");
     if (Graphics==EPrimalGraphics::High) return TEXT("High");
     return TEXT("Balanced");
-}
-
-void APrimalPawn::CycleGraphics()
-{
-    switch (Graphics)
-    {
-    case EPrimalGraphics::Balanced: Graphics=EPrimalGraphics::High; break;
-    case EPrimalGraphics::High: Graphics=EPrimalGraphics::Cinematic; break;
-    case EPrimalGraphics::Cinematic: Graphics=EPrimalGraphics::Balanced; break;
-    }
-    ApplyRendering();
 }
 
 void APrimalPawn::ApplyRendering()
@@ -559,23 +552,10 @@ void APrimalPawn::SetupPlayerInputComponent(UInputComponent* Input)
     Input->BindKey(EKeys::P,IE_Pressed,this,&APrimalPawn::ToggleMenu);
 }
 
-void APrimalPawn::ToggleMenu()
-{
-    if (Photo) { TogglePhoto(); return; }
-    Menu=!Menu;
-    QuitHeld=0;
-    if (auto* PC=Cast<APlayerController>(Controller))
-    {
-        PC->SetShowMouseCursor(Menu);
-        if (Menu) PC->SetInputMode(FInputModeGameAndUI());
-        else PC->SetInputMode(FInputModeGameOnly());
-    }
-}
-
 void APrimalPawn::FigPortrait()
 {
     if (Photo) TogglePhoto();
-    if (Menu) ToggleMenu();
+    Menu=false;
     ResetPlayer();
     Clock=0.;
     Pos=Valley->Spawn+FVector(405,208,0);
@@ -685,91 +665,89 @@ void APrimalPawn::Tick(float Dt)
     if (!PC) return;
     auto Press=[PC](FKey Key){ return PC->WasInputKeyJustPressed(Key); };
     auto Down=[PC](FKey Key){ return PC->IsInputKeyDown(Key); };
-    if (Menu)
-    {
-        if (Press(EKeys::L)) { FigPortrait(); return; }
-        if (!GIsEditor && Press(EKeys::G)) CycleGraphics();
-        if (Press(EKeys::T)) NextLook();
-        if (!GIsEditor && Press(EKeys::F))
-        {
-            PlayLimit=PlayLimit==60?90:PlayLimit==90?120:PlayLimit==120?0:60;
-            GEngine->SetMaxFPS(PlayLimit);
-        }
-        int Choice=Press(EKeys::One)?0:Press(EKeys::Two)?1:Press(EKeys::Three)?2:-1;
-        if (Choice>=0 && Choice!=ChimpIndex && SelectChimp(Choice))
-        {
-            Animate(0,0);
-            Focus=Pos+FVector(0,0,84*BodyScale);
-            Boom=Zoom*BodyScale;
-            Camera(0);
-        }
-        if (Press(EKeys::R)) { ResetPlayer(); ToggleMenu(); }
-        else if (Press(EKeys::Enter)||Press(EKeys::LeftMouseButton)) ToggleMenu();
-        QuitHeld=Down(EKeys::Q)?QuitHeld+Dt:0;
-        if (QuitHeld>.55) UKismetSystemLibrary::QuitGame(this,PC,EQuitPreference::Quit,false);
-        return;
-    }
-    if (Press(EKeys::T)) NextLook();
-    if (Press(EKeys::F6)) { TogglePhoto(); return; }
+    static const bool Script=FParse::Param(FCommandLine::Get(),TEXT("InputStudy"));
+    if (Script) InputStudy(PC);
+    ReadPad(PC);
+    if (Press(EKeys::Gamepad_Special_Right)) ToggleMenu();
+    TickInterface(PC,Dt);
+    static const bool Study=FParse::Param(FCommandLine::Get(),TEXT("MenuStudy"));
+    if (Study) { MenuStudy(Dt); return; }
+    if (Menu) { TickMenu(PC,Dt); return; }
+    if (Press(EKeys::T) || Press(EKeys::Gamepad_FaceButton_Top) && !Photo || Press(EKeys::Gamepad_RightShoulder) && Photo) { SetLook((LookIndex+1)%FPrimalLook::Count); SaveSettings(); }
+    const double Turn=.01*UI.MouseSpeed, Rise=UI.InvertMouse?-Turn:Turn;
+    // Pushing the stick up raises the camera, which is what players expect of
+    // it here. The mouse keeps its own direction and its own setting.
+    // Fine near the centre and quick at the edge, in degrees for this frame.
+    const FVector2D Glide=Gamepad.Look*Gamepad.Look.Size()*(.01*UI.StickSpeed*FMath::Min(.1f,Dt))*FVector2D(190,UI.InvertStick?120:-120);
+    if (Press(EKeys::F6) || Press(EKeys::Gamepad_Special_Left) || Photo && Press(EKeys::Gamepad_FaceButton_Right)) { TogglePhoto(); return; }
     if (Photo)
     {
         float X,Y;
         PC->GetInputMouseDelta(X,Y);
         const double Scale=PhotoLens/68.;
-        if (Down(EKeys::RightMouseButton))
+        if (Down(EKeys::RightMouseButton) || Down(EKeys::Gamepad_LeftShoulder))
         {
-            PhotoYaw=FRotator::NormalizeAxis(PhotoYaw+X*.17*Scale);
-            PhotoTilt=FMath::Clamp(PhotoTilt+Y*.17*Scale,-130.,130.);
+            PhotoYaw=FRotator::NormalizeAxis(PhotoYaw+(X*.17*Turn+.5*Glide.X)*Scale);
+            PhotoTilt=FMath::Clamp(PhotoTilt+(Y*.17*Rise+.5*Glide.Y)*Scale,-130.,130.);
         }
         else
         {
-            PhotoOrbit.Yaw+=X*.16*Scale;
-            PhotoOrbit.Pitch=FMath::Clamp(PhotoOrbit.Pitch+Y*.16*Scale,-84.,85.);
+            PhotoOrbit.Yaw+=(X*.16*Turn+.6*Glide.X)*Scale;
+            PhotoOrbit.Pitch=FMath::Clamp(PhotoOrbit.Pitch+(Y*.16*Rise+.6*Glide.Y)*Scale,-84.,85.);
         }
-        PhotoExposureSteps=FMath::Clamp(PhotoExposureSteps+int(Press(EKeys::X))-int(Press(EKeys::Z)),-9,9);
-        if (Press(EKeys::R)) { PhotoYaw=PhotoTilt=PhotoPan=PhotoHeight=0; PhotoExposureSteps=0; }
+        PhotoExposureSteps=FMath::Clamp(PhotoExposureSteps+int(Press(EKeys::X)||Press(EKeys::Gamepad_DPad_Right))-int(Press(EKeys::Z)||Press(EKeys::Gamepad_DPad_Left)),-9,9);
+        if (Press(EKeys::R) || Press(EKeys::Gamepad_RightThumbstick)) { PhotoYaw=PhotoTilt=PhotoPan=PhotoHeight=0; PhotoExposureSteps=0; }
         auto LensAngle=[](double Mm){ return FMath::RadiansToDegrees(2.*FMath::Atan(18./Mm)); };
-        const int Scroll=int(Press(EKeys::MouseScrollDown))-int(Press(EKeys::MouseScrollUp));
+        const double Scroll=int(Press(EKeys::MouseScrollDown))-int(Press(EKeys::MouseScrollUp))+
+            12.*FMath::Min(.06f,Dt)*(int(Down(EKeys::Gamepad_DPad_Down))-int(Down(EKeys::Gamepad_DPad_Up)));
         PhotoLens=FMath::Clamp(PhotoLens+FMath::Min(3.,.066*PhotoLens)*Scroll,LensAngle(200.),94.);
         if (Press(EKeys::One)) PhotoLens=LensAngle(85.);
         if (Press(EKeys::Two)) PhotoLens=LensAngle(135.);
         if (Press(EKeys::Three)) PhotoLens=LensAngle(200.);
-        if (Press(EKeys::V))
+        if (Press(EKeys::V) || Press(EKeys::Gamepad_FaceButton_Top))
         {
             const float Current=View->PostProcessSettings.DepthOfFieldFstop;
             PhotoAperture=Current>=11.f?2.8f:Current>=8.f?11.f:Current>=5.6f?8.f:Current>=4.f?5.6f:4.f;
             PhotoSharp=false;
         }
         const double Travel=FMath::Min(.06f,Dt)*Scale*PhotoDistance;
-        PhotoDistance=FMath::Clamp(PhotoDistance+Travel*(Down(EKeys::S)-Down(EKeys::W)),70.,Fly?8500.:1100.);
-        PhotoHeight=FMath::Clamp(PhotoHeight+.42*Travel*(Down(EKeys::E)-Down(EKeys::Q)),-180.,Fly?5000.:550.);
-        PhotoPan=FMath::Clamp(PhotoPan+.42*Travel*(Down(EKeys::D)-Down(EKeys::A)),Fly?-4000.:-400.,Fly?4000.:400.);
-        if (Press(EKeys::F)) PhotoSharp=!PhotoSharp;
+        PhotoDistance=FMath::Clamp(PhotoDistance+Travel*(Down(EKeys::S)-Down(EKeys::W)-Gamepad.Move.Y),70.,Fly?8500.:1100.);
+        PhotoHeight=FMath::Clamp(PhotoHeight+.42*Travel*(Down(EKeys::E)-Down(EKeys::Q)+Gamepad.Lift),-180.,Fly?5000.:550.);
+        PhotoPan=FMath::Clamp(PhotoPan+.42*Travel*(Down(EKeys::D)-Down(EKeys::A)+Gamepad.Move.X),Fly?-4000.:-400.,Fly?4000.:400.);
+        if (Press(EKeys::F) || Press(EKeys::Gamepad_FaceButton_Left)) PhotoSharp=!PhotoSharp;
         PhotoCamera();
-        if (Press(EKeys::F7)) SavePhoto();
+        if (Press(EKeys::H) || Press(EKeys::Gamepad_LeftThumbstick)) UI.PhotoPanel=!UI.PhotoPanel;
+        if (Press(EKeys::F7) || Press(EKeys::Gamepad_FaceButton_Bottom)) { SavePhoto(); UI.Saved=2; }
         return;
     }
-    if (Press(EKeys::F9)) { Fly=!Fly; Time=0; }
+    if (Press(EKeys::F9) || Press(EKeys::Gamepad_DPad_Left)) { Fly=!Fly; Time=0; }
     if (Press(EKeys::F11)) PC->ConsoleCommand(TEXT("fullscreen"));
     Dt=FMath::Min(.1f,Dt);
-    Intro-=Dt;
     LookShown-=Dt;
     if (!Fly)
     {
         float X,Y;
         PC->GetInputMouseDelta(X,Y);
-        if (X||Y)
+        if (X || Y || !Glide.IsZero())
         {
-            Yaw+=X*.18;
-            Pitch=FMath::Clamp(Pitch-Y*.15,-47.,69.);
+            Yaw+=X*.18*Turn+Glide.X;
+            Pitch=FMath::Clamp(Pitch-Y*.15*Rise-Glide.Y,-47.,69.);
             Delay=2;
         }
         if (Press(EKeys::MouseScrollUp)) Zoom=FMath::Max(155.,Zoom-40);
         if (Press(EKeys::MouseScrollDown)) Zoom=FMath::Min(780.,Zoom+40);
+        const double Dolly=420.*Dt*(int(Down(EKeys::Gamepad_DPad_Down))-int(Down(EKeys::Gamepad_DPad_Up)));
+        if (Dolly!=0) Zoom=FMath::Clamp(Zoom+Dolly,155.,780.);
+        // The length of the stick sets the pace. Keys are a full tilt, and
+        // Ctrl eases them to a stroll.
         FVector Stick(Down(EKeys::W)-Down(EKeys::S),Down(EKeys::D)-Down(EKeys::A),0);
+        if (Down(EKeys::LeftControl) || Down(EKeys::RightControl)) Stick=Stick.GetClampedToMaxSize(1)*.4;
+        Stick=(Stick+FVector(Gamepad.Move.Y,Gamepad.Move.X,0)).GetClampedToMaxSize(1);
+        const bool Run=Down(EKeys::LeftShift) || Down(EKeys::RightShift) || Down(EKeys::Gamepad_RightTrigger) || Gamepad.Run;
+        const bool Leap=Press(EKeys::SpaceBar) || Press(EKeys::Gamepad_FaceButton_Bottom);
         int Steps=FMath::Max(1,FMath::CeilToInt(Dt*60));
         for (int I=0;I<Steps;++I)
-            Advance(Dt/Steps,Stick,Down(EKeys::LeftShift)||Down(EKeys::RightShift),I==0 && Press(EKeys::SpaceBar));
+            Advance(Dt/Steps,Stick,Run,I==0 && Leap);
     }
     Camera(Dt);
 }
@@ -926,51 +904,10 @@ void APrimalPawn::Camera(double Dt)
 void APrimalHUD::DrawHUD()
 {
     Super::DrawHUD();
+    // The menus and the display are drawn by PrimalMenu.cpp. This is only the
+    // tint under water for a level without the baked lens.
     auto* P=Cast<APrimalPawn>(GetOwningPawn());
-    if (!P || !P->Valley || P->Photo || (P->Review && !P->Menu)) return;
-    float W=Canvas->SizeX,H=Canvas->SizeY,Scale=FMath::Min(W/1200.f,H/720.f);
-    auto Line=[&](FString Message,float Y,float Size)
-    {
-        float Xs,Ys;
-        GetTextSize(Message,Xs,Ys,GEngine->GetLargeFont(),Scale*Size);
-        DrawText(Message,FLinearColor::Black,(W-Xs)/2+1,Y*H+2,GEngine->GetLargeFont(),Scale*Size);
-        DrawText(Message,FLinearColor(.98f,.92f,.78f),(W-Xs)/2,Y*H,GEngine->GetLargeFont(),Scale*Size);
-    };
-    FVector At=P->View->GetComponentLocation();
-    if (!P->Lens && At.Z<P->Valley->River(At)) DrawRect(FLinearColor(.01f,.18f,.16f,.46f),0,0,W,H);
-    if (P->Menu)
-    {
-        DrawRect(FLinearColor(.006f,.024f,.019f,.76f),0,0,W,H);
-        Line(TEXT("P R I M A L"),.22f,1.6f);
-        Line(TEXT("WASD   Move       Shift   Sprint       Space   Jump / release"),.37f,.86f);
-        Line(TEXT("Mouse   Look       Wheel   Zoom       F9   Flythrough       F11   Fullscreen"),.43f,.86f);
-        Line(TEXT("Move into a trunk to climb.   W / S   Up / down    A / D   Circle    Shift   Climb faster"),.49f,.81f);
-        if (P->Western())
-            Line(FString::Printf(TEXT("%s       %s       %s"),P->ChimpIndex==0?TEXT("[1  Male]"):TEXT("1  Male"),
-                P->ChimpIndex==1?TEXT("[2  Female]"):TEXT("2  Female"),P->ChimpIndex==2?TEXT("[3  Juvenile]"):TEXT("3  Juvenile")),.56f,.90f);
-        if (!GIsEditor)
-        {
-            const FString Limit=P->PlayLimit?FString::Printf(TEXT("%d fps"),P->PlayLimit):TEXT("Uncapped");
-            Line(FString::Printf(TEXT("F   Frame limit    %s         G   Graphics    %s         T   Look    %s"),*Limit,
-                P->GraphicsName(),FPrimalLook::Name(P->LookIndex)),.70f,.82f);
-        }
-        Line(TEXT("F6   Photo mode       Wheel   Lens       1 / 2 / 3   85 / 135 / 200 mm"),.78f,.77f);
-        Line(TEXT("In photo mode      WASD   Move camera       Q / E   Lower / raise       V   Aperture"),.835f,.73f);
-        Line(TEXT("Right mouse   Aim     F   Focus     Z / X   Exposure     R   Recenter     F7   Save"),.89f,.73f);
-        Line(TEXT("R   River start      L   Fig portrait      Enter   Resume      Hold Q   Quit"),.63f,.86f);
-    }
-    else
-    {
-        if (P->LookShown>0) Line(FPrimalLook::Name(P->LookIndex),.85f,.96f);
-        if (P->Fly) Line(TEXT("F9    Return to chimp"),.91f,.82f);
-        else if (P->Climbing()) Line(P->Mode==EPrimalMotion::Climb?
-            TEXT("W / S   Climb      A / D   Traverse      Shift   Climb faster      Space   Push off"):
-            TEXT("W / S   Climb      A / D   Traverse      Space   Push off"),.91f,.82f);
-        else if (P->Intro>0) Line(TEXT("WASD   Move       Shift   Sprint       Space   Jump       Push into a trunk to climb       T   Look       P   Menu"),.91f,.76f);
-        if (!P->Fly && P->Energy<.995f)
-        {
-            DrawRect(FLinearColor(0,0,0,.6f),30,30,180*Scale,5*Scale);
-            DrawRect(FLinearColor(.98f,.74f,.36f),30,30,180*Scale*P->Energy,5*Scale);
-        }
-    }
+    if (!P || !P->Valley || P->Photo || P->Review || P->Lens) return;
+    const FVector At=P->View->GetComponentLocation();
+    if (At.Z<P->Valley->River(At)) DrawRect(FLinearColor(.01f,.18f,.16f,.46f),0,0,Canvas->SizeX,Canvas->SizeY);
 }

@@ -4,6 +4,7 @@
 #include "GameFramework/Pawn.h"
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/HUD.h"
+#include "PrimalMenu.h"
 #include "PrimalPawn.generated.h"
 
 class APrimalForest;
@@ -91,6 +92,7 @@ class APrimalPawn : public APawn
 public:
     APrimalPawn();
     virtual void BeginPlay() override;
+    virtual void EndPlay(const EEndPlayReason::Type Reason) override;
     virtual void Tick(float Dt) override;
     virtual void SetupPlayerInputComponent(UInputComponent* Input) override;
     UPROPERTY(VisibleAnywhere) TObjectPtr<UPoseableMeshComponent> Body;
@@ -104,22 +106,45 @@ public:
     bool Climbing() const { return Mode==EPrimalMotion::Climb || Mode==EPrimalMotion::Rock; }
     bool Airborne() const { return Mode==EPrimalMotion::Jump || Mode==EPrimalMotion::Fall; }
     bool Menu=false, Fly=false, Review=false, Photo=false;
-    double Energy=1, Intro=9;
+    double Energy=1;
     int ChimpIndex=-1;
     int PlayLimit=60;
     const TCHAR* GraphicsName() const;
     int LookIndex=0;
     double LookShown=0;
     bool Western() const { return ChimpIndex>=0; }
+    // State of the menus and the display. See PrimalMenu.cpp.
+    FPrimalInterface UI;
+    FPrimalPad Gamepad;
+    void MenuRows(TArray<FPrimalRow>& Rows) const;
+    FString MenuNote(EPrimalItem Item) const;
+    FString PhotoSettings() const;
+    bool OutOfBreath() const { return Tired; }
 private:
     bool SelectChimp(int Choice);
     double BodyScale=1;
     void ToggleMenu();
+    void OpenInterface();
+    void ShowTitle();
+    void ShowPage(EPrimalPage Page);
+    void MenuChoose(EPrimalItem Item);
+    void MenuChange(EPrimalItem Item,int Step);
+    void MenuView(double Dt);
+    void MenuStudy(double Dt);
+    void PortraitCamera(double Dt);
+    void TickInterface(class APlayerController* PC,double Dt);
+    void TickMenu(class APlayerController* PC,double Dt);
+    EPrimalHint CurrentHint() const;
+    // Controller and scripted input. See PrimalInput.cpp.
+    void ReadPad(class APlayerController* PC);
+    FIntPoint MenuStep(class APlayerController* PC,double Dt);
+    void InputStudy(class APlayerController* PC);
+    void LoadSettings();
+    void SaveSettings() const;
     EPrimalGraphics Graphics=EPrimalGraphics::Balanced;
-    void CycleGraphics();
     void ApplyRendering();
     void ApplyLook();
-    void NextLook();
+    void SetLook(int Look);
     void FollowFocus();
     void WetLens(double Dt);
     UPROPERTY() TObjectPtr<class UMaterialInterface> SwayPattern;
@@ -200,5 +225,4 @@ private:
     TArray<FRouteSample> RouteSamples;
     int32 SwimFrames=0;
     double NoseClearance=0, PeakWet=0, CrownWet=0;
-    double QuitHeld=0;
 };
