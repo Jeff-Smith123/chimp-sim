@@ -251,7 +251,7 @@ private:
     FVector HangPivot=FVector::ZeroVector, HangBob=FVector::ZeroVector, HangSpeed=FVector::ZeroVector, HangFrom=FVector::ZeroVector, HangSlip=FVector::ZeroVector, HangPrior=FVector::ZeroVector, HangAside=FVector::RightVector;
     FVector FlingFrom=FVector::ZeroVector, FlingTo=FVector::ZeroVector;
     double FlingLeft=0, FlingTime=.13;
-    double HangPass=1, HangPassTime=.2;
+    double HangWait=0, HangPass=1, HangPassTime=.2;
     FQuat HangGripFrom=FQuat::Identity;
     // How freely it can climb on below a limb, from 0 to 1.
     double ClimbRoom=1, ClimbStuck=0, ClimbSide=0;

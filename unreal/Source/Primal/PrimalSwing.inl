@@ -132,6 +132,7 @@ void APrimalPawn::StartHang(int32 Limb,double Travel,int Hand)
     HangReach=0;
     CatchGoal=INDEX_NONE;
     HangDone=false;
+    HangWait=0;
     ++HangHolds;
 }
 
@@ -158,6 +159,7 @@ void APrimalPawn::HangSwing(double Dt,FVector Wish,bool Run,bool Jump,bool Grab)
     double Further=HangAt[K];
     const bool Led=Going && NextHold(Beyond,Further,Way,45.*S);
     if (Led || !Going) HangDone=false;
+    if (!Led) HangWait=HangDone?HangWait+Dt:0.;
     const bool Resting=Holds[0].Locked && Holds[1].Locked && !Led;
     if (Resting) HangSettled=true;
 
@@ -169,7 +171,7 @@ void APrimalPawn::HangSwing(double Dt,FVector Wish,bool Run,bool Jump,bool Grab)
     HangPass=FMath::Min(1.,HangPass+Dt/HangPassTime);
     const double Passed=FMath::SmoothStep(0.,1.,HangPass);
     // It pulls itself up a little to reach far ahead.
-    const double Long=HangLength(Here.Radius)-9.*S*(Going?FMath::SmoothStep(.55,1.,HangReach):0.);
+    const double Long=HangLength(Here.Radius)-S*(Going?9.*FMath::SmoothStep(.55,1.,HangReach)+26.*FMath::Min(1.,HangWait):0.);
     // The arms brake hard, but only its weight pulls them straight.
     HangGive+=FMath::Clamp(330.*(Long-HangRope)-34.*HangGive,-9000.,1800.)*Dt;
     HangRope+=HangGive*Dt;
@@ -183,7 +185,7 @@ void APrimalPawn::HangSwing(double Dt,FVector Wish,bool Run,bool Jump,bool Grab)
     {
         const double Along=HangSpeed|Way;
         // Where there is no further hold it works up a swing instead.
-        if (Along<Fastest && (Led || (Along>-15. && !HangDone))) Pull+=Way*(Run?620.:400.)*S;
+        if (Along<Fastest && Along>-15. && !HangDone) Pull+=Way*(Run?620.:400.)*S;
         Pull-=(HangSpeed-Way*Along)*2.6;
     }
     // A push to the side builds the swing up, in time with it.
@@ -239,8 +241,8 @@ void APrimalPawn::HangSwing(double Dt,FVector Wish,bool Run,bool Jump,bool Grab)
     double Travel=HangAt[K];
     if (Going)
     {
-        const double Step=FMath::Clamp(2.*Pass+15.*S,.45*Reachable,1.1*Reachable);
-        Onwards=NextHold(Next,Travel,Way,Step);
+        const double Step=FMath::Clamp(2.*Pass+15.*S,.45*Reachable,1.1*Reachable)*(1.-.35*FMath::Min(1.,HangWait));
+        Onwards=NextHold(Next,Travel,Way,Step) || NextHold(Next,Travel,Way,45.*S);
         if (Holds[Other].Locked && Onwards && HangPass>.75 && (X>-.45*Wide || (Valley->LimbAt(HangOn[Other],HangAt[Other]).Middle-HangBob).Size2D()>.62*HangRope))
         {
             Holds[Other].Locked=false;
@@ -287,12 +289,14 @@ void APrimalPawn::HangSwing(double Dt,FVector Wish,bool Run,bool Jump,bool Grab)
         const FVector Up=HangHook(Ahead.Limb,Ahead.Travel,HangAside)-HangBob;
         const double Longest=HangLength(Ahead.Radius);
         const bool Within=Up.Size()<1.07*Longest && Up.Size2D()<.73*Longest;
+        // Where the wood climbs it pulls itself up, and takes a shorter step.
+        if (HangReach>=1. && Onwards) HangWait+=1.4*Dt;
         if (Onwards && Within && HangReach>.9 && X>0. && (V<=35.*S || X>=.97*.5*Reachable))
         {
             HangHold(Other,0);
             Holds[Other].Locked=true;
             HangHand=Other;
-            HangReach=0;
+            HangReach=HangWait=0;
             HangPrior=HangPivot;
             HangPivot=HangHook(Ahead.Limb,Ahead.Travel,HangAside);
             HangPass=0;
@@ -306,6 +310,8 @@ void APrimalPawn::HangSwing(double Dt,FVector Wish,bool Run,bool Jump,bool Grab)
     if (Valley->HeightAt(Pos)>Pos.Z+12.*S) { KeepEnds(); HangShift=1; Mode=EMove::Idle; Pos.Z=Valley->HeightAt(Pos); Cooldown=.4; return; }
     if (Jump) LetGo(Push>.1?Wish.GetSafeNormal():Way,false);
     else if (Grab) StartTurnover(true);
+    // Nothing left to reach: up on top, where it can walk on or leap.
+    else if (Going && HangWait>(HangDone?.8:2.6)) StartTurnover(true);
     // From the last hold over to the trunk that it swings at.
     else if (Going && !Led && V>0. && X>-10.*S && GrabTrunk(Way,Run)) return;
     // At the end of the wood it flings itself across to the next limb.
