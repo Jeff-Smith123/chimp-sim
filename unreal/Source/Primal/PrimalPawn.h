@@ -220,7 +220,7 @@ private:
     void SeatedHand(int I,double Seat,FVector& Pad,FQuat& Grip);
     FVector AirLimb(int I,double Dt);
     FVector LiftFrom[4], Bound[4], Shown[4], AirPad[4];
-    double Swing[4]={}, Overreach[4]={}, RollOff[4]={}, Touching[4]={}, Late[4]={};
+    double Swing[4]={}, Overreach[4]={}, Reached[4]={}, RollOff[4]={}, Touching[4]={}, Late[4]={};
     bool Waiting[4]={}, Early[4]={}, WasGrounded=false, Striding=false;
     // Body response: acceleration, turning in rad/s and the give of the limbs.
     double Surge=0, LastAlong=0, TurnRate=0, LastHeading=0, Dip=0, DipSpeed=0, AirTime=0, AirLift=0, AirPitch=0;

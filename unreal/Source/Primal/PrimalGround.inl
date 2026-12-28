@@ -99,6 +99,10 @@ APrimalPawn::FStep APrimalPawn::StepLimb(int I,double Dt,const FStride& Gait,FVe
     if (T<LastCycle[I] || (Gait.Moving && !Striding)) Waiting[I]=false;
     // Where a planted pad should be by now, relative to the moving body.
     const double Reach=Gait.Travel*(Gait.Duty*.5-FMath::Min(T,Gait.Duty));
+    // How far the pad will be out of reach by the end of this frame, from its
+    // last two. Reading only the last one would drag it for a frame first.
+    const double Strain=Overreach[I]+FMath::Max(0.,Overreach[I]-Reached[I]);
+    Reached[I]=Overreach[I];
     if (Planted[I])
     {
         const FVector Held=Actor.InverseTransformPosition(Anchors[I]);
@@ -117,8 +121,8 @@ APrimalPawn::FStep APrimalPawn::StepLimb(int I,double Dt,const FStride& Gait,FVe
             const FVector Stray=Held-Track-Gait.Forward*Reach;
             const double Along=Stray|Gait.Forward;
             const double Beside=(Stray-Gait.Forward*Along).Size2D();
-            const bool Lost=Overreach[I]>0. || Beside>19. || FMath::Abs(Along)>42.;
-            if (!Leave && Lost && (Lifted<2 || Overreach[I]>2.)) Leave=Early[I]=true;
+            const bool Lost=Strain>0. || Beside>19. || FMath::Abs(Along)>42.;
+            if (!Leave && Lost && (Lifted<2 || Strain>2.)) Leave=Early[I]=true;
         }
         else if (!Seated)
         {

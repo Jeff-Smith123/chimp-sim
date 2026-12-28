@@ -129,7 +129,7 @@ static void Measure(APrimalPawn* P)
 static int Trace(APrimalPawn* P,const std::string& Scene)
 {
     Play(P,Scene,[&](int F){
-        std::printf("%4d S=%5.1f ph=%.2f g=%.2f hipz=%5.1f comp=%4.1f dip=%4.1f surge=%5.2f |",F,P->Speed.Size(),P->Phase,P->Gallop,P->Pose[P->Id.FindChecked("hips")].P.Z,P->BodyCompression,P->Dip,P->Surge);
+        std::printf("%4d %s S=%5.1f ph=%.2f g=%.2f hipz=%5.1f comp=%4.1f dip=%4.1f surge=%5.2f |",F,(const char*[]){"idle","walk","run","jump","fall","climb","rock","swim"}[int(P->Mode)],P->Speed.Size(),P->Phase,P->Gallop,P->Pose[P->Id.FindChecked("hips")].P.Z,P->BodyCompression,P->Dip,P->Surge);
         for (int I=0;I<4;++I){ const FVector L=P->Actor.InverseTransformPosition(P->Shown[I]); std::printf(" %c%c U=%.2f T=%.2f x=%5.1f o=%5.1f",P->Planted[I]?'P':'-',P->Waiting[I]?'w':P->Early[I]?'e':' ',P->Swing[I],P->LastCycle[I],L.X,P->Overreach[I]); }
         std::printf("\n"); });
     return 0;
