@@ -36,6 +36,54 @@ def buttress(m,angle,r,height,length,rnd,colour):
     shade=np.clip(.75+pts[:,:,1]*.37,.38,1.)*colour
     m.grid(pts,n,tex,shade[:,:,None]*[1,1,1,1])
 
+def runner(m,path,top,wide,colour,phase):
+    """A root lying on the soil: a low, uneven back whose flanks go under.
+    `path` is its line on the ground, `top` the height of its back."""
+    ahead=normalize(np.gradient(path,axis=0))
+    across=normalize(np.cross(up,ahead))
+    t=np.linspace(0,1,len(path))[:,None]
+    u=np.linspace(-1,1,15)[None,:]
+    # Two or three strands fused into one root, so its back is never round.
+    strands=.13*np.cos(u*7.4+3.1*t+phase)+.07*np.cos(u*13.+phase*2.-6.*t)
+    rise=(1.-abs(u)**2.3)*(1.+strands)-.5*abs(u)**5-.24*abs(u+.35*np.sin(phase))**2
+    top=top[:,None]
+    y=np.where(top>0,top,0)*rise+np.minimum(top,0)-(.10+.45*wide[:,None])*abs(u)**3
+    spread=wide[:,None]*(u+.10*np.sin(5*t+phase+u*2.))
+    pts=path[:,None,:]+spread[:,:,None]*across[:,None,:]+up*y[:,:,None]
+    n=normalize(np.cross(np.gradient(pts,axis=0),np.gradient(pts,axis=1)))
+    if n[1,7,1]<0:n=-n
+    along=np.r_[0,np.cumsum(np.linalg.norm(np.diff(path,axis=0),axis=1))][:,None]
+    tex=np.stack([spread/1.5+.41*phase,np.broadcast_to(along/1.5,spread.shape)],2)
+    # Damp soil has stained the flanks. The back is worn paler.
+    shade=np.clip(.47+.46*rise+.5*strands,.33,1.)*colour
+    m.grid(pts,n,tex,shade[:,:,None]*[1,.99,.97,1])
+
+def surface_roots(m,angles,lengths,base,colour,rng):
+    """Roots of a tree without buttresses. Each flares out of the bole, winds
+    over the soil, forks and sinks. A root meets the bole as a fold in it."""
+    r=rng.uniform
+    for angle,length in zip(angles,lengths):
+        phase=r(0,tau)
+        t=np.linspace(0,1,21)
+        length=length*r(.95,1.5)
+        v,s=radial(angle),radial(angle+tau/4)
+        sway=base*(r(-1.,1.)*t**1.6+.30*t*np.sin(6.5*t+phase))
+        path=v*(base*.60+t*length)[:,None]+s*sway[:,None]
+        flare=(1-t)**4.2
+        top=base*(r(1.1,2.)*flare+.27*(1-t)**.7+.05*np.sin(11*t+phase)*t*(1-t)*4)-.72*t**5
+        wide=base*(.15*flare+.27*(1-t)**.9+.05)
+        runner(m,path,top,wide,colour,phase)
+        for j in range(int(rng.integers(1,3))):
+            k=int(rng.integers(5,12))
+            turn=(-1)**j*r(.45,.95)
+            w=v*np.cos(turn)+s*np.sin(turn)
+            q=np.linspace(0,1,15)
+            reach=length*r(.35,.7)
+            # Leaves along its parent, from inside it.
+            arm=path[k-1]+(v*(1-q)[:,None]**2*.5+w)*(q*reach)[:,None]+s*(base*.12*np.sin(7*q+phase)*q)[:,None]
+            low=(top[k-1]*.86)*(1-q)**1.3+base*.10*(1-q)**.5*np.minimum(1,q*5)-.60*q**4
+            runner(m,arm,low,wide[k-1]*(.12+.68*(1-q)),colour,phase+1.7*j+1.)
+
 # Thickness of a trunk along its twenty clear metres and into the crown.
 girth=([-1,0,1,2.5,6,11,16,19,21.5,23.65,25.84],
        [1.4,1.19,1.07,1.,.989,.98,.965,.938,.72,.42,.06])
@@ -223,15 +271,16 @@ def tree(Model,small,idx,seed):
         return up*y+base*(bend*(.08*np.sin(k*6)+max(0,k-.89)**2*11)+trunk_twist*.052*np.sin(k*9))
     rings=bole(wood,h,base,centre,colour,idx,small)
     n=int(rnd.integers(4,8))
+    bearings,lengths=[],[]
     for j in range(n):
         a=tau*j/n+r(-.25,.25)
         length=r(1.65,4.25)*base
         if not small and style!=1:
             buttress(detail,a,base,r(1.8,5.25),length,rnd,colour)
         else:
-            v=radial(a)
-            detail.tube([up*base*1.8+v*base*.65,v*base+up*base*.43,
-                         v*length*.78,v*length-up*.74],base*np.array([.22,.38,.156,.014]),14,colour,.08,smooth=20)
+            bearings.append(a)
+            lengths.append(length)
+    if bearings: surface_roots(detail,bearings,lengths,base,colour,np.random.default_rng(seed+9051+idx+100*small))
     # The crown itself is a scan, see crowns(). Lianas start among its forks.
     spread=(2.04 if small else 5.04)*[1.24,.93,1.09,.85][style]
     limb_count=(5 if small else 8)+(idx%3)
@@ -290,6 +339,8 @@ def tree(Model,small,idx,seed):
         if m.p: m.color=np.column_stack([np.asarray(m.color)[:,:3],np.full(len(m.p),species[small][idx][1]/3.)])
     return wood,detail,plants,boughs,forks,centre
 
+climb_view=(4.6,3.2) # world X and Z, metres
+
 def crowns(grove,rows,small,idx,centre,forks,h,seed):
     """Seat a scanned crown on each trunk where the two are equally thick."""
     asset=species[small][idx][0]
@@ -322,6 +373,9 @@ def crowns(grove,rows,small,idx,centre,forks,h,seed):
         tilt=np.arccos(np.clip(ahead[1],-1,1))*r(.62,.85,n)
         kind='island_tree_01' if asset=='island_tree_01' else 'tree_small_02'
         size=np.clip(width*girthwise*.42/grove.cuts[kind][1],.55,1.35) if kind=='tree_small_02' else np.clip(girthwise,.6,1.2)*.8
+        # The opening climb looks along the south face of the first tree from
+        # here. Boughs of its neighbours stay short of the camera.
+        size=size*np.where(np.hypot(x-climb_view[0],z-climb_view[1])<6.5,.42,1.)
         grove.tree(kind,x,y,z,r(0,tau,n),size*r(.85,1.15,n),tilt,towards,crown=True)
 
 def midstorey(Model,add,grove,seed,ground,bank,spawn,kd,trees,water):

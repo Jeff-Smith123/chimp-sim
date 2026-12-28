@@ -297,12 +297,16 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
         Input(Normal,"C",Map(TEXT("river_small_rocks"),C,true));
         D->Normal.Connect(0,Normal);
         D->Roughness.UseConstant=false;
-        auto* R=Code(-330,100,TEXT("float dry=.51+.16*W.x+.15*saturate(Soil.r*4.)-.10*W.y;float mud=smoothstep(.08,.42,Path.g+.35*Path.r-.7*Soil.r);return lerp(lerp(dry,.58,Path.r),.20+.16*Soil.r,max(Wet,mud*.8));"),CMOT_Float1);
+        auto* R=Code(-330,100,TEXT("float dry=.51+.16*W.x+.15*saturate(Soil.r*4.)-.10*W.y;float mud=smoothstep(.08,.42,Path.g+.35*Path.r-.7*Soil.r);return lerp(lerp(dry,.66,Path.r),.26+.18*Soil.r,max(Wet,mud*.62));"),CMOT_Float1);
         Input(R,"Path",Trail);
         Input(R,"Wet",Wet);
         Input(R,"W",Factor);
         Input(R,"Soil",Mud);
         D->Roughness.Connect(0,R);
+        // Loose litter hides the sky from itself. With the sheen of a solid
+        // sheet, a sun patch seen against the light turns white.
+        D->Specular.UseConstant=true;
+        D->Specular.Constant=.20f;
     }
     // Sample a bark along the three world axes. It keeps its real size on any
     // shape, without a seam or a stretched side. Works in centimetres.
@@ -719,14 +723,15 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
             // faces the sky and climbs the foot of a trunk on damp ground.
             const float Splash=Bark?24.f:Twig?9.f:SolidScan?13.f:10.f;
             const float Climb=Bark?.62f:0.f;
-            const float Growth=Twig?.70f:Name==TEXT("dry_branches_medium_01")?.35f:.85f;
+            const float Growth=Twig?.15f:Bark?.62f:Name==TEXT("dry_branches_medium_01")?.35f:.85f;
             Cover=Code(-560,3100,*(FString(Height)+FString::Printf(
                 TEXT("const float Splash=%.2f,Climb=%.2f,Growth=%.2f;"),Splash,Climb,Growth)+
                 TEXT("float leaf=saturate(Duff.g*4.)-.4;float dry=1.-Wet;")
                 TEXT("float soil=1.-smoothstep(Splash*.18,Splash,above-Splash*(.17*rough+.62*leaf));")
                 TEXT("float crease=smoothstep(.22,.72,1.-saturate(Open)+.22*leaf);soil=max(soil,.8*crease*smoothstep(-.45,.25,N.z));")
                 TEXT("float damp=smoothstep(.34,.68,Land.b);float tuft=saturate(Cushion.g*5.)-.5;")
-                TEXT("float up=smoothstep(.34,.82,N.z+.42*tuft+.08*rough);")
+                TEXT("float torn=sin(p.x*2.7+1.9*sin(p.y*1.9))*sin(p.y*3.1+1.4*sin(p.x*2.2))+.5*rough;")
+                TEXT("float up=smoothstep(.42,.98,.86*N.z+.62*tuft+.17*torn);")
                 TEXT("float foot=Climb*damp*(1.-smoothstep(20.,175.,above-34.*rough))*smoothstep(-.32,.22,tuft);")
                 TEXT("float moss=Growth*saturate(up*(.16+.84*damp)+foot+.55*crease*smoothstep(-.3,.25,tuft))*(1.-.75*Wet);")
                 TEXT("return float3(soil*dry*inside*.93,moss,lerp(1.,lerp(.42,1.,smoothstep(-4.,Splash*.9,above)),inside)*(1.-.3*crease));")));

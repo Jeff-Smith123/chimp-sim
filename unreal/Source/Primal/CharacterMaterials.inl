@@ -212,8 +212,11 @@ UMaterial* WesternSurface(const FString& Variant,bool Eyes)
             float lip=(1.-smoothstep(4.,12.,abs(seam)))*(1.-smoothstep(44.,66.,abs(xy.x)));
             face=lerp(face,float3(.107,.063,.055)*(.56+.72*Pattern.r),lip*.71);
             face*=1.-.67*lip*(1.-smoothstep(.4,2.4,abs(seam)));
+            // An adult's face is close to black. In a sun patch it still has to
+            // stay darker than dry leaves.
+            face=lerp(dot(face,float3(.33,.45,.22)).xxx,face,.8)*.60;
             float3 skin=lerp(under,face,Region.r*(1.-Region.g*.86));
-            float3 pad=lerp(float3(.071,.060,.058),float3(.047,.046,.045),Digits.g);
+            float3 pad=lerp(float3(.052,.045,.043),float3(.036,.035,.034),Digits.g);
             float3 tint=clamp(pow(max(.002,Base)/float3(.090,.047,.032),.29),.47,1.49);
             pad*=tint*(.26+2.81*Digits.r*Digits.r);
             skin=lerp(skin,pad,Hand*.82);

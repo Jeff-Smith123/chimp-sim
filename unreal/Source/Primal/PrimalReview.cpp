@@ -32,6 +32,8 @@
 // and no material shows its grey stand-in. Waits for both.
 static void FinishLoading()
 {
+    // The headless checks have no texture streamer to ask.
+    if (!FApp::CanEverRender()) return;
 #if WITH_EDITOR
     if (GShaderCompilingManager && GShaderCompilingManager->IsCompiling()) GShaderCompilingManager->FinishAllCompilation();
 #endif
@@ -40,6 +42,7 @@ static void FinishLoading()
 
 static void Picture(const FString& Name,bool ShowUI,bool AddSuffix)
 {
+    if (!FApp::CanEverRender()) return;
     FinishLoading();
     const int32 Waiting=IStreamingManager::Get().GetNumWantingResources();
     const int64 Over=IStreamingManager::Get().GetRenderAssetStreamingManager().GetMemoryOverBudget();
@@ -1086,7 +1089,11 @@ void APrimalPawn::CaptureReview()
         }
         if (I==18 && Frame%FramesPerView==FramesPerView-4 && FParse::Param(FCommandLine::Get(),TEXT("TestPhotoSave"))) SavePhoto();
         if (Frame%FramesPerView==0)
+        {
+            UE_LOG(LogTemp,Display,TEXT("PRIMAL view %d at %s facing %s fov %.1f tree %d"),I,
+                *View->GetComponentLocation().ToString(),*View->GetComponentRotation().ToString(),View->FieldOfView,Tree);
             Picture(FString::Printf(TEXT("Forest%02d.png"),I),false,false);
+        }
         return;
     }
     if (FParse::Param(FCommandLine::Get(),TEXT("ValleyReel")))

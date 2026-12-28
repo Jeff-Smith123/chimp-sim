@@ -39,22 +39,25 @@ struct FPrimalLook
     // Sun: angles in degrees, strength relative to the baked daylight unit.
     // This angle slips under the canopy and lights the fig and the trail. A
     // wide, weak disc is a hazy morning. Above 6 the sun patches look staged.
-    float SunPitch=-32,SunYaw=-75,Sun=4.2f,SunSize=2.4f,SunG=.97f,SunB=.92f,Shafts=2;
+    float SunPitch=-32,SunYaw=-75,Sun=3.4f,SunSize=2.4f,SunG=.97f,SunB=.92f,Shafts=1.7f;
     // Sky dome and the unshadowed canopy fill. More fill means flatter form.
-    float Sky=8.5f,Fill=.5f;
+    float Sky=8.5f,Fill=.28f;
     // Mist. Start distances in cm. Higher Glow scatters more towards the lens.
-    float Fog=.035f,FogStart=700,FogR=.52f,FogG=.60f,FogB=.54f,Falloff=.44f;
-    float AirStart=600,Air=1.4f,Glow=.4f;
+    float Fog=.028f,FogStart=700,FogR=.52f,FogG=.60f,FogB=.54f,Falloff=.44f;
+    float AirStart=600,Air=1.15f,Glow=.4f;
     // Exposure in stops, metered for the shade under the trees as a wildlife
     // photographer would. The flythrough sees full sun and has its own.
     float Exposure=3.85f,Aerial=.32f;
-    float Saturation=.94f,Contrast=1,Toe=.5f,Bloom=.15f,Vignette=0,Occlusion=1.04f,Sharp=0;
+    float Saturation=.94f,Contrast=1,Toe=.55f,Bloom=.15f,Vignette=0,Occlusion=1.04f,Sharp=0;
+    // Contrast kept in areas brighter than their surroundings. A camera's
+    // sensor holds detail in a sun patch that a fixed exposure would bleach.
+    float Highlights=.70f;
     // Light on the chimp from the canopy opening, in lumens, and the strength
     // of the bounce light built into the coat and eye materials.
-    float Coat=24,CoatBounce=.25f;
+    float Coat=32,CoatBounce=.25f;
     // Light coming back up from the bright trail, in lumens. It opens the
     // shaded legs and rump. From about 5 the thin hair there looks bare.
-    float Soil=1.5f;
+    float Soil=2.5f;
     void Parse(const TCHAR* Text);
     // Set every light and the mist in a level. Used by the bake and by play.
     void Light(UWorld* World,float Unit) const;

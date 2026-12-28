@@ -563,7 +563,14 @@ def build():
             for variant,some in enumerate(np.array_split(plant_rng.permutation(spot),count)):
                 s=size[some]*full
                 lean=0. if kind in ('stone','log') else r(0,.16,len(s))
-                grove.place(asset,part,variant,x[some],y[some]-sink*s,z[some],r(0,tau,len(s)),s,lean,r(0,tau,len(s)),stretch=r(.8,1.2,len(s)))
+                yaw,towards=r(0,tau,(2,len(s)))
+                if kind=='log':
+                    # A log near a tree lies alongside it. End on, it would
+                    # run into the trunk and look sawn off.
+                    away,tree=kd.query(np.stack([x[some],z[some]],1))
+                    along=np.arctan2(x[some]-trees[tree,0],z[some]-trees[tree,2])+r(-.3,.3,len(s))
+                    yaw=np.where(away<trees[tree,3]+2.6*s,along+np.pi*(yaw>np.pi),yaw)
+                grove.place(asset,part,variant,x[some],y[some]-sink*s,z[some],yaw,s,lean,towards,stretch=r(.8,1.2,len(s)))
     # Keep tree variation independent of changes to ground scatter.
     tree_rng=np.random.default_rng(seed+22)
     for small in [True,False]:

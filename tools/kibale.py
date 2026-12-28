@@ -732,7 +732,10 @@ def floor_detail(litter, wood, forms, base, ground, rng, out, edges):
         axis=radial(r(0,tau))
         q=np.array([-side,0,d])+t[:,None]*axis*r(.18,.91)
         q+=np.sin(t*6.6)[:,None]*radial(i)*.028
-        radius=r(.006,.028)*(1.2-t)
+        # Mostly twigs. A stick as thick as a thumb is rare, and all of them
+        # are crooked and broken, not turned on a lathe.
+        radius=(r(.0022,.0062) if i%11 else r(.007,.012))*(1.12-t)*(1+.16*np.sin(t*23+i))
+        q+=rng.normal(0,.0065,q.shape)*np.sin(np.pi*t)[:,None]
         q[:,1]=height(q[:,0],q[:,2])+radius*.42+.013*np.sin(t*7+i)
         wood.tube(q,radius,7,r(.57,.97),.14)
         sticks.append((q,radius))

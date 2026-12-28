@@ -36,7 +36,7 @@ void FPrimalLook::Parse(const TCHAR* Text)
         {TEXT("Fog="),&Fog},{TEXT("FogStart="),&FogStart},{TEXT("FogR="),&FogR},{TEXT("FogG="),&FogG},{TEXT("FogB="),&FogB},
         {TEXT("Falloff="),&Falloff},{TEXT("AirStart="),&AirStart},{TEXT("Air="),&Air},{TEXT("Glow="),&Glow},
         {TEXT("Exposure="),&Exposure},{TEXT("Aerial="),&Aerial},{TEXT("Saturation="),&Saturation},{TEXT("Contrast="),&Contrast},{TEXT("Toe="),&Toe},
-        {TEXT("Bloom="),&Bloom},{TEXT("Vignette="),&Vignette},{TEXT("Occlusion="),&Occlusion},{TEXT("Sharp="),&Sharp},{TEXT("Coat="),&Coat},{TEXT("CoatBounce="),&CoatBounce},{TEXT("Soil="),&Soil}};
+        {TEXT("Bloom="),&Bloom},{TEXT("Vignette="),&Vignette},{TEXT("Occlusion="),&Occlusion},{TEXT("Sharp="),&Sharp},{TEXT("Highlights="),&Highlights},{TEXT("Coat="),&Coat},{TEXT("CoatBounce="),&CoatBounce},{TEXT("Soil="),&Soil}};
     for (const auto& Field:Fields) FParse::Value(Text,Field.Key,*Field.Value);
 }
 
@@ -147,6 +147,8 @@ APrimalPawn::APrimalPawn()
     PP.ColorContrast=FVector4(1,1,1,.987);
     PP.bOverride_FilmToe=true;
     PP.FilmToe=.42f;
+    PP.bOverride_LocalExposureHighlightContrastScale=true;
+    PP.LocalExposureHighlightContrastScale=1;
     PP.bOverride_AmbientOcclusionIntensity=true;
     PP.AmbientOcclusionIntensity=1.04f;
     PP.bOverride_AmbientOcclusionRadiusInWS=true;
@@ -215,6 +217,7 @@ void APrimalPawn::ApplyLook()
     PP.ColorSaturation=FVector4(1,1,1,Scene.Saturation);
     PP.ColorContrast=FVector4(1,1,1,Scene.Contrast);
     PP.FilmToe=Scene.Toe;
+    PP.LocalExposureHighlightContrastScale=Scene.Highlights;
     PP.BloomIntensity=Scene.Bloom;
     PP.VignetteIntensity=Scene.Vignette;
     PP.Sharpen=Scene.Sharp;
