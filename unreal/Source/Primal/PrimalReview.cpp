@@ -1504,9 +1504,9 @@ void APrimalPawn::CaptureReview()
         if (Airborne())
         {
             // Hold the height so that the jump reads against the ground.
-            const double Lift=Pos.Z-Valley->HeightAt(Pos);
-            At.Z-=Lift;
-            Target.Z-=Lift*.5;
+            const double Height=Pos.Z-Valley->HeightAt(Pos);
+            At.Z-=Height;
+            Target.Z-=Height*.5;
         }
         At.Z=FMath::Max(At.Z,Valley->HeightAt(At)+25.);
         View->SetWorldLocationAndRotation(At,(Target-At).Rotation());
