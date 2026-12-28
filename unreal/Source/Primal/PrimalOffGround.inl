@@ -37,10 +37,12 @@ void APrimalPawn::UpdateOffGround(double Dt)
         Jolt+=JoltSpeed*H;
     }
 
-    // After a while on one spot, let go with one hand and look around.
+    // After a while on one spot, let go with one hand and look around. The
+    // higher hand keeps hold, so that the chimp hangs from a long arm.
     const bool Motionless=Mode==EPrimalMotion::Climb && MountLeft<=0. && Slide==0. && ClimbTravel.Size()<.001;
     Cling=Motionless?Cling+Dt:0.;
-    const double Hang=Motionless && Western() && Holds[1].Locked?FMath::SmoothStep(.7,1.5,Cling):0.;
+    if (FreeArm==0.) FreeHand=!Holds[0].Locked || (Holds[1].Locked && Holds[0].Point.Z<Holds[1].Point.Z)?0:1;
+    const double Hang=Motionless && Western() && Holds[1-FreeHand].Locked?FMath::SmoothStep(.7,1.5,Cling):0.;
     Ease(FreeArm,Hang,Hang>FreeArm?5.:14.);
     if (!Climbing() || (Hang==0. && FreeArm<.004)) FreeArm=0.;
 
@@ -164,16 +166,17 @@ void APrimalPawn::BlendEnds(int I,FVector& Wrist,FQuat& Grip)
         Grip=FQuat::Slerp(Grip,PreviousEnds[I].GetRotation(),Tuck);
         Wrist=Grounded?Touch-Grip.RotateVector(Pad):FMath::Lerp(Wrist,From,Tuck);
     }
-    if (I==1 && FreeArm>0.)
+    if (I==FreeHand && FreeArm>0.)
     {
         // The free arm hangs from its shoulder and swings a little.
-        const double Length=(Bind[Id.FindChecked(TEXT("foreR"))]-Bind[Id.FindChecked(TEXT("upperR"))]).Size()
-            +(Bind[Id.FindChecked(TEXT("handR"))]-Bind[Id.FindChecked(TEXT("foreR"))]).Size();
-        const FVector Rest=Pose[Id.FindChecked(TEXT("clavR"))].TransformPosition(Bind[Id.FindChecked(TEXT("upperR"))]-Bind[Id.FindChecked(TEXT("clavR"))])
-            +FVector(3.+4.*FMath::Sin(Clock*1.5),-15.,-.93*Length);
+        const double Side=I?-1.:1.;
+        const int Clav=Id.FindChecked(I?TEXT("clavR"):TEXT("clavL")), Upper=Id.FindChecked(I?TEXT("upperR"):TEXT("upperL"));
+        const int Fore=Id.FindChecked(I?TEXT("foreR"):TEXT("foreL")), Hand=Id.FindChecked(I?TEXT("handR"):TEXT("handL"));
+        const double Length=(Bind[Fore]-Bind[Upper]).Size()+(Bind[Hand]-Bind[Fore]).Size();
+        const FVector Rest=Pose[Clav].TransformPosition(Bind[Upper]-Bind[Clav])+FVector(3.+4.*FMath::Sin(Clock*1.5),Side*15.,-.93*Length);
         const double Ease=FMath::SmoothStep(0.,1.,FreeArm);
         Wrist=FMath::Lerp(Wrist,Rest,Ease)+FVector(-17.*FMath::Sin(PI*Ease),0,0);
-        Grip=FQuat::Slerp(Grip,Twist(.55)*Bend(.32+.1*FMath::Sin(Clock*1.5-.6)),Ease);
+        Grip=FQuat::Slerp(Grip,Twist(-Side*.55)*Bend(.32+.1*FMath::Sin(Clock*1.5-.6)),Ease);
     }
 }
 

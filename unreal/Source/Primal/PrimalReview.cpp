@@ -326,7 +326,7 @@ void APrimalPawn::RunChecks()
         Test(Tree>=0 && Leap>22.*BodyScale && Quickest<28.,TEXT("leap onto a trunk"));
         // Rest with one arm free, then climb on from the same holds.
         Step(300);
-        const bool Rested=FreeArm>.95 && Holds[0].Locked;
+        const bool Rested=FreeArm>.95 && Holds[1-FreeHand].Locked;
         Step(30,W);
         Test(Tree>=0 && Rested && FreeArm==0.,TEXT("rest on a trunk"));
     }
