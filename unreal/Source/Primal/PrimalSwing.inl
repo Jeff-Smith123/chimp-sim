@@ -111,7 +111,8 @@ void APrimalPawn::StartHang(int32 Limb,double Travel,int Hand)
     Tree=-1;
     LimbUnderfoot=INDEX_NONE;
     Leaping=CarryOut=false;
-    MountLeft=HaulLeft=PushOff=HangTurn=FlingLeft=Lift=EdgeTime=0;
+    MountLeft=HaulLeft=PushOff=HangTurn=FlingLeft=Lift=JumpWait=0;
+    LeapTree=INDEX_NONE;
     HangHand=Hand;
     HangOn[0]=HangOn[1]=Limb;
     HangAt[0]=HangAt[1]=On.Travel;
@@ -159,7 +160,9 @@ void APrimalPawn::HangSwing(double Dt,FVector Wish,bool Run,bool Jump,bool Grab)
     double Further=HangAt[K];
     const bool Led=Going && NextHold(Beyond,Further,Way,45.*S);
     if (Led || !Going) HangDone=false;
-    if (!Led) HangWait=HangDone?HangWait+Dt:0.;
+    // A push across the limb leads nowhere from below. It goes up on top.
+    const bool Across=Push>.5 && !Going;
+    if (!Led) HangWait=HangDone || Across?HangWait+Dt:0.;
     const bool Resting=Holds[0].Locked && Holds[1].Locked && !Led;
     if (Resting) HangSettled=true;
 
@@ -311,7 +314,7 @@ void APrimalPawn::HangSwing(double Dt,FVector Wish,bool Run,bool Jump,bool Grab)
     if (Jump) LetGo(Push>.1?Wish.GetSafeNormal():Way,false);
     else if (Grab) StartTurnover(true);
     // Nothing left to reach: up on top, where it can walk on or leap.
-    else if (Going && HangWait>(HangDone?.8:2.6)) StartTurnover(true);
+    else if ((Going && HangWait>(HangDone?.8:2.6)) || (Across && HangWait>.9)) StartTurnover(true);
     // From the last hold over to the trunk that it swings at.
     else if (Going && !Led && V>0. && X>-10.*S && GrabTrunk(Way,Run)) return;
     // At the end of the wood it flings itself across to the next limb.
@@ -455,6 +458,8 @@ bool APrimalPawn::GrabTrunk(FVector Way,bool Run)
     Tree=Close;
     Outward=FVector(Pos.X-Valley->Trees[Tree].Base.X,Pos.Y-Valley->Trees[Tree].Base.Y,0).GetSafeNormal();
     LeftLimb=HangOn[HangHand];
+    OnwardLimb=INDEX_NONE;
+    OnwardLeap=false;
     LimbUnderfoot=INDEX_NONE;
     Leaping=CarryOut=false;
     Lift=0;

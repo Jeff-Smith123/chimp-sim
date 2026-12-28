@@ -76,6 +76,8 @@ public:
         explicit operator bool() const { return Limb!=INDEX_NONE; }
     };
     FPerch OnLimb(int32 Limb,FVector P) const;
+    // Whether it grows straight out of a trunk. A fork grows out of a limb.
+    bool Rooted(int32 Limb,int32 Tree) const;
     // The place that is this far from its start, measured level.
     FPerch LimbAt(int32 Limb,double Travel) const;
     // The highest limb under a point, with its top between two heights.

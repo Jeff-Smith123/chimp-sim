@@ -229,12 +229,44 @@ private:
     FVector BesideLimbs(FVector Radial,double Height);
     bool StepOntoLimb(double Up,double& Aside);
     FVector AlongLimb(FVector Wish,double Dt);
+    void TakeFork(FVector Way);
+    double StepUp=0;
     void KeepBalance(FVector Wish,double Dt);
     void RunLimbChecks();
     bool StartLimbRoute();
     void StepLimbRoute();
     int32 LimbUnderfoot=INDEX_NONE, LeftLimb=INDEX_NONE, LeapFrom=INDEX_NONE, LeapGoal=INDEX_NONE;
-    double EdgeTime=0;
+    // Aimed leaps, see PrimalLeap.inl.
+    struct FLeapGoal
+    {
+        double Cost=1.e9, Air=0, Lift=0, Travel=0;
+        int32 Limb=INDEX_NONE;
+        int Trunk=INDEX_NONE;
+        bool Hands=false;
+        FVector Place=FVector::ZeroVector, Pace=FVector::ZeroVector, Aside=FVector::ZeroVector;
+    };
+    static double FlightTime(FVector Way,double Pace);
+    bool ClearFlight(FVector From,FVector Go,double Up,double Air,int32 FromLimb,int32 ToLimb,int ToTrunk);
+    bool FindLeap(FVector Way,double Pace,bool Wide,FLeapGoal& Best);
+    void TakeLeap(const FLeapGoal& Goal);
+    bool LeapFromLimb(FVector Wish);
+    bool LeapFromTrunk(FVector Stick);
+    int LeapTree=INDEX_NONE;
+    // Where the feet come down, and in how many seconds.
+    FVector LeapAim=FVector::ZeroVector;
+    double LeapLeft=0;
+    // On past a trunk: the limb on its other side that leads the same way.
+    void LookBeyond(FVector Way);
+    FVector RoundTrunk(FVector Stick);
+    int32 OnwardLimb=INDEX_NONE;
+    double OnwardSide=1;
+    bool OnwardLeap=false;
+    FVector OnwardWay=FVector::ForwardVector;
+    // The jump key was pressed shortly before the landing.
+    double JumpWait=0;
+    TArray<int32> InTheWay;
+    // The push of the stick in the world, before a limb guides it.
+    FVector StickWay=FVector::ZeroVector;
     // The pull from a trunk up onto a limb, see Haul().
     void StartHaul(int32 Goal,FVector Target);
     void Haul(double Dt);
@@ -263,6 +295,12 @@ private:
     void HangLimbs(int I,FVector Root,FVector& Goal,FQuat& Grip) const;
     double HangGrip(int I) const;
     void RunSwingChecks();
+    void RunRoamChecks();
+    // A player who runs one way through the canopy: 1 while on the wood, 0 in
+    // the air and -1 on the ground.
+    int RoamStep(double Way,int F);
+    double RoamStill=0;
+    int RoamTries=0;
     bool StartSwingRoute(int32 Limb=INDEX_NONE);
     void StepSwingRoute(int F);
     int32 HangOn[2]={INDEX_NONE,INDEX_NONE}, CatchGoal=INDEX_NONE, LetGoOf=INDEX_NONE;

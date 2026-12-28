@@ -863,8 +863,14 @@ def build():
         integer(1);array(rows)
     emit(flight)
     # The centre lines and radii of the limbs, for climbing and walking.
-    integer(len(shapes)*len(shapes[0]))
-    for bough in sum(shapes,[]): array(bough.line)
+    # The forks of each limb follow as limbs of their own.
+    whole=sum(shapes,[])
+    high=lambda p:p[1]-floor_at(p[0:1],p[2:3])[0]>4.
+    side=[(k,line) for k,bough in enumerate(whole) for line in bough.forks]
+    for j,(k,line) in enumerate(side): limbs+=[(tree,len(whole)+j,m) for tree,shape,m in limbs if shape==k and high(line[-1,:3]@m[:,:3].T+m[:,3])]
+    integer(len(whole)+len(side))
+    for bough in whole: array(bough.line)
+    for _,line in side: array(line)
     array([tree for tree,_,_ in limbs],'<i4')
     array([shape for _,shape,_ in limbs],'<i4')
     array(np.array([m for _,_,m in limbs]).reshape(-1,12))

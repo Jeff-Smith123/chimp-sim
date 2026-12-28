@@ -278,13 +278,56 @@ int main(int Argc,char** Argv)
         std::printf("PRIMAL SWING failures=%d\n",Failures);
         return Failures!=0;
     }
+    if (What=="walk")
+    {
+        // One chimp out along one limb, as in RunLimbChecks().
+        auto* P=Spawn(Argc>3?atoi(Argv[3]):0); const int I=atoi(getenv("LIMB")); const auto At=P->Valley->LimbAt(I,.4*P->Valley->LimbAt(I,1.e9).Travel);
+        P->Pos=FVector(At.Middle.X,At.Middle.Y,At.Top+140.); P->Heading=P->Yaw=At.Along.Rotation().Yaw; P->Mode=EPrimalMotion::Fall;
+        for (int F=0;F<600;++F)
+        {
+            if (P->LimbUnderfoot==I) P->Yaw=P->Valley->OnLimb(I,P->Pos).Along.Rotation().Yaw;
+            P->Advance(1./60,F<90?FVector::ZeroVector:FVector::ForwardVector,getenv("RUN")!=nullptr,false); P->Camera(1./60);
+            const auto On=P->Valley->OnLimb(std::max(0,P->LimbUnderfoot),P->Pos);
+            if (F>80 && F%4==0) std::printf("%d limb %d mode %d at %.0f of %.0f aside %.0f of %.0f top %.0f lift %.0f speed %.0f goal %d/%d/%d step %.0f\n",F,P->LimbUnderfoot,int(P->Mode),On.Travel,On.Length,On.Aside,On.Radius,P->Pos.Z-On.Top,P->Lift,P->Speed.Size2D(),P->LeapGoal,P->LeapTree,P->CatchGoal,P->StepUp);
+        }
+        return 0;
+    }
+    if (What=="roams")
+    {
+        // One chimp's runs through the canopy, event by event.
+        auto* P=Spawn(Argc>3?atoi(Argv[3]):0); const int Count=P->Valley->Limbs.Num(), One=getenv("LIMB")?atoi(getenv("LIMB")):-1;
+        for (int N=0;N<60;++N)
+        {
+            if (One>=0 && N!=One) continue;
+            int I=int(int64(N)*Count/60); while (!P->Valley->Rooted(I,P->Valley->Limbs[I].Tree)) I=(I+1789)%Count; const auto At=P->Valley->LimbAt(I,.45*P->Valley->LimbAt(I,1.e9).Travel);
+            P->ResetPlayer(); P->Pos=FVector(At.Middle.X,At.Middle.Y,At.Top+30.); P->Mode=EPrimalMotion::Fall; const double Way=137.5*N; P->Heading=P->Yaw=Way;
+            for (int F=0;F<40;++F) { P->Advance(1./60,FVector::ZeroVector,false,false); P->Camera(1./60); }
+            if (P->LimbUnderfoot==INDEX_NONE || P->Airborne()) continue;
+            P->RoamStill=P->RoamTries=0; std::string Log; int Last=1; const FVector From=P->Pos; const FVector W=FRotator(0,Way,0).Vector();
+            char T[200]; int F=0,On=1; int WasMode=0; static int Use[12]={}; static double Got[12]={};
+            for (;F<1200;++F)
+            {
+                const FVector Q=P->Pos; const double V=P->Speed.Size2D(); const int L=P->LimbUnderfoot;
+                On=P->RoamStep(Way,F);
+                { const int M=P->HaulLeft>0?9:P->MountLeft>0?10:P->Mode==EPrimalMotion::Climb&&(P->OnwardLimb>=0||P->OnwardLeap)?11:int(P->Mode); ++Use[M]; Got[M]+=((P->Pos-Q)|W)*.01; }
+                if (On==0 && Last!=0) { std::snprintf(T,200," [%.1fs %s from %s v%.0f",F/60.,P->Leaping?P->CatchGoal>=0?"hands":P->LeapTree>=0?"trunk":P->LeapGoal==L?"hop":"limb":"FREE",WasMode==5?"climb":WasMode==8?"hang":"limb",V); Log+=T; }
+                else if (On==1 && int(P->Mode)!=WasMode && (Last==0 || int(P->Mode)==5)) { std::snprintf(T,200,"%s>%s %.0fm]",Last==0?" ":" [",P->Mode==EPrimalMotion::Climb?"climb":P->Mode==EPrimalMotion::Swing?"hang":"limb",((P->Pos-From)|W)*.01); Log+=T; }
+                if (int(P->Mode)!=3 && int(P->Mode)!=4) WasMode=int(P->Mode);
+                Last=On; if (On<0) break;
+            }
+            if (N==59) { const char* Name[]={"idle","walk","run","jump","fall","climb","rock","swim","swing","haul","mount","round"}; for (int M=0;M<12;++M) if (Use[M]) std::printf("%s %.0f%% of the time, %.1f m each\n",Name[M],Use[M]/720.,Got[M]/60); }
+            std::printf("%d: %s after %.1f s, %.1f m%s\n",N,On<0?"DOWN":"up",F/60.,((P->Pos-From)|W)*.01,Log.c_str());
+        }
+        return 0;
+    }
+    if (What=="roam") { for (int I=0;I<3;++I) Spawn(I)->RunRoamChecks(); return 0; }
     if (What=="limbs")
     {
         for (int I=0;I<3;++I){ auto* P=Spawn(I); P->RunLimbChecks(); Failures+=P->Failures; }
         std::printf("PRIMAL LIMB failures=%d\n",Failures);
         return Failures!=0;
     }
-    for (int I=0;I<3;++I){ auto* P=Spawn(I); P->RunChecks(); P->ResetPlayer(); P->RunLimbChecks(); P->ResetPlayer(); P->RunSwingChecks(); Failures+=P->Failures; }
+    for (int I=0;I<3;++I){ auto* P=Spawn(I); P->RunChecks(); P->ResetPlayer(); P->RunLimbChecks(); P->ResetPlayer(); P->RunSwingChecks(); P->ResetPlayer(); P->RunRoamChecks(); Failures+=P->Failures; }
     std::printf("PRIMAL REVIEW failures=%d\n",Failures);
     return Failures!=0;
 }

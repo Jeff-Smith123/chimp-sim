@@ -101,7 +101,11 @@ def check_crowns(clusters):
 def check_limbs(clusters, lines, tree, shape, frames):
     """The walkable centre lines belong to the limbs that are drawn."""
     drawn = np.concatenate(clusters['bough'])
-    assert len(drawn)==len(frames)==len(tree)==len(shape)
+    assert len(frames)==len(tree)==len(shape)
+    # Whole limbs come first, then their forks with the frame of the limb.
+    whole = shape < len(clusters['bough'])
+    assert whole[:len(drawn)].all() and not whole[len(drawn):].any()
+    print((~whole).sum(),'forks of',len(drawn),'limbs')
     gap, _ = cKDTree(drawn[:,[3,7,11]]).query(frames[:,[3,7,11]])
     assert gap.max() < .001, 'Limb without a mesh'
     start = frames[:,[3,7,11]]

@@ -170,7 +170,10 @@ APrimalPawn::FStep APrimalPawn::StepLimb(int I,double Dt,const FStride& Gait,FVe
             const double Stray=(Held-Track).Size2D();
             const int Diagonal=3-I;
             const bool Free=!Lifted || (Lifted==1 && !Planted[Diagonal]);
-            if (Overreach[I]>1.5 || (Free && (Stray>(Lifted?5.5:7.5) || Twisted>14.))) Leave=Early[I]=true;
+            // Off the edge of a limb after a landing beside its middle.
+            bool Edge=false;
+            if (LimbUnderfoot!=INDEX_NONE) { const auto On=Valley->OnLimb(LimbUnderfoot,Anchors[I]); Edge=On.Aside>.66*On.Radius+.5; }
+            if (Overreach[I]>1.5 || (Free && (Stray>(Lifted?5.5:7.5) || Twisted>14. || Edge))) Leave=Early[I]=true;
         }
         // Shuffle the feet forward one at a time while the hips come down.
         else if (!Front && Planted[5-I] && (Held-Track).Size2D()>5.) Leave=Early[I]=true;

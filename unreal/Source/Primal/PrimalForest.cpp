@@ -75,6 +75,13 @@ APrimalForest::FPerch APrimalForest::LimbAt(int32 Limb,double Travel) const
     return OnLimb(Limb,P);
 }
 
+bool APrimalForest::Rooted(int32 Limb,int32 Tree) const
+{
+    if (!Lines.IsValidIndex(Limb) || Limbs[Limb].Tree!=Tree || Lines[Limb].IsEmpty()) return false;
+    const auto& Foot=Lines[Limb][0];
+    return FVector::Dist2D(FVector(Foot.X,Foot.Y,Foot.Z),Trees[Tree].Base)<Trees[Tree].Radius+100.;
+}
+
 void APrimalForest::LimbsNear(FVector P,double Range,TArray<int32>& Out) const
 {
     Out.Reset();

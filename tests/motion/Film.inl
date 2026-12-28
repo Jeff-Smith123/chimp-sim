@@ -100,7 +100,7 @@ static const std::map<std::string,std::vector<FBeat>>& Scenes()
         {"runturn",{{20,O,0,0},{90,W,1,0},{60,D,1,0},{60,W*-1,1,0},{60,O,0,0}}},
         {"jump",{{40,O,0,0},{1,O,0,1},{90,O,0,0},{70,W,1,0},{1,W,1,1},{90,W,1,0},{60,O,0,0}}},
         {"climb",{{200,W,0,0},{120,O,0,0},{70,D,0,0},{60,W*-1,0,0},{120,O,0,0}}}, {"swim",{{40,O,0,0},{165,W*-1,0,0},{70,O,0,0},{155,W,0,0},{120,O,0,0}}},
-        {"canopy",{{1200,W,0,0}}}, {"swing",{{1200,W,0,0}}}, {"drop",{{160,O,0,0}}}, {"haul",{{220,W,0,0},{60,O,0,0}}}, {"haulfar",{{220,W,0,0},{60,O,0,0}}}};
+        {"canopy",{{1200,W,0,0}}}, {"swing",{{1200,W,0,0}}}, {"roam",{{900,W,1,0}}}, {"drop",{{160,O,0,0}}}, {"haul",{{220,W,0,0},{60,O,0,0}}}, {"haulfar",{{220,W,0,0},{60,O,0,0}}}};
     return All;
 }
 // Returns after each simulated frame of a scene, at 60 per second.
@@ -112,6 +112,18 @@ static void Play(APrimalPawn* P,const std::string& Scene,const std::function<voi
         // Only on a level with the canopy, see LEVEL.
         if (P->Valley->Limbs.Num()<9 || !P->StartLimbRoute()) return;
         for (int I=0;I<1200;++I) { P->StepLimbRoute(); P->Camera(1./60); Each(I); }
+        return;
+    }
+    if (Scene=="roam")
+    {
+        // A player who runs one way through the canopy, START and WAY from RunRoamChecks().
+        const int N=getenv("N")?atoi(getenv("N")):2, Count=P->Valley->Limbs.Num(); if (Count<200) return;
+        int I=int(int64(N)*Count/60); while (!P->Valley->Rooted(I,P->Valley->Limbs[I].Tree)) I=(I+1789)%Count;
+        const auto At=P->Valley->LimbAt(I,.45*P->Valley->LimbAt(I,1.e9).Travel);
+        P->Pos=FVector(At.Middle.X,At.Middle.Y,At.Top+30.); P->Mode=EPrimalMotion::Fall; P->Heading=P->Yaw=137.5*N;
+        for (int F=0;F<40;++F) { P->Advance(1./60,FVector::ZeroVector,false,false); P->Camera(1./60); }
+        P->Focus=P->Pos+FVector(0,0,80);
+        for (int F=0;F<900;++F) { P->RoamStep(137.5*N,F); Each(F); }
         return;
     }
     if (Scene=="swing")

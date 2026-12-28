@@ -752,7 +752,8 @@ void APrimalPawn::Tick(float Dt)
         const bool Run=Down(EKeys::LeftShift) || Down(EKeys::RightShift) || Down(EKeys::Gamepad_RightTrigger) || Gamepad.Run;
         const bool Leap=Press(EKeys::SpaceBar) || Press(EKeys::Gamepad_FaceButton_Bottom);
         const bool Grab=Press(EKeys::E) || Press(EKeys::Gamepad_FaceButton_Left);
-        const bool Hold=Down(EKeys::E) || Down(EKeys::Gamepad_FaceButton_Left);
+        // Holding the jump key catches the next hold as well.
+        const bool Hold=Down(EKeys::E) || Down(EKeys::Gamepad_FaceButton_Left) || Down(EKeys::SpaceBar) || Down(EKeys::Gamepad_FaceButton_Bottom);
         int Steps=FMath::Max(1,FMath::CeilToInt(Dt*60));
         for (int I=0;I<Steps;++I)
             Advance(Dt/Steps,Stick,Run,I==0 && Leap,I==0 && Grab,Hold);

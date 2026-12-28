@@ -151,17 +151,19 @@ void APrimalPawn::RunLimbChecks()
         const double Out=At.Along.Rotation().Yaw;
         Settle(FVector(At.Middle.X,At.Middle.Y,At.Top+140.),Out);
         for (int K=0;K<90;++K) Step(FVector::ZeroVector);
-        const bool There=LimbUnderfoot==I && !Airborne();
+        // Another one may lie just above it.
+        const bool There=LimbUnderfoot!=INDEX_NONE && !Airborne();
         Landed+=There;
         if (!There) continue;
         for (int J=0;J<4;++J)
         {
-            const auto Pad=Valley->OnLimb(I,Anchors[J]);
+            const auto Pad=Valley->OnLimb(LimbUnderfoot,Anchors[J]);
             Wide+=Pad.Aside>Pad.Radius*.75+1.;
+            if (Pad.Aside>Pad.Radius*.75+1.) UE_LOG(LogTemp,Display,TEXT("PRIMAL limb %d pad %d at %.1f of %.1f, %.0f of %.0f along"),LimbUnderfoot,J,Pad.Aside,Pad.Radius,Pad.Travel,Pad.Length);
             Worst=FMath::Max(Worst,FMath::Abs(Anchors[J].Z-Pad.Top));
         }
         // Outwards until it stands on another limb, waits at the end or falls.
-        bool Over=false;
+        bool Over=false, Leapt=false;
         int Steady=0;
         for (int K=0;K<60*14 && !Over;++K)
         {
@@ -174,16 +176,17 @@ void APrimalPawn::RunLimbChecks()
                 // A leap may come down beside the middle. It has a third of a
                 // second to gather itself.
                 ++Steady;
-                const bool Bad=FMath::Abs(Pos.Z-Now.Top)>6. || (Steady>20 && Now.Aside>Now.Radius*.8);
+                const bool Bad=FMath::Abs(Pos.Z-Now.Top)>6.+FMath::Abs(StepUp) || (Steady>20 && Now.Aside>Now.Radius*.8);
                 if (Bad && Sunk<4) UE_LOG(LogTemp,Display,TEXT("PRIMAL limb %d off the bark: height %.1f aside %.1f radius %.1f along %.0f of %.0f"),
                     LimbUnderfoot,Pos.Z-Now.Top,Now.Aside,Now.Radius,Now.Travel,Now.Length);
                 Sunk+=Bad;
-                Over=LimbUnderfoot!=I && Steady>30;
+                Over=LimbUnderfoot!=I && Steady>30 && (Valley->Limbs[LimbUnderfoot].Tree!=Valley->Limbs[I].Tree || Leapt);
             }
-            else if (Airborne()) Steady=0;
-            else break;
+            else if (Airborne()) { Steady=0; Leapt=true; }
+            // A trunk or a limb overhead is the next hold as well.
+            else { Over=Climbing() || Hanging(); break; }
         }
-        if (Over) ++Crossed; else if (LimbUnderfoot==I) ++Ended;
+        if (Over) ++Crossed; else if (LimbUnderfoot!=INDEX_NONE) ++Ended;
         else
         {
             ++Fell;
@@ -191,12 +194,13 @@ void APrimalPawn::RunLimbChecks()
             UE_LOG(LogTemp,Display,TEXT("PRIMAL limb %d lost: mode %d, %.0f of %.0f along, aside %.0f of %.0f, height %.0f"),
                 I,int(Mode),Near.Travel,Near.Length,Near.Aside,Near.Radius,Pos.Z-Near.Top);
         }
-        // A deliberate push to the side leads off the limb.
+        // A push to the side must not lead off the limb.
         Settle(FVector(At.Middle.X,At.Middle.Y,At.Top+40.),Out);
         for (int K=0;K<50;++K) Step(FVector::ZeroVector);
         for (int K=0;K<100;++K) Step(K<60?FVector::RightVector:FVector::ZeroVector);
-        Stepped+=LimbUnderfoot!=I;
+        Stepped+=LimbUnderfoot!=INDEX_NONE && !Airborne();
         // From the trunk, three metres below and a little round the side.
+        if (!Valley->Rooted(I,Valley->Limbs[I].Tree)) continue;
         const auto& T=Valley->Trees[Valley->Limbs[I].Tree];
         const auto Root=Valley->OnLimb(I,T.Base+At.Along*(T.Radius+60.));
         if (Root.Top-T.Base.Z>T.Height-30. || FVector::Dist2D(Valley->Limbs[I].Instance.GetLocation(),T.Base)>T.Radius+40.) continue;
@@ -226,7 +230,7 @@ void APrimalPawn::RunLimbChecks()
     Test(!Wide && Worst<4.,TEXT("hands and feet on the bark of a limb"));
     Test(!Sunk && !Fell,TEXT("walking out along limbs"));
     Test(Crossed>=Landed*.8,TEXT("crossing to the next limb"));
-    Test(Stepped==Landed,TEXT("stepping off the side of a limb"));
+    Test(Stepped==Landed,TEXT("a push to the side keeps it on the limb"));
     Test(Mounted>=Climbs*.95 && Kept>=Mounted*.97,TEXT("climbing from a trunk onto its limbs"));
 }
 
@@ -238,6 +242,7 @@ bool APrimalPawn::StartLimbRoute()
     FVector Foot=FVector::ZeroVector, Away=FVector::ForwardVector;
     for (int I=0;I<Valley->Limbs.Num();++I)
     {
+        if (!Valley->Rooted(I,Valley->Limbs[I].Tree)) continue;
         const auto& T=Valley->Trees[Valley->Limbs[I].Tree];
         const auto On=Valley->OnLimb(I,Valley->Limbs[I].Instance.GetLocation());
         const auto Root=Valley->OnLimb(I,T.Base+On.Along*(T.Radius+60.));
@@ -291,7 +296,7 @@ bool APrimalPawn::StartSwingRoute(int32 Limb)
         double Nearest=1.e9;
         for (int32 I=0;I<Valley->Limbs.Num();++I)
         {
-            if (Valley->Limbs[I].Tree!=Tree) continue;
+            if (!Valley->Rooted(I,Tree)) continue;
             const double Far=FMath::Abs(Valley->LimbAt(I,120.).Top-Pos.Z-300.);
             if (Far<Nearest) { Nearest=Far; Limb=I; }
         }
@@ -382,9 +387,12 @@ void APrimalPawn::RunSwingChecks()
             if (Safe) { Caught+=Flying; ++Trunks; break; }
             if (!Hanging() && !Airborne()) { ++Lost; break; }
         }
-        Stuck+=HangHolds==Before && Mode!=M::Climb;
+        // At the end of a short fork it climbs up on top instead.
+        Stuck+=HangHolds==Before && Hanging();
+        if (HangHolds==Before && Hanging()) UE_LOG(LogTemp,Display,TEXT("PRIMAL swing stuck below limb %d: mode %d, now %d at %.0f of %.0f, radius %.0f"),I,int(Mode),HangOn[HangHand],HangAt[HangHand],Valley->LimbAt(HangOn[HangHand],0).Length,Valley->LimbAt(HangOn[HangHand],HangAt[HangHand]).Radius);
         // Letting go drops it off the wood.
-        if (Hanging()) { Advance(1./60,FVector::ZeroVector,false,true); for (int K=0;K<14;++K) Advance(1./60,FVector::ZeroVector,false,false); Let+=!Hanging(); }
+        // Not while it pulls itself up or flies on already.
+        if (Hanging() && HangTurn<=0 && FlingLeft<=0) { const int Held=HangHolds; Advance(1./60,FVector::ZeroVector,false,true); for (int K=0;K<14;++K) Advance(1./60,FVector::ZeroVector,false,false); Let+=!Hanging() || HangHolds>Held; }
         else ++Let;
     }
     UE_LOG(LogTemp,Display,TEXT("PRIMAL swing: hung %d, pulled up %d, down again %d, stuck %d, flung %d, caught %d, lost %d, up on wood %d, let go %d; inside a trunk %d and slipped %d of %d frames, worst %.1f cm, sharpest %.0f cm/s2, %.0f cm/s on average"),
@@ -396,6 +404,72 @@ void APrimalPawn::RunSwingChecks()
     Test(Lost*20<=Hung && Let==Hung,TEXT("does not fall while it swings on"));
     Test(Inside==0,TEXT("swings clear of the trunks"));
     Test(Slipped*200<=Frames,TEXT("the bearing hand stays on the bark"));
+}
+
+int APrimalPawn::RoamStep(double Way,int F)
+{
+    // It keeps the view on the way it wants to go, holds the stick forward and
+    // presses the jump key when it gets no further.
+    if (RoamTries<2 || Airborne()) Yaw+=FMath::FindDeltaAngleDegrees(Yaw,Way)*(1.-FMath::Exp(-6./60));
+    const double Gain=Speed|FRotator(0,Way,0).Vector();
+    RoamStill=Gain<90. && !Airborne()?RoamStill+1./60:0.;
+    const bool Leap=RoamStill>(Climbing()?2.6:.45) && (LimbUnderfoot!=INDEX_NONE || Climbing());
+    // Where a leap leads nowhere, it tries along the limb.
+    if (Leap) { RoamStill=0; ++RoamTries; }
+    if (Gain>150.) RoamTries=0;
+    if (RoamTries>1 && LimbUnderfoot!=INDEX_NONE)
+    {
+        const FVector Along=Valley->OnLimb(LimbUnderfoot,Pos).Along;
+        Yaw+=FMath::FindDeltaAngleDegrees(Yaw,((Along|FRotator(0,Yaw,0).Vector())<0.?-Along:Along).Rotation().Yaw)*.3;
+        if (RoamTries>4) { Yaw+=180.; RoamTries=2; }
+    }
+    Delay=2;
+    Advance(1./60,FVector::ForwardVector,true,Leap,false,true);
+    Camera(1./60);
+    if (Climbing() || Hanging() || HaulLeft>0 || (LimbUnderfoot!=INDEX_NONE && !Airborne())) return 1;
+    return Airborne()?0:-1;
+}
+
+// Can a player get through the canopy in any direction without looking for a way?
+void APrimalPawn::RunRoamChecks()
+{
+    const int Count=Valley->Limbs.Num(), Tries=60;
+    // It takes a whole canopy.
+    if (Count<200) return;
+    int Started=0, Fell=0, Leaps=0, Halted=0, Frames=0, Soon=0;
+    double Gone=0;
+    for (int N=0;N<Tries;++N)
+    {
+        int I=int(int64(N)*Count/Tries);
+        while (!Valley->Rooted(I,Valley->Limbs[I].Tree)) I=(I+1789)%Count;
+        const auto At=Valley->LimbAt(I,.45*Valley->LimbAt(I,1.e9).Travel);
+        ResetPlayer();
+        Pos=FVector(At.Middle.X,At.Middle.Y,At.Top+30.);
+        Mode=EPrimalMotion::Fall;
+        const double Way=137.5*N;
+        Heading=Yaw=Way;
+        for (int F=0;F<40;++F) { Advance(1./60,FVector::ZeroVector,false,false); Camera(1./60); }
+        if (LimbUnderfoot==INDEX_NONE || Airborne()) continue;
+        ++Started;
+        RoamStill=RoamTries=0;
+        const FVector From=Pos;
+        bool Flying=false;
+        for (int F=0;F<60*20;++F)
+        {
+            const int On=RoamStep(Way,F);
+            ++Frames;
+            Halted+=On==1 && Speed.Size2D()<20. && !Climbing() && !Hanging() && HaulLeft<=0;
+            Leaps+=On==0 && !Flying;
+            Flying=On==0;
+            if (On<0) { ++Fell; Soon+=F<60*5; break; }
+        }
+        Gone+=(Pos-From)|FRotator(0,Way,0).Vector();
+    }
+    UE_LOG(LogTemp,Display,TEXT("PRIMAL roam: %d players, %d came down to the ground, %d of them in 5 seconds; %.1f m each at %.0f cm/s, %d leaps, standing still %.0f%% of the time"),
+        Started,Fell,Soon,Gone/FMath::Max(1,Started)*.01,Gone/FMath::Max(1,Frames)*60.,Leaps,100.*Halted/FMath::Max(1,Frames));
+    const bool Good=Fell==0 && Gone>1000.*Started && Halted*8<Frames;
+    UE_LOG(LogTemp,Display,TEXT("PRIMAL %s gets through the canopy without a fall"),Good?TEXT("PASS"):TEXT("FAIL"));
+    if (!Good) ++Failures;
 }
 
 void APrimalPawn::RunChecks()
@@ -511,7 +585,8 @@ void APrimalPawn::RunChecks()
     Step(1,FVector::ZeroVector,false,true);
     Test(Mode==M::Jump,TEXT("push off"));
     Step(150);
-    Test(Mode==M::Idle,TEXT("land"));
+    // It may have pushed off to another trunk or limb.
+    Test(Mode==M::Idle || (Tree>=0 && Climbing()) || Hanging(),TEXT("land"));
     // Exercise the same trunk in both directions and around its circumference.
     // Measure the solved skinning joints, not just the requested targets.
     ResetPlayer();
@@ -736,7 +811,8 @@ void APrimalPawn::RunChecks()
     ResetPlayer();
     Step(290,W);
     if (Tree>=0) { Pos.Z=Valley->Trees[Tree].Base.Z+Valley->Trees[Tree].Height-1; Step(1,W); }
-    Test(Tree<0 && Lift==400,TEXT("treetop"));
+    // A giant carries its crown there, and the chimp stays below it.
+    Test(Tree>=0?Climbing() && Pos.Z<Valley->Trees[Tree].Base.Z+Valley->Trees[Tree].Height:Lift==400,TEXT("treetop"));
     // Full reversals at a walk and at a run, a running jump, and short taps
     // on the stick. The contacts are part of the final check.
     ResetPlayer();
@@ -1781,6 +1857,8 @@ void APrimalPawn::CaptureReview()
             RunLimbChecks();
             ResetPlayer();
             RunSwingChecks();
+            ResetPlayer();
+            RunRoamChecks();
             ResetPlayer();
             // Movement tests advance time. Keep the comparison photos at
             // the same point between blinks for all three characters.
