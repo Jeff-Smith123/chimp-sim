@@ -22,23 +22,23 @@ struct FMuscleShape
     double Ride;           // cm the belly of the muscle climbs towards the body
 };
 const FMuscleShape MuscleShapes[]={
-    {TEXT("upper"),TEXT("fore"),TEXT("upper"),.10,{-2.5,9.,0.},{0,0,0},19,14.5,{.05,.93,.30},5.6,17,.16,5.2,0.55,1.},
-    {TEXT("upper"),TEXT("fore"),TEXT("upper"),.50,{-14.,3.,0.},{0,0,0},20,11,{-.90,.44,0},6.0,19,.18,4.8,0.8,2.},
-    {TEXT("upper"),TEXT("fore"),TEXT("upper"),.52,{9.,1.5,0.},{0,0,0},20,10,{.97,.22,0},5.0,19,.13,5.6,0.75,1.5},
-    {TEXT("fore"),TEXT("hand"),TEXT("fore"),.22,{3.5,5.5,3.5},{0,0,0},15.5,8.8,{.42,.80,.42},4.0,17,.07,7.,0.8,1.5},
-    {TEXT("fore"),TEXT("hand"),TEXT("fore"),.30,{-4.5,1.5,-4.5},{0,0,0},15.5,8.8,{-.62,.48,-.62},4.2,17,.09,6.6,0.8,1.5},
-    {TEXT("thorax"),nullptr,TEXT("thorax"),0,{16.,13.,-17.},{.1,.94,.33},16,11.5,{.38,.10,-.92},5.0,0,.30,4.4,0.5,0.},
-    {TEXT("thorax"),nullptr,TEXT("thorax"),0,{-13.,23.,-9.},{-.88,-.12,-.46},24,15,{-.12,.93,.34},4.8,6,.25,4.6,0.55,0.},
-    {TEXT("thorax"),nullptr,TEXT("thorax"),0,{-3.,13.5,16.5},{-.95,.26,-.14},27,14,{0,.30,.95},4.0,.5,.10,6.5,0,0.},
-    {TEXT("neck"),nullptr,TEXT("thorax"),0,{-2.,8.,17.},{.95,-.25,0.},17,9.5,{.05,.45,.89},3.2,.5,.15,5.8,0.2,0.},
-    {TEXT("lumbar"),nullptr,TEXT("lumbar"),0,{2.,7.,14.},{.96,0.,.26},24,9,{0,.22,.97},3.2,0,.15,5.8,0.4,0.},
-    {TEXT("hips"),nullptr,TEXT("hips"),0,{-8.,16.,-2.},{.35,.15,-.92},22,16,{-.72,.64,.26},5.4,2,.32,3.9,0.5,0.},
-    {TEXT("thigh"),TEXT("shank"),TEXT("thigh"),.50,{8.5,1.5,6.},{0,0,0},23,11.5,{.78,.28,.55},5.4,7,.19,4.4,0.7,2.},
-    {TEXT("thigh"),TEXT("shank"),TEXT("thigh"),.42,{-.5,9.5,2.},{0,0,0},18,10,{.10,.98,.12},4.6,9,.17,4.6,0.6,1.5},
-    {TEXT("thigh"),TEXT("shank"),TEXT("thigh"),.40,{-9.5,2.,-6.5},{0,0,0},16.5,10,{-.80,.30,-.52},5.6,7,.19,4.2,0.75,2.},
-    {TEXT("shank"),TEXT("foot"),TEXT("shank"),.40,{-5.5,.5,4.},{0,0,0},15.5,9.2,{-.76,.24,.60},4.4,7,.10,5.4,0.4,2.},
-    {TEXT("lumbar"),nullptr,TEXT("lumbar"),0,{10.,21.,-14.},{.94,0.,.30},20,15,{0,.96,-.28},1.6,4,.28,3.0,0,0.},
-    {TEXT("lumbar"),nullptr,TEXT("lumbar"),0,{15.,0.,-24.},{.93,0.,.36},27,20,{-.10,0,-.99},2.0,-1000,.28,2.4,0,0.}
+    {TEXT("upper"),TEXT("fore"),TEXT("upper"),.20,{-2.5,9.,0.},{0,0,0},25,15,{.05,.93,.30},6.6,17,.16,5.2,0.35,1.},
+    {TEXT("upper"),TEXT("fore"),TEXT("upper"),.50,{-14.,3.,0.},{0,0,0},23,11.5,{-.90,.44,0},9.6,19,.18,4.8,0.55,2.},
+    {TEXT("upper"),TEXT("fore"),TEXT("upper"),.52,{9.,1.5,0.},{0,0,0},23,10.8,{.97,.22,0},4.8,19,.13,5.6,0.3,1.5},
+    {TEXT("fore"),TEXT("hand"),TEXT("fore"),.22,{3.5,5.5,3.5},{0,0,0},17,9.4,{.42,.80,.42},6.6,17,.07,7.,0.55,1.5},
+    {TEXT("fore"),TEXT("hand"),TEXT("fore"),.30,{-4.5,1.5,-4.5},{0,0,0},17,9.4,{-.62,.48,-.62},6.8,17,.09,6.6,0.55,1.5},
+    {TEXT("thorax"),nullptr,TEXT("thorax"),0,{16.,13.,-17.},{.1,.94,.33},18,13,{.38,.10,-.92},5.8,0,.30,4.4,0.35,0.},
+    {TEXT("thorax"),nullptr,TEXT("thorax"),0,{-13.,23.,-9.},{-.88,-.12,-.46},27,16.5,{-.12,.93,.34},6.4,6,.25,4.6,0.45,0.},
+    {TEXT("thorax"),nullptr,TEXT("thorax"),0,{-3.,13.5,16.5},{-.95,.26,-.14},30,15.5,{0,.30,.95},4.0,.5,.10,6.5,0.3,0.},
+    {TEXT("neck"),nullptr,TEXT("thorax"),0,{-2.,8.,17.},{.95,-.25,0.},19,10.5,{.05,.45,.89},3.6,.5,.15,5.8,0.15,0.},
+    {TEXT("lumbar"),nullptr,TEXT("lumbar"),0,{2.,7.,14.},{.96,0.,.26},27,10,{0,.22,.97},3.6,0,.15,5.8,0.3,0.},
+    {TEXT("hips"),nullptr,TEXT("hips"),0,{-8.,16.,-2.},{.35,.15,-.92},24,17,{-.72,.64,.26},6.4,2,.32,3.9,0.35,0.},
+    {TEXT("thigh"),TEXT("shank"),TEXT("thigh"),.50,{8.5,1.5,6.},{0,0,0},25,12.2,{.78,.28,.55},7.2,7,.19,4.4,0.5,2.},
+    {TEXT("thigh"),TEXT("shank"),TEXT("thigh"),.42,{-.5,9.5,2.},{0,0,0},20,10.8,{.10,.98,.12},5.8,9,.17,4.6,0.4,1.5},
+    {TEXT("thigh"),TEXT("shank"),TEXT("thigh"),.40,{-9.5,2.,-6.5},{0,0,0},18.5,10.8,{-.80,.30,-.52},7.2,7,.19,4.2,0.45,2.},
+    {TEXT("shank"),TEXT("foot"),TEXT("shank"),.40,{-5.5,.5,4.},{0,0,0},17,9.4,{-.76,.24,.60},7.8,7,.10,5.4,0.5,2.},
+    {TEXT("lumbar"),nullptr,TEXT("lumbar"),0,{10.,21.,-14.},{.94,0.,.30},20,15,{0,.96,-.28},1.8,4,.28,3.0,0,0.},
+    {TEXT("lumbar"),nullptr,TEXT("lumbar"),0,{15.,0.,-24.},{.93,0.,.36},27,20,{-.10,0,-.99},2.2,-1000,.28,2.4,0,0.}
 };
 static_assert(UE_ARRAY_COUNT(MuscleShapes)==PrimalMuscle::PerSide+1,"One shape for each muscle of one side, then the belly");
 }
@@ -98,7 +98,7 @@ void APrimalPawn::MuscleWork(double (&Work)[PrimalMuscle::Count],double (&Slip)[
         const double Forward=FMath::Clamp(1.5*Reach.X,-1.,1.), Raised=FMath::Clamp(.75*Reach.Z,0.,1.);
         const double Behind=FMath::Clamp(-1.4*Stretch.X,0.,1.);
         // A planted limb carries weight, and pushes harder at speed.
-        const double Bear=Planted[Hand]?.36+.64*Pace:0., Push=Planted[Foot]?.32+.68*Pace:0.;
+        const double Bear=Planted[Hand]?.58+.42*Pace:0., Push=Planted[Foot]?.54+.46*Pace:0.;
         const double Recover=Planted[Hand]?0.:Ground*(.25+.6*Pace), Swinging=Planted[Foot]?0.:Ground*(.2+.6*Pace);
         // On a trunk the arms hang and pull while the legs push.
         const double Hold=ClimbBlend*(1.-Holds[Hand].Reach), Step=ClimbBlend*(1.-Holds[Foot].Reach);
@@ -108,8 +108,8 @@ void APrimalPawn::MuscleWork(double (&Work)[PrimalMuscle::Count],double (&Slip)[
         W[Deltoid]=FMath::Max3(Recover+.35*Bear,ClimbBlend*Holds[Hand].Reach+.55*Raised*Pull,.45*Launch+.6*Paddle);
         W[Triceps]=FMath::Max3(Bear*(1.-.5*Bent)+.5*Land,.25*Pull,.75*Paddle);
         W[Biceps]=FMath::Max3(.75*Bent*(Ground*(.45+.55*Pace)+AirBlend),Pull*(.45+.55*Bent),.5*Paddle*Bent);
-        W[Extensors]=FMath::Max3(.55*Bear+.3*Recover,.75*Pull,.4*Paddle);
-        W[Flexors]=FMath::Max3(.6*Bear,.35*ClimbBlend+.65*Pull,.4*Paddle);
+        W[Extensors]=FMath::Max3(.75*Bear+.3*Recover,.75*Pull,.4*Paddle);
+        W[Flexors]=FMath::Max3(.8*Bear,.35*ClimbBlend+.65*Pull,.4*Paddle);
         W[Pectoral]=FMath::Max3(.75*Bear+.4*Land,.85*Pull,.8*Paddle);
         W[Lat]=FMath::Max3(Bear*(.45+.55*FMath::Max(0.,-Forward)),Pull*(.55+.45*Raised),.7*Paddle);
         W[Scapula]=.30+FMath::Max3(.70*Bear+.4*Land,.20*Recover+.5*Raised*Pull,.35*Paddle);
@@ -119,7 +119,7 @@ void APrimalPawn::MuscleWork(double (&Work)[PrimalMuscle::Count],double (&Slip)[
         W[Quad]=FMath::Max3(Push*(.55+.45*Crouched)+.6*Land,Drive*(.5+.5*Crouched),FMath::Max(.9*Launch,.8*Kick)+.35*Swinging);
         W[Vastus]=W[Quad];
         W[Hamstring]=FMath::Max3(Push*(.3+.7*Behind),.6*Drive,FMath::Max(.6*Launch,.5*Kick)+.65*Swinging*Crouched);
-        W[Calf]=FMath::Max3(.45*Push+.75*RollOff[Foot]*Ground,.8*Drive,FMath::Max(Launch,.6*Kick));
+        W[Calf]=FMath::Max3(.70*Push+.70*RollOff[Foot]*Ground,.8*Drive,FMath::Max(Launch,.6*Kick));
         W[Flank]=0.;
         Slip[S]=Forward;
     }
@@ -146,7 +146,7 @@ void APrimalPawn::UpdateMuscles(double Dt)
         const bool Tissue=Kind==Flank || Kind==Belly;
         // Muscles tighten in a tenth of a second and let go more slowly.
         const double Goal=FMath::Clamp(Work[M],0.,1.);
-        State.Tone+=(Goal-State.Tone)*(1.-FMath::Exp(-Dt*(Goal>State.Tone?17.:7.)));
+        State.Tone+=(Goal-State.Tone)*(1.-FMath::Exp(-Dt*(Goal>State.Tone?17.:9.)));
         const FQuat Turn=World.GetRotation()*Pose[State.Bone].GetRotation();
         const FVector At=World.TransformPosition(Pose[State.Bone].TransformPosition(State.Centre-Bind[State.Bone]));
         // Flesh lags behind the bone it hangs on, then swings back past it.
@@ -177,7 +177,7 @@ void APrimalPawn::UpdateMuscles(double Dt)
             }
             State.Last=At;
         }
-        const double Rest=Tissue?0.:.28;
+        const double Rest=Tissue?0.:.12;
         double Swell=Shape.Peak*(Tissue?Pant*Belch:Build*(Rest+(1.-Rest)*State.Tone));
         FVector Centre=State.Centre-State.Axis*(Shape.Ride*State.Tone), Axis=State.Axis;
         if (Kind==Scapula)

@@ -85,8 +85,9 @@ UMaterialExpression* MusclePush(UMaterial* M)
 
 // Under the trees nearly all light falls from above, and black hair shows form
 // mainly by its sheen. Hair stretched over a tense muscle shines, and the flank
-// that turns away from the sky and the viewer goes dark.
-#define MUSCLE_SHEEN TEXT("clamp((1.+.075*Muscle.w)*exp2(1.35*dot(Muscle.xyz,normalize(float3(0,0,1)+.6*Parameters.CameraVector))),.55,1.8)")
+// that turns away from the sky and the viewer goes dark. Keep this faint: much
+// more and the muscles look like pale pads instead of parts of one body.
+#define MUSCLE_SHEEN TEXT("clamp((1.+.045*Muscle.w)*exp2(1.15*dot(Muscle.xyz,normalize(float3(0,0,1)+.6*Parameters.CameraVector))),.66,1.55)")
 
 UMaterialExpressionVertexInterpolator* MuscleLight(UMaterial* M)
 {
