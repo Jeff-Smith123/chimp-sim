@@ -6,6 +6,7 @@
     python tests/motion/run.py trace 0 walk             the state of every limb, frame by frame
     python tests/motion/run.py film 0 walk side out.mp4 a plain preview film
     python tests/motion/run.py sheet 0 walk side out.png evenly spaced frames of it
+    python tests/motion/run.py film 0 canopy lens out.mp4 the route through the limbs as the player sees it
 
 Needs g++ or clang++ and zlib, plus ffmpeg for films. It compiles the real
 PrimalMotion.cpp, PrimalPose.cpp and PrimalForest.cpp against Unreal.h, a small

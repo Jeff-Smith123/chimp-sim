@@ -92,7 +92,7 @@ bool APrimalPawn::StepOntoLimb(double Up,double& Aside)
         if (Valley->Limbs[I].Tree!=Tree) continue;
         // A place on top, clear of the trunk.
         auto On=Valley->OnLimb(I,Pos);
-        On=Valley->OnLimb(I,T.Base+On.Along*(T.Radius+62.*BodyScale));
+        On=Valley->OnLimb(I,T.Base+On.Along*(T.Radius+74.*BodyScale));
         const FVector Out=(On.Middle-T.Base).GetSafeNormal2D();
         const double Turn=FMath::UnwindDegrees(Out.Rotation().Yaw-Outward.Rotation().Yaw);
         const double Arc=FMath::DegreesToRadians(FMath::Abs(Turn))*T.Radius;
@@ -117,8 +117,16 @@ bool APrimalPawn::StepOntoLimb(double Up,double& Aside)
             return true;
         }
         if (Up>0 && Arc<Room && Above>=62.*BodyScale && Above<62.*BodyScale+2.*On.Radius+175.*BodyScale)
-            Aside=Turn>0.?1.:-1.;
+        {
+            // Keep to one side, also where a second limb is close by.
+            if (ClimbSide==0.) ClimbSide=Turn>0.?-1.:1.;
+            Aside=ClimbSide;
+            // Not up into it before the body is past its side.
+            if (Arc<On.Radius+26.*BodyScale)
+                ClimbRoom=FMath::Min(ClimbRoom,FMath::Clamp((Above-2.*On.Radius-112.*BodyScale)/(24.*BodyScale),0.,1.));
+        }
     }
+    if (Aside==0.) ClimbSide=0;
     if (!Passing) LeftLimb=INDEX_NONE;
     return false;
 }
@@ -134,7 +142,8 @@ FVector APrimalPawn::AlongLimb(FVector Wish,double Dt)
     {
         // The stick still points at the trunk that the chimp climbed up. Walk
         // out until the camera has come round behind it or the stick rests.
-        Yaw+=FMath::FindDeltaAngleDegrees(Yaw,Ahead.Rotation().Yaw)*(1.-FMath::Exp(-4.5*Dt));
+        const double Most=230.*Dt;
+        Yaw+=FMath::Clamp(FMath::FindDeltaAngleDegrees(Yaw,Ahead.Rotation().Yaw)*(1.-FMath::Exp(-4.5*Dt)),-Most,Most);
         if (FMath::Abs(FMath::FindDeltaAngleDegrees(Yaw,Ahead.Rotation().Yaw))<12.) CarryOut=false;
         return Ahead*Push;
     }

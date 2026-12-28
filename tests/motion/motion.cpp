@@ -15,9 +15,9 @@ APrimalForest::APrimalForest(){} void APrimalPawn::ToggleMenu(){ Menu=!Menu; }
 // Only the parts of the follow camera that feed back into the controls.
 void APrimalPawn::Camera(double Dt)
 {
-    Time+=Dt; Delay-=Dt;
+    Time+=Dt;
     if (Fly) { View->At=Valley->Flight[(int(Time*30)*2)%Valley->Flight.Num()]; return; }
-    if (Delay<0 && Tree>=0) Yaw+=FMath::FindDeltaAngleDegrees(Yaw,Heading)*(1-FMath::Exp(-5*Dt));
+    View->At=FollowPoint(Dt);
 }
 
 static FVector V(const float* P){ return FVector(P[2],-P[0],P[1]); }
@@ -203,12 +203,41 @@ int main(int Argc,char** Argv)
         {
             auto* P=Spawn(I);
             check(P->StartLimbRoute());
+            // How close the lens comes and how deep the body sits in the wood.
+            int Close=0, Inside=0, Deep=0; double Turn=0, Jolt=0, Worst=0, LastBoom=P->Boom; FVector LastBack=(P->View->At-P->Focus).GetSafeNormal();
             for (int F=0;F<1200;++F)
             {
                 const int Was=P->Trips;
                 P->StepLimbRoute(); P->Camera(1./60);
+                const FVector Back=(P->View->At-P->Focus).GetSafeNormal();
+                Turn=std::max(Turn,std::acos(FMath::Clamp(Back|LastBack,-1.,1.))*180/PI); LastBack=Back;
+                Jolt=std::max(Jolt,std::abs(P->Boom-LastBoom)); LastBoom=P->Boom;
+                Close+=P->Boom<150*P->BodyScale;
+                for (int N:P->Nearby) { FVector G=P->View->At-P->Valley->Trees[N].Base; Inside+=G.Size2D()<P->Valley->Trees[N].Radius && G.Z<P->Valley->Trees[N].Height; }
+                double In=0; std::string Where;
+                P->Valley->LimbsNear(P->Pos,150,P->Around);
+                for (const char* Bone:{"hips","lumbar","thorax","neck","head"})
+                {
+                    if (!P->Id.Contains(Bone)) continue;
+                    const FVector At=P->GetActorTransform().TransformPosition(P->Pose[P->Id.FindChecked(Bone)].GetLocation());
+                    for (int L:P->Around)
+                    {
+                        const auto On=P->Valley->OnLimb(L,At);
+                        const double In2=On.Radius+9*P->BodyScale-std::hypot(On.Aside,At.Z-On.Top+On.Radius);
+                        if (In2>In) { In=In2; Where=Bone; }
+                    }
+                    for (int N:P->Nearby)
+                    {
+                        const auto& T=P->Valley->Trees[N]; const FVector G=At-T.Base;
+                        const double In2=G.Z<T.Height?T.Radius+7*P->BodyScale-G.Size2D():0;
+                        if (In2>In) { In=In2; Where=std::string(Bone)+" in trunk"; }
+                    }
+                }
+                Deep+=In>4; Worst=std::max(Worst,In);
+                if (getenv("DETAIL") && (In>4 || P->Boom<150*P->BodyScale) && F%4==0) std::printf("  %d: %s %.0f cm deep, boom %.0f, swerve %.0f, yaw %.0f, haul %.2f, mode %d, limb %d\n",F,Where.c_str(),In,P->Boom,P->Orbit,P->Yaw,P->HaulLeft,int(P->Mode),P->LimbUnderfoot);
                 if (P->Trips!=Was || F%120==0) std::printf("PRIMAL route %d: frame %d mode %d tree %d limb %d, %.1f m up\n",I,F,int(P->Mode),P->Tree,P->LimbUnderfoot,(P->Pos.Z-P->Valley->HeightAt(P->Pos))*.01);
             }
+            std::printf("PRIMAL route %d: lens close %d frames, in a trunk %d, turns %.1f degrees and moves %.0f cm a frame at most; body in wood %d frames, %.0f cm at most\n",I,Close,Inside,Turn,Jolt,Deep,Worst);
             std::printf("PRIMAL route %d ends in mode %d, %.1f m up, %d limbs\n",I,int(P->Mode),(P->Pos.Z-P->Valley->HeightAt(P->Pos))*.01,P->Trips);
         }
         return 0;

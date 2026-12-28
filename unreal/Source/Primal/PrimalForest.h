@@ -88,7 +88,8 @@ public:
     void IndexTrees();
     void Query(FVector P, TArray<int32>& Out) const;
     static FIntPoint Cell(FVector P);
+    // Centre line of every limb in the world, with its radius in W.
+    TArray<TArray<FVector4>> Lines;
 private:
     TMap<FIntPoint,TArray<int32>> Grid,LimbGrid;
-    TArray<TArray<FVector4>> Lines;
 };

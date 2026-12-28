@@ -60,7 +60,7 @@ void APrimalPawn::UpdateOffGround(double Dt)
     Ease(ShakePower,ShakeTime<ShakeLength && Standing?FMath::Square(FMath::Sin(PI*ShakeTime/ShakeLength)):0.,16.);
 
     // Stand up where the water would reach the chest of an animal on all fours.
-    const double Depth=(Valley->River(Pos)-Valley->HeightAt(Pos))/BodyScale;
+    const double Depth=(Valley->River(Pos)-Footing(Pos))/BodyScale;
     const bool Afoot=Western() && !Swimming && !Climbing() && !Airborne();
     const bool Deep=Afoot && S<260. && Depth>(Wading>.5?21.:27.);
     Wading=FMath::Clamp(Wading+Dt*(Deep?2.1:Afoot?-1.7:-5.),0.,1.);
@@ -210,7 +210,11 @@ void APrimalPawn::StartHaul(int32 Goal,FVector Target)
     HaulArc=FMath::FindDeltaAngleDegrees((Pos-T.Base).Rotation().Yaw,(Target-T.Base).Rotation().Yaw);
     // Come round on the side where the limb is.
     if (FMath::Abs(HaulTurn)>120. && HaulTurn*HaulArc<0.) HaulTurn+=HaulTurn<0.?360.:-360.;
-    HaulTime=HaulLeft=FMath::Lerp(.80,1.05,FMath::SmoothStep(40.,150.,FVector::Dist2D(Pos,Target)))*(ChimpIndex==2?.85:1.);
+    HaulTime=HaulLeft=FMath::Lerp(.95,1.20,FMath::SmoothStep(40.,150.,FVector::Dist2D(Pos,Target)))*(ChimpIndex==2?.85:1.);
+    // It passes the limb on the side where it hangs.
+    const auto Beside=Valley->OnLimb(Goal,Pos);
+    const double Off=(Pos-Beside.Middle)|FVector(-Beside.Along.Y,Beside.Along.X,0);
+    HaulSide=FMath::Abs(Off)>5.?FMath::Sign(Off):HaulArc>0.?-1.:1.;
     LimbUnderfoot=Goal;
     Tree=-1;
     Mode=EPrimalMotion::Jump;
@@ -244,10 +248,19 @@ void APrimalPawn::Haul(double Dt)
     const double Done=1.-HaulLeft/HaulTime;
     const double Over=FMath::SmoothStep(.12,.92,Done), Raise=FMath::SmoothStep(.10,.72,Done);
     const FVector A=HaulFrom-T.Base, B=HaulTo-T.Base;
-    const double Far=FMath::Lerp(A.Size2D(),B.Size2D(),Over);
+    // It leans in to pull, so the feet stay a little further out.
+    const double Further=20.*BodyScale*FMath::SmoothStep(0.,.12,Done)*(1.-FMath::SmoothStep(.5,.85,Done));
+    const double Far=FMath::Lerp(A.Size2D(),B.Size2D(),Over)+Further;
     const FVector Way=FRotator(0,A.Rotation().Yaw+HaulArc*Over,0).Vector();
     Pos=FVector(T.Base.X+Way.X*Far,T.Base.Y+Way.Y*Far,FMath::Lerp(HaulFrom.Z,HaulTo.Z,Raise));
-    Heading=HaulYaw+HaulTurn*FMath::SmoothStep(.25,1.,Done);
+    // The trunk of the body goes round the wood, not through it.
+    const auto On=Valley->OnLimb(LimbUnderfoot,Pos);
+    const FVector Aside=FVector(-On.Along.Y,On.Along.X,0)*HaulSide;
+    const double Middle=On.Top-On.Radius, Keep=On.Radius+18.*BodyScale;
+    const double Height=FMath::Clamp(Middle,Pos.Z+32.*BodyScale,Pos.Z+100.*BodyScale)-Middle;
+    const double Need=FMath::Sqrt(FMath::Max(0.,Keep*Keep-Height*Height));
+    Pos+=Aside*(FMath::Max(0.,Need-((Pos-On.Middle)|Aside))*FMath::SmoothStep(0.,.16,Done));
+    Heading=HaulYaw+HaulTurn*FMath::SmoothStep(.18,.92,Done);
     Energy-=Dt*.065;
     if (HaulLeft>0.) return;
     Mode=EPrimalMotion::Idle;

@@ -38,6 +38,8 @@ static void Draw(FScreen& S,APrimalPawn* P,const std::string& View)
     S.Look(Aim+(View=="front"?Fwd*330+FVector(0,0,35):View=="back"?Fwd*-330+FVector(0,0,60):
         View=="play"?Fwd*-390+FVector(0,0,182):View=="fixed"?FVector(-60,340,70):View=="out"?FVector(P->Outward.X,P->Outward.Y,0).RotateAngleAxis(55,FVector::UpVector)*420+FVector(0,0,130):View=="feet"?Right*190+FVector(0,0,-20):Right*340+FVector(0,0,15))*K,
         View=="feet"?Aim-FVector(0,0,30*K):Aim,46);
+    // What the player sees, with everything that gets in the way.
+    if (View=="lens") S.Look(P->View->At,P->Focus,64);
     const int GX=int(P->Pos.X/50),GY=int(P->Pos.Y/50);
     auto At=[&](int X,int Y){ FVector V(X*50.,Y*50.,0); V.Z=P->Valley->HeightAt(V); return V; };
     for (int X=GX-16;X<GX+16;++X) for (int Y=GY-16;Y<GY+16;++Y)
@@ -46,7 +48,7 @@ static void Draw(FScreen& S,APrimalPawn* P,const std::string& View)
     {
         const auto& T=P->Valley->Trees[I]; if (T.Radius>400) continue;
         // Leave out trunks between the camera and the animal.
-        { FVector D=P->Pos-S.Eye; D.Z=0; FVector G=T.Base-S.Eye; G.Z=0; const double A=(G|D)/D.Size(); if (A>-T.Radius && A<D.Size()+T.Radius && std::abs((G^D).Z)/D.Size()<T.Radius+130) continue; }
+        if (View!="lens") { FVector D=P->Pos-S.Eye; D.Z=0; FVector G=T.Base-S.Eye; G.Z=0; const double A=(G|D)/D.Size(); if (A>-T.Radius && A<D.Size()+T.Radius && std::abs((G^D).Z)/D.Size()<T.Radius+130) continue; }
         const double Tall=FMath::Max(900.,P->Pos.Z-T.Base.Z+400.);
         for (int A=0;A<16;++A)
         {
@@ -91,13 +93,20 @@ static const std::map<std::string,std::vector<FBeat>>& Scenes()
         {"turn",{{20,O,0,0},{90,W,0,0},{90,D,0,0},{90,W*-1,0,0},{60,O,0,0}}},
         {"runturn",{{20,O,0,0},{90,W,1,0},{60,D,1,0},{60,W*-1,1,0},{60,O,0,0}}},
         {"jump",{{40,O,0,0},{1,O,0,1},{90,O,0,0},{70,W,1,0},{1,W,1,1},{90,W,1,0},{60,O,0,0}}},
-        {"drop",{{160,O,0,0}}}, {"haul",{{220,W,0,0},{60,O,0,0}}}, {"haulfar",{{220,W,0,0},{60,O,0,0}}}};
+        {"canopy",{{1200,W,0,0}}}, {"drop",{{160,O,0,0}}}, {"haul",{{220,W,0,0},{60,O,0,0}}}, {"haulfar",{{220,W,0,0},{60,O,0,0}}}};
     return All;
 }
 // Returns after each simulated frame of a scene, at 60 per second.
 static void Play(APrimalPawn* P,const std::string& Scene,const std::function<void(int)>& Each)
 {
     P->RestInReview=true; P->ResetPlayer(); P->Clock=0;
+    if (Scene=="canopy")
+    {
+        // Only on a level with the canopy, see LEVEL.
+        if (P->Valley->Limbs.Num()<9 || !P->StartLimbRoute()) return;
+        for (int I=0;I<1200;++I) { P->StepLimbRoute(); P->Camera(1./60); Each(I); }
+        return;
+    }
     P->Pos=FVector(8700,6750,0); P->Pos.Z=P->Valley->HeightAt(P->Pos); for (bool& B:P->Planted) B=false;
     for (int I=0;I<30;++I) P->Advance(1./60,FVector(),false,false);
     if (Scene=="drop"){ P->Pos.Z+=350; P->Mode=EPrimalMotion::Fall; }

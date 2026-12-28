@@ -37,6 +37,19 @@ def flare(along, most, fade):
     return 1+(most-1)*np.exp(-along/fade)
 
 
+def tail(path, size, rise, lengths=(.4, .8, 1.2, 1.3, 1.38), widths=(.96, .92, .88, .60, .10)):
+    """Let a branch run on past its end. It turns up by `rise`, then goes
+    straight and thins out within the first shoot of its foliage, so that no
+    log stops in mid-air. Returns the longer branch and where the shoot sits."""
+    ahead = normalize(path[-1]-path[-2])
+    lift = normalize(up-ahead*ahead[1])
+    way = normalize(ahead*np.cos(rise)+lift*np.sin(rise))
+    steps = np.diff(np.r_[0., lengths])
+    turn = np.array([.3, .65, 1., 1., 1.])[:, None]
+    more = path[-1]+np.cumsum(normalize(ahead*(1-turn)+way*turn)*steps[:, None], 0)
+    return np.vstack([path, more]), np.r_[size, size[-1]*np.array(widths)], more[2]-.05*way, way
+
+
 def thin(trees, home, always=()):
     """Indices of the trees to keep, giants first marked in a mask."""
     rng = np.random.default_rng(90210)
@@ -204,8 +217,12 @@ class Bough:
             x = .9*trunk*np.tanh(v[..., 0]/(.9*trunk))
             return np.stack([x, v[..., 1], np.sqrt(trunk**2-x*x)-trunk], -1)
 
-        self.path, self.radius = bark_tube(self.wood, path, size, rng, kind, sides=84, rows=260, moss=1., seat=foot, blend=1.15)
-        self.tips.append((self.path[-6], normalize(self.path[-6]-self.path[-30]), self.radius[-7]))
+        path, size, shoot, way = tail(path, size, .42)
+        p, r = bark_tube(self.wood, path, size, rng, kind, sides=84, rows=300, moss=1., seat=foot, blend=1.15)
+        self.tips.append((shoot, way, r[np.linalg.norm(p-shoot, axis=1).argmin()]))
+        # Chimps walk as far as the foliage.
+        end = int(np.searchsorted(p[:, 2], reach))+1
+        self.path, self.radius = p[:end], r[:end]
         hand = 1 if u() < .5 else -1
         for j, f in enumerate(forks):
             i = int(np.searchsorted(self.path[:, 2], f*reach))
@@ -230,8 +247,9 @@ class Bough:
 
             line = root+start*q*long+up*(q**2)*long*u(.10, .34)+away*np.sin(q*np.pi)*u(-.16, .16)
             width = thick*(1-.42*q[:, 0])*(1-.38*np.clip((q[:, 0]-.72)/.28, 0, 1))*flare(q[:, 0]*long-.85*bark, 2.1, .36*bark)
-            p, r = bark_tube(self.wood, line, width, rng, kind, sides=36, rows=64, moss=.6, seat=saddle, blend=.15+1.5*bark)
-            self.tips.append((p[-6], normalize(p[-6]-p[-14]), r[-7]))
+            line, width, shoot, way = tail(line, width, .16, (.2, .4, .6, .67, .74))
+            p, r = bark_tube(self.wood, line, width, rng, kind, sides=36, rows=84, moss=.6, seat=saddle, blend=.15+1.5*bark)
+            self.tips.append((shoot, way, r[np.linalg.norm(p-shoot, axis=1).argmin()]))
         # Seats for ferns and moss gardens: on top, off the middle.
         self.seats = []
         for _ in range(9):
@@ -326,17 +344,17 @@ def grow(Model, add, grove, trees, giant, axes, bores, bark, seed, ground):
         rows[:, :12] = m.reshape(-1, 12)
         add('bough', bough.wood, rows)
         scale = np.linalg.norm(m[:, :, 0], axis=1)
-        for j, (p, d, r) in enumerate(bough.tips):
-            tips.append((kind, j, m[:, :, :3]@p+m[:, :, 3], normalize(m[:, :, :3]@d), r*scale))
+        for p, d, r in bough.tips:
+            tips.append((kind, m[:, :, :3]@p+m[:, :, 3], normalize(m[:, :, :3]@d), r*scale))
         for p, out in bough.seats:
             seats.append(np.column_stack([m[:, :, :3]@p+m[:, :, 3], (m[:, :, :3]@out)/scale[:, None], scale]))
         for (tree, _), t in zip(entries, m): rows_out.append((tree, kind*shapes+shape, t))
-    for kind, j, p, d, r in tips:
+    for kind, p, d, r in tips:
         asset, cut, most = foliage[kind]
         n = len(p)
         size = np.minimum(r/cut*1.18, most)*u(.90, 1.08, n)
-        size = np.maximum(size, most*.45)
-        tilt = np.arccos(np.clip(d[:, 1], -1, 1))*(u(.84, 1., n) if j else u(.62, .82, n))
+        size = np.maximum(size, most*.38)
+        tilt = np.arccos(np.clip(d[:, 1], -1, 1))
         grove.tree(asset, *p.T, u(0, tau, n), size, tilt, np.arctan2(d[:, 0], d[:, 2]), crown=True)
     gardens(grove, np.vstack(seats), rng)
     lianas(Model, add, models, rows_out, rng, ground)

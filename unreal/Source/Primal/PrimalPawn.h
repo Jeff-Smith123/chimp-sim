@@ -211,10 +211,20 @@ private:
     void StartHaul(int32 Goal,FVector Target);
     void Haul(double Dt);
     FVector HaulLimb(int I,FQuat& Grip);
-    double HaulLeft=0, HaulTime=1, HaulYaw=0, HaulTurn=0, HaulArc=0;
+    double HaulLeft=0, HaulTime=1, HaulYaw=0, HaulTurn=0, HaulArc=0, HaulSide=1;
+    // How freely it can climb on below a limb, from 0 to 1.
+    double ClimbRoom=1, ClimbStuck=0, ClimbSide=0;
     FVector HaulFrom, HaulTo, HaulHold[2], HaulRest[4];
     bool Leaping=false, CarryOut=false;
     TArray<int32> Around;
+    // The follow camera, see PrimalView.inl. Orbit is how far it has stepped
+    // round something behind the chimp, in degrees.
+    FVector FollowPoint(double Dt);
+    FVector FollowTarget(double Look,double Clearance) const;
+    void StepAround(double Dt,double Turned);
+    double OpenView(FVector From,FVector Back,double Full,double Margin,bool& Solid) const;
+    double Orbit=0, LookYaw=0;
+    TArray<int32> Overhead;
     FVector Pos, Speed, Outward, Focus;
     double Heading=0, Yaw=0, Pitch=18, Zoom=430, Boom=430, Delay=0, Time=0;
     double Lift=0, Cooldown=0, Landing=0, Recovery=0;

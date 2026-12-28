@@ -259,6 +259,8 @@ bool APrimalPawn::StartLimbRoute()
     Bucket=APrimalForest::Cell(Pos);
     Valley->Query(Pos,Nearby);
     Trips=0;
+    // Let it take hold before the film starts.
+    for (int I=0;I<40;++I) { Advance(1./60,FVector::ZeroVector,false,false); Camera(1./60); }
     return true;
 }
 

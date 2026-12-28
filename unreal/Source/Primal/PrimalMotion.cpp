@@ -4,6 +4,7 @@
 using EMove = EPrimalMotion;
 
 #include "PrimalLimbs.inl"
+#include "PrimalView.inl"
 
 void APrimalPawn::ResetPlayer()
 {
@@ -23,7 +24,9 @@ void APrimalPawn::ResetPlayer()
     WasSwimming=ShakeDue=false;
     Fly=Tired=false;
     LimbUnderfoot=LeftLimb=INDEX_NONE;
-    HaulLeft=0;
+    HaulLeft=Orbit=LookYaw=0;
+    ClimbRoom=1;
+    ClimbStuck=ClimbSide=0;
     EdgeTime=0;
     Leaping=CarryOut=false;
     Speed=Outward=FVector::ZeroVector;
@@ -141,7 +144,11 @@ void APrimalPawn::Advance(double Dt,FVector Stick,bool Run,bool Jump)
         (Wish|Hill)>.55 && Cooldown<=0 && !Tired) Mode=EMove::Rock;
     // Around a limb overhead, or off the bark and onto one.
     double Edgeways=0;
+    ClimbRoom=1;
     if (Mode==EMove::Climb) StepOntoLimb(Run && Stick.X<-.5?0.:Stick.X,Edgeways);
+    // Where limbs stand all round the trunk it squeezes up between them.
+    ClimbStuck=ClimbRoom<.5?FMath::Min(ClimbStuck+Dt,2.):FMath::Max(0.,ClimbStuck-.5*Dt);
+    if (ClimbStuck>1.4) { ClimbRoom=1; Edgeways=0; }
     if (Mode==EMove::Climb)
     {
         const auto& T=Valley->Trees[Tree];
@@ -161,7 +168,7 @@ void APrimalPawn::Advance(double Dt,FVector Stick,bool Run,bool Jump)
         const bool Drop=Fast && !Mounting && Stick.X<-.5 && FMath::Abs(Stick.Y)<.4 && Pos.Z-Valley->HeightAt(Pos)>45*BodyScale;
         Slide+=((Drop?1.:0.)-Slide)*Blend(Drop?5:9);
         if (!Drop && Slide<.01) Slide=0;
-        double Up=Stick.X*(Fast?220:144)*Step*Pulse, Across=(Edgeways!=0?-Edgeways*FMath::Abs(Stick.X):Stick.Y)*(Fast?150:132)*Step;
+        double Up=Stick.X*(Fast?220:144)*Step*Pulse*(Stick.X>0?ClimbRoom:1.), Across=(Edgeways!=0?-Edgeways*FMath::Abs(Stick.X):Stick.Y)*(Fast?150:132)*Step;
         Outward=Outward.RotateAngleAxis(-FMath::RadiansToDegrees(Across/R),FVector::UpVector);
         double Gap=FMath::Lerp((Start-T.Base).Size2D(),R,Blend(16)), Rise=Start.Z+Up;
         if (Mounting)

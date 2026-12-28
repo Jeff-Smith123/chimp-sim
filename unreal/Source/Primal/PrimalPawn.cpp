@@ -862,35 +862,7 @@ void APrimalPawn::Camera(double Dt)
         WetLens(Dt);
         return;
     }
-    Delay-=Dt;
-    if (Delay<0 && Tree>=0) Yaw+=FMath::FindDeltaAngleDegrees(Yaw,Heading)*(1-FMath::Exp(-5*Dt));
-    FVector Dir=FRotator(0,Yaw,0).Vector();
-    FVector Right=FVector::UpVector^Dir;
-    // A low, off-centre view on the ground. Ease back towards the chimp
-    // when the camera is pushed forward by a trunk.
-    const double Shoulder=Climbing()?FMath::Min(Zoom*.09,42.):FMath::Min(Zoom*.138,62.);
-    const double Clearance=FMath::Clamp(Boom/(Zoom*BodyScale),.25,1.);
-    FVector Target=Pos+(FVector(0,0,Climbing()?108:80)+Right*Shoulder*Clearance)*BodyScale;
-    Focus=FMath::Lerp(Focus,Target,1-FMath::Exp(-16*Dt));
-    FVector Back=-FRotator(-Pitch,Yaw,0).Vector();
-    double Safe=Zoom*BodyScale, Cos=Back.Size2D();
-    for (int I:Nearby)
-    {
-        auto& Trunk=Valley->Trees[I];
-        FVector Rel=Trunk.Base-Focus;
-        double Depth=-(Rel|Dir)/Cos, Side=FMath::Abs(Rel|Right), R=Trunk.Radius+24;
-        if (Depth<=0 || Depth>Zoom*BodyScale+R || Side>=R || Focus.Z+Depth*Back.Z>Trunk.Base.Z+Trunk.Height) continue;
-        Safe=FMath::Min(Safe,FMath::Max(90.,Depth-FMath::Sqrt(R*R-Side*Side)/Cos));
-    }
-    for (int J=1;J<=12;J++)
-    {
-        double D=Zoom*BodyScale*J/12;
-        FVector P=Focus+Back*D;
-        if (Valley->HeightAt(P)+22>P.Z) { Safe=FMath::Min(Safe,FMath::Max(90.,D-23)); break; }
-    }
-    Boom=FMath::Min(Safe,FMath::Lerp(Boom,Safe,1-FMath::Exp(-5*Dt)));
-    FVector At=Focus+Back*Boom;
-    At.Z=FMath::Max(At.Z,Valley->HeightAt(At)+23);
+    const FVector At=FollowPoint(Dt);
     View->SetWorldLocationAndRotation(At,(Focus-At).Rotation());
     const double Angle=Mode==EPrimalMotion::Sprint?74.:Climbing()?68.:63.;
     View->FieldOfView+=(Angle-View->FieldOfView)*(1-FMath::Exp(-6*Dt));
