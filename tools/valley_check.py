@@ -236,7 +236,12 @@ def read_bake(path, validate_plot=False):
         fig = valley.trees[valley.kibale.fig,[0,2]]
         for a,b in zip(clusters['trunk'][bare:], clusters[kind], strict=True):
             # The fig in the study has buttresses of its own instead.
-            if modern and kind=='root': a = a[np.hypot(*(a[:,[3,11]]-fig).T) > .01]
+            if modern and kind=='root':
+                a = a[np.hypot(*(a[:,[3,11]]-fig).T) > .01]
+                # Scanned fig roots (tools/found.py) replace the buttresses too.
+                scans = np.vstack([np.empty((0,2))]+[r[:,[3,11]] for k,v in clusters.items() if k.startswith('bayfig_') for r in v])
+                near = (np.hypot(*(a[:,None,[3,11]]-scans).transpose(2,0,1)) < .5).any(1)
+                a = a[~near]
             assert np.array_equal(a,b), f'{kind} detached from climbing trunk'
     if modern: check_crowns(clusters)
     mats = {k:np.vstack(v) for k,v in clusters.items()}

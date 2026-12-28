@@ -4,12 +4,14 @@ constexpr const TCHAR* ScanNames[]={
     TEXT("rock_moss_set_01"),TEXT("tree_stump_01"),TEXT("dead_tree_trunk_02"),
     TEXT("rock_moss_set_02"),TEXT("rock_face_02"),TEXT("root_cluster_01"),TEXT("dry_branches_medium_01"),
     TEXT("tree_small_02_trunk"),TEXT("tree_small_02_branch"),TEXT("island_tree_01_trunk"),TEXT("island_tree_01_branch"),
-    TEXT("jacaranda_tree_trunk"),TEXT("jacaranda_tree_branch"),TEXT("pachira_aquatica_01_trunk")
+    TEXT("jacaranda_tree_trunk"),TEXT("jacaranda_tree_branch"),TEXT("pachira_aquatica_01_trunk"),
+    TEXT("bayfig_2"),TEXT("bayfig_3"),TEXT("bayfig_6"),TEXT("ms_ficus"),TEXT("ms_rotten"),TEXT("ms_termite"),TEXT("ms_mushroom"),TEXT("ms_bracket")
 };
 constexpr const TCHAR* LeafNames[]={
     TEXT("fern_02"),TEXT("nettle_plant"),TEXT("periwinkle_plant"),TEXT("shrub_sorrel_01"),
     TEXT("tree_small_02_leaves"),TEXT("island_tree_01_leaves"),TEXT("jacaranda_tree_leaves"),TEXT("pachira_aquatica_01_leaves"),
-    TEXT("calathea_orbifolia_01_leaves"),TEXT("anthurium_botany_01_leaves"),TEXT("shrub_01_leaves")
+    TEXT("calathea_orbifolia_01_leaves"),TEXT("anthurium_botany_01_leaves"),TEXT("shrub_01_leaves"),
+    TEXT("ms_taro"),TEXT("ms_ginger"),TEXT("ms_palm"),TEXT("ms_leather"),TEXT("ms_silver"),TEXT("ms_climber")
 };
 // Colour in RGB and roughness in alpha, packed by tools/trees.py.
 constexpr const TCHAR* BarkNames[]={
@@ -18,6 +20,12 @@ constexpr const TCHAR* BarkNames[]={
 constexpr const TCHAR* FigNames[]={
     TEXT("figleaf"),TEXT("figfall"),TEXT("figform"),TEXT("figwood"),TEXT("figtwig")
 };
+// The downloaded models of tools/found.py. Not everybody has the files.
+bool IsFound(const FString& Name) { return Name.StartsWith(TEXT("ms_")) || Name.StartsWith(TEXT("bayfig_")); }
+bool IsMissing(const FString& Name)
+{
+    return IsFound(Name) && !FPaths::FileExists(FPaths::ProjectDir()/TEXT("Intermediate/Valley")/(Name+TEXT("_nor_dx.png")));
+}
 bool IsLeafScan(const FString& Name)
 {
     for (auto* Plant:LeafNames) if (Name==Plant) return true;
@@ -52,7 +60,10 @@ float PlantReach(const FString& Name)
         {TEXT("Undergrowth"),2400.f},{TEXT("shoot"),2400.f},{TEXT("tuft"),2400.f},{TEXT("grass"),2400.f},
         {TEXT("Litter"),1500.f},{TEXT("litter"),1500.f},{TEXT("duff"),1500.f},
         {TEXT("fern_02"),4200.f},{TEXT("nettle_plant"),3400.f},{TEXT("periwinkle_plant"),3400.f},{TEXT("shrub_sorrel_01"),1900.f},
-        {TEXT("calathea_orbifolia_01_leaves"),4400.f},{TEXT("anthurium_botany_01_leaves"),4400.f},{TEXT("shrub_01_leaves"),6000.f}};
+        {TEXT("calathea_orbifolia_01_leaves"),4400.f},{TEXT("anthurium_botany_01_leaves"),4400.f},{TEXT("shrub_01_leaves"),6000.f},
+        {TEXT("ms_taro"),6000.f},{TEXT("ms_ginger"),6000.f},{TEXT("ms_palm"),7500.f},{TEXT("ms_leather"),4400.f},{TEXT("ms_silver"),5000.f},
+        {TEXT("ms_climber"),7000.f},{TEXT("ms_mushroom"),1500.f},{TEXT("ms_bracket"),3400.f},
+        {TEXT("bayfig_2"),18000.f},{TEXT("bayfig_3"),18000.f},{TEXT("bayfig_6"),18000.f}};
     for (const auto& Kind:Kinds) if (Name.Equals(Kind.Key,ESearchCase::CaseSensitive)) return Kind.Value;
     return 0.f;
 }
@@ -79,7 +90,7 @@ UTexture2D* ValleyTexture(FString Name,bool Normal=false)
         File=FPaths::ProjectDir()/TEXT("Intermediate/Valley")/(Name+(Normal?TEXT("_nor_dx.png"):TEXT("_leaf.png")));
     if (IsSolidScan(Name))
         File=Normal?FPaths::ProjectDir()/TEXT("Intermediate/Valley")/(Name+TEXT("_nor_dx.png")):
-            Name.EndsWith(TEXT("_trunk")) || Name.EndsWith(TEXT("_branch"))?FPaths::ProjectDir()/TEXT("Intermediate/Valley")/(Name+TEXT("_diff.png")):
+            Name.EndsWith(TEXT("_trunk")) || Name.EndsWith(TEXT("_branch")) || IsFound(Name)?FPaths::ProjectDir()/TEXT("Intermediate/Valley")/(Name+TEXT("_diff.png")):
             FPaths::ProjectDir()/TEXT("../assets/forest")/Name/TEXT("textures")/(Name+TEXT("_diff_2k.jpg"));
     if (BarkMap)
         File=FPaths::ProjectDir()/TEXT("Intermediate/Valley")/(Name+(Normal?TEXT("_nor_dx.png"):TEXT("_bark.png")));

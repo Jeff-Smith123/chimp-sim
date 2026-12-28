@@ -4,7 +4,7 @@ if __package__:
     from . import boughs, canopy, nests, river_grove, kibale
 else:
     import boughs, canopy, nests, river_grove, kibale
-    import trees as scanned
+    import trees as scanned, found
 import struct, zlib, io, json
 import numpy as np
 import cv2
@@ -364,7 +364,8 @@ def settle(models,add,trees,water):
     gen=np.random.default_rng(seed+6137)
     spots=[[],[],[]]
     spread={'nettle_plant':0,'fern_02':1,'calathea_orbifolia_01_leaves':1,'anthurium_botany_01_leaves':1,
-            'periwinkle_plant':2,'shrub_01_leaves':2,'tree_small_02_trunk':1,'island_tree_01_trunk':2,'jacaranda_tree_trunk':2}
+            'periwinkle_plant':2,'shrub_01_leaves':2,'ms_leather':1,'ms_silver':1,'ms_taro':1,'ms_ginger':1,'ms_palm':2,
+            'tree_small_02_trunk':1,'island_tree_01_trunk':2,'jacaranda_tree_trunk':2}
     for kind,_,rows in models:
         if kind in spread: spots[spread[kind]].append(rows[:,[3,11]])
     # The wind leaves some along the foot of the trunks and roots as well.
@@ -833,6 +834,7 @@ def build():
     river_grove.populate(add,scan,seed,spawn,trees,kd,segments,floor_at,water_at,water)
     kibale.populate(Model,add,grove,models,seed,spawn,trees,surface_at,out)
     grove.finish(models)
+    found.plant(Model,add,models,out,trees,axes,bores,seed,spawn,floor_at,water,bank,(*kibale.origin+kibale.extent/2,kibale.extent/2))
     settle(models,add,trees,water)
     lay_leaves(models)
     river_grove.shore_map(out,models,water_at,reach,sample_triangles)
@@ -844,7 +846,8 @@ def build():
     for kind,_,rows in models:
         kind={'rock_moss_set_01':'stone','rock_moss_set_02':'stone',
               'shrub_01_leaves':'shrub','calathea_orbifolia_01_leaves':'herb','anthurium_botany_01_leaves':'herb',
-              'nettle_plant':'herb','periwinkle_plant':'herb',
+              'nettle_plant':'herb','periwinkle_plant':'herb','ms_taro':'herb','ms_ginger':'herb','ms_palm':'shrub',
+              'ms_leather':'fern','ms_silver':'fern','ms_rotten':'log','ms_termite':'stone',
               'rock_face_02':'stone','root_cluster_01':'shrub','fern_02':'fern',
               'dry_branches_medium_01':'litter','dead_tree_trunk_02':'log','tree_stump_01':'shrub'}.get(kind,kind)
         if kind not in ('stone','shrub','fern','herb','log','litter'): continue

@@ -94,7 +94,7 @@ static APrimalForest* LoadForest(const std::string& Path)
     for (int K=0;K<Kinds;++K)
     {
         const std::string Kind=R.Label();
-        const bool Trunk=Kind=="trunk", Rock=Kind=="stone" || Kind.rfind("rock_",0)==0; int Profile=-1;
+        const bool Trunk=Kind=="trunk", Rock=Kind=="stone" || Kind.rfind("rock_",0)==0 || Kind.rfind("bayfig_",0)==0 || Kind=="ms_termite"; int Profile=-1;
         auto P=R.Read<float>(); Skip(2); auto Index=R.Read<uint32>(); Skip(1);
         TArray<FVector3f> Points; TArray<uint32> Corners; TArray<FTransform> Placed;
         if (Rock){ for (size_t I=0;I<P.size();I+=3) Points.Add(FVector3f(V(&P[I])*100)); for (uint32 I:Index) Corners.Add(I); }

@@ -1139,9 +1139,9 @@ void Populate(UWorld* World)
     auto* Water=ValleyMaterial(TEXT("River"),Forest->Interaction);
     TMap<FString,UMaterial*> Scans;
     for (const TCHAR* Key:ScanNames)
-        Scans.Add(Key,ValleyMaterial(Key,Forest->Interaction));
+        if (!IsMissing(Key)) Scans.Add(Key,ValleyMaterial(Key,Forest->Interaction));
     for (const TCHAR* Key:LeafNames)
-        Scans.Add(Key,ValleyMaterial(Key,Forest->Interaction));
+        if (!IsMissing(Key)) Scans.Add(Key,ValleyMaterial(Key,Forest->Interaction));
     for (const TCHAR* Key:FigNames)
         Scans.Add(Key,ValleyMaterial(Key,Forest->Interaction));
     TMap<FString,UMaterial*> Slender;
@@ -1458,10 +1458,11 @@ int32 UPrimalBakeCommandlet::Main(const FString& Params)
             PrimalBake::ValleyMaterial(Key,Fields);
         for (const TCHAR* Key:PrimalBake::ScanNames)
         {
+            if (PrimalBake::IsMissing(Key)) continue;
             PrimalBake::ValleyMaterial(Key,Fields);
             if (PrimalBake::IsTree(Key)) PrimalBake::ValleyMaterial(Key,Fields,true);
         }
-        for (const TCHAR* Key:PrimalBake::LeafNames) PrimalBake::ValleyMaterial(Key,Fields);
+        for (const TCHAR* Key:PrimalBake::LeafNames) if (!PrimalBake::IsMissing(Key)) PrimalBake::ValleyMaterial(Key,Fields);
         for (const TCHAR* Key:PrimalBake::FigNames) PrimalBake::ValleyMaterial(Key,Fields);
         PrimalBake::AirMaterial(false);
         PrimalBake::AirMaterial(true);

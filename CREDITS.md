@@ -52,6 +52,18 @@ Epic's Electric Dreams project served as a visual and technical reference. No as
 From the project root, run `python tools/forest_assets.py` to download and validate the original maps. The level generator uses the surface photographs and DirectX normals, plus colour and opacity from plant textures. It synthesizes the tree geometry, foliage atlas and animated ripple normals locally. 
 
 
+## Scanned models from Sketchfab
+
+`tools/found.py` cuts the soil from these fig scans by b_nealie, bends them around our trunks and tones their colour down. They are under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
+- [Moreton Bay Fig Tree 2, rescan](https://sketchfab.com/3d-models/moreton-bay-fig-tree-2-rescan-c8108fd9761c496da981f31a200570ff)
+- [Moreton Bay Fig Tree 2, low poly version](https://sketchfab.com/3d-models/moreton-bay-fig-tree-2-low-poly-version-a2eda5acabe443eba929a9a5e28b1b01)
+- [Moreton Bay Fig Tree 6](https://sketchfab.com/3d-models/moreton-bay-fig-tree-6-fde4ceab6eb645a2b42fdbf9c638c1a5)
+
+## Fab models, not included here
+
+The taro, ginger, palm, leather fern, silver lady fern, climbing fig, ficus trunk, rotten log, termite mound and mushrooms are Megascans from [Fab](https://www.fab.com) under its Standard License. It allows them in the game but not in a public repository, so git ignores the baked files. Without the downloads `tools/found.py` leaves these models out.
+
 ## Interface font
 
 [Alegreya Sans](https://github.com/google/fonts/tree/main/ofl/alegreyasans) by Juan Pablo del Peral, Huerta Tipográfica, under the SIL Open Font License. The licence is next to the font files in unreal/Content/Interface/Fonts.
