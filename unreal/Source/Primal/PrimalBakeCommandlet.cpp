@@ -50,6 +50,8 @@ UPrimalBakeCommandlet::UPrimalBakeCommandlet()
 #include "Materials/MaterialExpressionCustom.h"
 #include "Materials/MaterialExpressionTextureCoordinate.h"
 #include "Materials/MaterialExpressionTime.h"
+#include "Materials/MaterialExpressionSceneTexture.h"
+#include "Materials/MaterialExpressionScreenPosition.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Materials/MaterialExpressionCollectionParameter.h"
 #include "Materials/MaterialExpressionWorldPosition.h"
@@ -160,6 +162,7 @@ void AddContactFields(UMaterialParameterCollection* Fields)
 
 #include "ValleyMaterials.inl"
 #include "Airborne.inl"
+#include "CameraMaterials.inl"
 
 UMaterial* Material(FString Name,float Rough,bool Skin=false,bool Plant=false,bool River=false,UMaterialParameterCollection* Fields=nullptr)
 {
@@ -1243,6 +1246,14 @@ int32 UPrimalBakeCommandlet::Main(const FString& Params)
         PrimalBake::AirMaterial(false);
         PrimalBake::AirMaterial(true);
         PrimalBake::MistMaterial();
+        PrimalBake::SwayMaterial();
+        PrimalBake::LensMaterial();
+        return 0;
+    }
+    if (FParse::Param(*Params,TEXT("CameraOnly")))
+    {
+        PrimalBake::SwayMaterial();
+        PrimalBake::LensMaterial();
         return 0;
     }
     if (FParse::Param(*Params,TEXT("ContactOnly")))
@@ -1275,6 +1286,8 @@ int32 UPrimalBakeCommandlet::Main(const FString& Params)
     auto* World=UEditorLoadingAndSavingUtils::NewBlankMap(false);
     if (!World) return 1;
     PrimalBake::Populate(World);
+    PrimalBake::SwayMaterial();
+    PrimalBake::LensMaterial();
     return UEditorLoadingAndSavingUtils::SaveMap(World,TEXT("/Game/Primal/RiverValley")) ? 0 : 1;
 #else
     return 1;

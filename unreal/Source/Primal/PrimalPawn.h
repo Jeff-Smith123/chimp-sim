@@ -64,6 +64,9 @@ struct FPrimalLook
     // Split pushes shade towards blue and highlights towards amber. Halo
     // warms the glow around bright leaves, as light spreading in film does.
     float Split=1,Halo=0,Slope=.88f,Shoulder=.26f;
+    // Sway moves the sun flecks with the wind overhead. Spray lets the river
+    // leave drops on the lens.
+    float Sway=1,Spray=0;
     // Looks the player can switch between. The bake and the review use the first.
     static constexpr int Count=4;
     static const TCHAR* Name(int Look);
@@ -87,6 +90,7 @@ public:
     UPROPERTY(VisibleAnywhere) TObjectPtr<URectLightComponent> CanopyLight;
     UPROPERTY(VisibleAnywhere) TObjectPtr<class UPointLightComponent> SoilLight;
     UPROPERTY() TObjectPtr<APrimalForest> Valley;
+    UPROPERTY() TObjectPtr<class UMaterialInstanceDynamic> Lens;
 
     EPrimalMotion Mode=EPrimalMotion::Idle;
     bool Climbing() const { return Mode==EPrimalMotion::Climb || Mode==EPrimalMotion::Rock; }
@@ -109,6 +113,9 @@ private:
     void ApplyLook();
     void NextLook();
     void FollowFocus();
+    void WetLens(double Dt);
+    UPROPERTY() TObjectPtr<class UMaterialInterface> SwayPattern;
+    double LensDrops=0, LensUnder=0;
     FPrimalLook Scene;
     void ResetPlayer();
     void Advance(double Dt,FVector Stick,bool Run,bool Jump);

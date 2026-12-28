@@ -27,6 +27,7 @@
 #include "Components/PointLightComponent.h"
 #include "Kismet/KismetMaterialLibrary.h"
 #include "Materials/MaterialParameterCollection.h"
+#include "Materials/MaterialInstanceDynamic.h"
 
 void FPrimalLook::Parse(const TCHAR* Text)
 {
@@ -38,7 +39,8 @@ void FPrimalLook::Parse(const TCHAR* Text)
         {TEXT("Exposure="),&Exposure},{TEXT("Aerial="),&Aerial},{TEXT("Saturation="),&Saturation},{TEXT("Contrast="),&Contrast},{TEXT("Toe="),&Toe},
         {TEXT("Bloom="),&Bloom},{TEXT("Vignette="),&Vignette},{TEXT("Occlusion="),&Occlusion},{TEXT("Sharp="),&Sharp},{TEXT("Highlights="),&Highlights},{TEXT("Coat="),&Coat},{TEXT("CoatBounce="),&CoatBounce},{TEXT("Soil="),&Soil},
         {TEXT("Stop="),&Stop},{TEXT("Blur="),&Blur},{TEXT("Grain="),&Grain},{TEXT("Fringe="),&Fringe},
-        {TEXT("Split="),&Split},{TEXT("Halo="),&Halo},{TEXT("Slope="),&Slope},{TEXT("Shoulder="),&Shoulder}};
+        {TEXT("Split="),&Split},{TEXT("Halo="),&Halo},{TEXT("Slope="),&Slope},{TEXT("Shoulder="),&Shoulder},
+        {TEXT("Sway="),&Sway},{TEXT("Spray="),&Spray}};
     for (const auto& Field:Fields) FParse::Value(Text,Field.Key,*Field.Value);
 }
 
@@ -55,7 +57,7 @@ FPrimalLook FPrimalLook::Preset(int Look)
     // Documentary: a fast lens held on the animal, with the shutter, grain
     // and glow of a broadcast camera. The light in the forest is unchanged.
     L.Stop=2.f; L.Blur=.30f; L.Grain=.14f; L.Vignette=.24f; L.Bloom=.30f; L.Halo=.45f;
-    L.Split=1.7f; L.Contrast=1.05f; L.Saturation=.97f;
+    L.Split=1.7f; L.Contrast=1.05f; L.Saturation=.97f; L.Spray=1;
     if (Look==2)
     {
         // Film: wider open and denser, with the shade allowed to go deep.
@@ -83,6 +85,8 @@ void FPrimalLook::Light(UWorld* World,float Unit) const
         // The fill has no shadows. Keep it off the animal, whose black coat
         // should only be shaped by the sun, the sky and the canopy opening.
         Lamp->SetLightingChannels(true,!!Lamp->CastShadows,false);
+        // Only one directional light can reach translucent dust and water.
+        Lamp->SetForwardShadingPriority(Lamp->CastShadows?1:0);
         if (!Lamp->CastShadows) { Lamp->SetIntensity(Fill*Unit); continue; }
         It->SetActorRotation(FRotator(SunPitch,SunYaw,0));
         Lamp->SetIntensity(Sun*Unit);
@@ -222,6 +226,14 @@ void APrimalPawn::BeginPlay()
     const float SunScale=FMath::Exp2(Valley->DaylightStops);
     const TCHAR* Args=FCommandLine::Get();
     Review=FParse::Param(Args,TEXT("PrimalReview"));
+    // Baked by Build.ps1 Camera. Without them the picture is only plainer.
+    auto Load=[](const TCHAR* Name)
+    {
+        return LoadObject<UMaterialInterface>(nullptr,*FString::Printf(TEXT("/Game/Primal/Camera/%s.%s"),Name,Name),nullptr,LOAD_NoWarn|LOAD_Quiet);
+    };
+    SwayPattern=Load(TEXT("M_Sway"));
+    if (auto* Glass=Load(TEXT("M_Lens"))) Lens=UMaterialInstanceDynamic::Create(Glass,this);
+    UE_LOG(LogTemp,Display,TEXT("PRIMAL camera materials sway=%d lens=%d"),int(SwayPattern!=nullptr),int(Lens!=nullptr));
     LookIndex=Review?0:1;
     FParse::Value(Args,TEXT("Look="),LookIndex);
     LookIndex=FMath::Clamp(LookIndex,0,FPrimalLook::Count-1);
@@ -252,10 +264,23 @@ void APrimalPawn::BeginPlay()
     UE_LOG(LogTemp,Display,TEXT("PRIMAL READY seed=%d bones=%d trunks=%d"),Valley->Seed,Pose.Num(),Valley->Trees.Num());
 }
 
+// The average brightness of M_Sway and the size of its tile in cm.
+constexpr float SwayMean=.73f, SwayTile=2000.f;
+
 void APrimalPawn::ApplyLook()
 {
     const float Unit=FMath::Exp2(Valley->DaylightStops);
     Scene.Light(GetWorld(),Unit);
+    if (SwayPattern)
+        for (TActorIterator<ADirectionalLight> It(GetWorld());It;++It)
+        {
+            auto* Lamp=It->GetLightComponent();
+            if (!Lamp->CastShadows) continue;
+            const bool On=Scene.Sway>0;
+            Lamp->SetLightFunctionMaterial(On?SwayPattern.Get():nullptr);
+            Lamp->SetLightFunctionScale(FVector(SwayTile));
+            if (On) Lamp->SetIntensity(Scene.Sun*Unit/SwayMean);
+        }
     CanopyLight->SetIntensity(Scene.Coat*Unit);
     SoilLight->SetIntensity(Scene.Soil*Unit);
     Body->SetCustomPrimitiveDataFloat(PrimalCoat::LightScaleIndex,Scene.CoatBounce*Unit);
@@ -298,6 +323,25 @@ void APrimalPawn::NextLook()
         PhotoStartExposure+=Scene.Exposure-Before;
         PhotoCamera();
     }
+}
+
+void APrimalPawn::WetLens(double Dt)
+{
+    const FVector Eye=View->GetComponentLocation();
+    const double Level=Valley->River(Eye);
+    LensUnder=Fly?0.:FMath::SmoothStep(-3.,4.,Level-Eye.Z);
+    const double Wade=Valley->River(Pos)-Pos.Z;
+    LensDrops=FMath::Max(0.,LensDrops-Dt/9.);
+    if (LensUnder>.5) LensDrops=1;
+    // Wading hard throws spray as far as a camera close behind.
+    else if (!Fly && Wade>14 && Speed.Size2D()>170 && Boom<520) LensDrops=FMath::Max(LensDrops,FMath::Min(.42,LensDrops+Dt*.55));
+    if (!Lens) return;
+    const double Drops=LensUnder>.99?0.:LensDrops*Scene.Spray;
+    Lens->SetScalarParameterValue(TEXT("Drops"),Drops);
+    Lens->SetScalarParameterValue(TEXT("Under"),LensUnder);
+    Lens->SetScalarParameterValue(TEXT("Rise"),View->GetForwardVector().Z);
+    // At weight zero the pass is skipped, so a dry lens costs nothing.
+    View->AddOrUpdateBlendable(Lens.Get(),Drops>.002 || LensUnder>.002?1.f:0.f);
 }
 
 void APrimalPawn::FollowFocus()
@@ -563,6 +607,7 @@ void APrimalPawn::PhotoCamera()
     PP.DepthOfFieldFstop=PhotoAperture>0.f?PhotoAperture:PhotoLens<14.?8.f:PhotoLens<19.?5.6f:PhotoLens<32.?4.f:2.8f;
     const double FocusDepth=Fly?Distance:((Head-At)|View->GetForwardVector());
     PP.DepthOfFieldFocalDistance=PhotoSharp?0.f:FMath::Max(30.,FocusDepth);
+    WetLens(0);
 }
 
 void APrimalPawn::SavePhoto()
@@ -778,6 +823,7 @@ void APrimalPawn::Camera(double Dt)
         View->SetWorldLocationAndRotation(At,(Aim-At).Rotation());
         View->FieldOfView=83;
         FollowFocus();
+        WetLens(Dt);
         return;
     }
     Delay-=Dt;
@@ -810,9 +856,10 @@ void APrimalPawn::Camera(double Dt)
     FVector At=Focus+Back*Boom;
     At.Z=FMath::Max(At.Z,Valley->HeightAt(At)+23);
     View->SetWorldLocationAndRotation(At,(Focus-At).Rotation());
-    const double Lens=Mode==EPrimalMotion::Sprint?74.:Climbing()?68.:63.;
-    View->FieldOfView+=(Lens-View->FieldOfView)*(1-FMath::Exp(-6*Dt));
+    const double Angle=Mode==EPrimalMotion::Sprint?74.:Climbing()?68.:63.;
+    View->FieldOfView+=(Angle-View->FieldOfView)*(1-FMath::Exp(-6*Dt));
     FollowFocus();
+    WetLens(Dt);
 }
 
 void APrimalHUD::DrawHUD()
@@ -829,7 +876,7 @@ void APrimalHUD::DrawHUD()
         DrawText(Message,FLinearColor(.98f,.92f,.78f),(W-Xs)/2,Y*H,GEngine->GetLargeFont(),Scale*Size);
     };
     FVector At=P->View->GetComponentLocation();
-    if (At.Z<P->Valley->River(At)) DrawRect(FLinearColor(.01f,.18f,.16f,.46f),0,0,W,H);
+    if (!P->Lens && At.Z<P->Valley->River(At)) DrawRect(FLinearColor(.01f,.18f,.16f,.46f),0,0,W,H);
     if (P->Menu)
     {
         DrawRect(FLinearColor(.006f,.024f,.019f,.76f),0,0,W,H);
