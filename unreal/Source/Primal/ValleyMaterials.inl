@@ -94,8 +94,10 @@ UTexture2D* ValleyTexture(FString Name,bool Normal=false)
         T->bDoScaleMipsForAlphaCoverage=true;
         T->AlphaCoverageThresholds=FVector4(0,0,0,.32);
     }
-    // Keep leaf silhouettes sharp as soon as the first camera becomes active.
-    T->NeverStream=Atlas || Name==TEXT("forest_leaves_03") || Name==TEXT("brown_mud_leaves_01");
+    // Most materials place these maps in world space. The streamer cannot
+    // tell their size on screen and would leave some of them blurred, so the
+    // forest keeps every map loaded. That takes about 400 MB.
+    T->NeverStream=true;
     T->LODGroup=Normal?TEXTUREGROUP_WorldNormalMap:TEXTUREGROUP_World;
     T->PostEditChange();
     Save(T);
