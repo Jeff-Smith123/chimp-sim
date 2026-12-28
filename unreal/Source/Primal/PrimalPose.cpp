@@ -194,12 +194,22 @@ void APrimalPawn::Animate(double Dt,double Travel)
     const double AdvancePhase=Moving?Travel/(Stride*BodyScale):0;
     // Limit the phase offset change relative to actual foot travel. Even
     // the trailing limbs must keep advancing while the gait changes.
-    const double Desired=Moving?FMath::SmoothStep(215.,450.,S):0.;
+    const double Quick=ChimpIndex==2?.78:1.;
+    const double Desired=Moving?FMath::SmoothStep(205.*Quick,335.*Quick,S):0.;
     const double Rate=Moving?FMath::Min(3.6*Dt,2.5*AdvancePhase):4*Dt;
     if (!Airborne()) Gallop+=FMath::Clamp(Desired-Gallop,-Rate,Rate);
     // A running jump comes down on the leading hand of the next bound.
-    else if (Lift<0 && S>300) { Phase=.66; Gallop=FMath::Max(Gallop,.8*FMath::SmoothStep(300.,450.,S)); }
+    else if (Lift<0 && S>300) { Phase=.66+LeadSide; Gallop=FMath::Max(Gallop,.8*FMath::SmoothStep(300.,450.,S)); }
     if (!Moving && !Climbing() && !Swimming && !Airborne()) Gallop=0;
+    // A canter opens into a gallop as the speed builds, and closes up again.
+    if (!Airborne()) Extended+=FMath::Clamp(FMath::SmoothStep(385.*Quick,530.*Quick,S)*Gallop-Extended,-Rate,Rate);
+    // Lead with the inside limbs into a turn, or with either on a straight.
+    // The two leads are half a walking stride apart, so both start smoothly.
+    if (Gallop<=0.)
+        LeadSide=(FMath::Abs(TurnRate)>.5?TurnRate>0.:Chance(StepCount/7+31*ChimpIndex)>.5)?.5:0.;
+    // Walk a little askew for a while, then swing over to the other side.
+    if (!Moving) SlantGoal=Chance(StepCount+5)>.5?1.:-1.;
+    else if (StepCount%64==63) SlantGoal=Chance(StepCount)>.5?1.:-1.;
     if (Moving) Phase+=AdvancePhase;
     else if (Climbing()) Phase=ClimbPhase;
     else if (Swimming) Phase+=Dt*FMath::Lerp(.62,.98,SwimDrive);
@@ -228,14 +238,28 @@ void APrimalPawn::Animate(double Dt,double Travel)
     const double Drive=Ground*Stance;
     const double Run=Gallop*Drive;
     const double Walk=Drive-Run;
+    // One stride counted from the leading side of a run.
+    const double RunPhase=Phase-LeadSide;
+    // An unhurried chimp lets its head hang and rolls its hips.
+    const double Stroll=Walk*(1.-FMath::SmoothStep(70.,150.,S));
+    const double Flow=.42+.58*Extended;
+    Slant+=(SlantGoal*Walk*FMath::SmoothStep(60.,150.,S)-Slant)*(1.-FMath::Exp(-Dt*1.6));
     const FVector Forward=GetActorQuat().UnrotateVector(Speed.GetSafeNormal());
     Blend(Bank,-Forward.Y*Drive*(.11+.13*Run));
     const FTransform Actor=GetActorTransform();
     // Hind touchdown starts the walk cycle. Gallop brings each pair
     // together with a trailing and leading contact, still four separate beats.
-    const double HandDelay=FMath::Lerp(.45,.49,FMath::SmoothStep(85.,210.,S));
+    // Great apes drift between hand-first and foot-first diagonals.
+    const double HandDelay=FMath::Lerp(.45,.49,FMath::SmoothStep(85.,210.,S))+.035*FMath::Sin(Clock*.31)*(1.-FMath::SmoothStep(110.,215.,S));
     const double WalkTime[]={HandDelay,HandDelay-.5,0.,.5};
-    const double RunTime[]={.62,-.23,.155,.30};
+    // The canter has three beats: a hind foot, the other hind foot together
+    // with the opposite hand, then the leading hand.
+    double RunTime[]={FMath::Lerp(.505,.62,Extended),FMath::Lerp(-.27,-.23,Extended),FMath::Lerp(.115,.155,Extended),FMath::Lerp(.435,.30,Extended)};
+    if (LeadSide>0.)
+    {
+        const double First[]={RunTime[1]+.5,RunTime[0]-.5,RunTime[3]-.5,RunTime[2]+.5};
+        for (int I=0;I<4;++I) RunTime[I]=First[I];
+    }
     double Cycle[4],Duty[4],Protraction[4];
     for (int I=0;I<4;++I)
     {
@@ -250,9 +274,9 @@ void APrimalPawn::Animate(double Dt,double Travel)
         Protraction[I]=FMath::Cos(2*PI*(Cycle[I]-.5*Duty[I]+.25));
     }
     const double ArmPhase=2*PI*(Phase-HandDelay);
-    const double LaunchWave=FMath::Cos(2*PI*(Phase-.69));
-    const double Gather=FMath::Cos(2*PI*(Phase-.26));
-    const double PitchCycle=Run*(.075+(ChimpIndex==2?.095:.14)*FMath::Cos(2*PI*(Phase-.79)));
+    const double LaunchWave=FMath::Cos(2*PI*(RunPhase-.69))*(.62+.38*Extended);
+    const double Gather=FMath::Cos(2*PI*(RunPhase-.26))*Flow;
+    const double PitchCycle=Run*(.075+(ChimpIndex==2?.105:.165)*FMath::Cos(2*PI*(RunPhase-.79))*Flow);
     const double Breath=FMath::Sin(Clock*2.3+.24*FMath::Sin(Clock*.71));
     const double Resting=Ground*(1-Stance);
     const double Shift=Native?Resting*(.93*FMath::Sin(Clock*1.15)+.54*FMath::Sin(Clock*1.67)):0.;
@@ -305,13 +329,13 @@ void APrimalPawn::Animate(double Dt,double Travel)
     auto Child=[&](int I,FQuat Q){Pose[I]=FTransform(Q,Origin(I));};
     // The head and chest lead into a turn and the pelvis follows.
     const double Swerve=Ground*FMath::Clamp(TurnRate,-3.,3.);
-    const double PelvisYaw=.045*Swerve+.12*Drive*(Protraction[2]-Protraction[3])-.16*C*Brace+.07*Stroke;
-    const double ChestYaw=-.075*Swerve+.085*Drive*(Protraction[0]-Protraction[1])+.33*C*Brace-.46*C*FreeArm-.11*Stroke;
+    const double PelvisYaw=.045*Swerve+.045*Slant+.12*Drive*(Protraction[2]-Protraction[3])-.16*C*Brace+.07*Stroke;
+    const double ChestYaw=-.075*Swerve+.085*Slant+.085*Drive*(Protraction[0]-Protraction[1])+.33*C*Brace-.46*C*FreeArm-.11*Stroke;
     const double ShoulderRoll=Bank-.088*Load-.015*Shift;
     // The Western bind pose already has a pronounced arch. Open the
     // lumbosacral angle and lift the sternum around the loaded arms.
     Pose[Pelvis]=FTransform(Torso*Twist(PelvisYaw)*Bend(.202*Extension-.11*Gather*Run)
-        *FQuat(FVector::ForwardVector,.058*Walk*Wave+.011*Shift+.42*Shake(.13)-.31*Shake(.05)),Hips);
+        *FQuat(FVector::ForwardVector,(.058*Walk+.035*Stroll)*Wave+.011*Shift+.42*Shake(.13)-.31*Shake(.05)),Hips);
     // Keep some of the drop out of the shoulders and neck.
     Child(Index(TEXT("lumbar")),Torso*Bend(.064*Extension-.019*Crouch+.036*C+.055*Gather*Run+.016*Transfer)*Twist(.35*PelvisYaw));
     FQuat Chest=Torso*Bend(.27*Seat-(.105+.075*Pull)*C-.17*Extension+.023*Transfer-.012*Breath*Ground)
@@ -320,7 +344,7 @@ void APrimalPawn::Animate(double Dt,double Travel)
     // Lead with the head on turns. Hold a glance briefly instead of
     // sweeping at a constant rate from side to side every stride.
     double Scan=.65*FMath::Sin(Clock*1.13)+.35*FMath::Sin(Clock*2.43+.36);
-    double Look=(.23+.13*Resting)*FMath::SmoothStep(.15,.78,FMath::Abs(Scan))*FMath::Sign(Scan)*(1-.83*Motion)*Ground*(1.+.7*Seat)+Bank*1.13-.115*Swerve;
+    double Look=(.23+.13*Resting)*FMath::SmoothStep(.15,.78,FMath::Abs(Scan))*FMath::Sign(Scan)*(1-.83*Motion)*Ground*(1.+.7*Seat)+Bank*1.13-.115*Swerve-.03*Slant;
     const double Nod=.046*Resting*FMath::Sin(Clock*1.62+.2)+.018*Walk*FMath::Sin(2*ArmPhase-.97);
     Look+=C*(.25*Brace-.42*Search);
     // Watch the way down over one shoulder, and look around while resting.
@@ -328,9 +352,9 @@ void APrimalPawn::Animate(double Dt,double Travel)
     // Lift the neck and point the muzzle forwards to breathe during the
     // stroke. The juvenile has a shorter neck and a more projecting nose.
     const double SurfaceLook=(SwimBlend+.83*Wade)*(ChimpIndex==2?.26:.13);
-    Child(Index(TEXT("neck")),Twist(.42*Look)*Bend(Lean*.56-.56*Seat-.85*C+.6*Nod-SurfaceLook-.40*SwimBlend+
+    Child(Index(TEXT("neck")),Twist(.42*Look)*Bend(Lean*.56-.56*Seat-.85*C+.6*Nod+.13*Stroll-SurfaceLook-.40*SwimBlend+
         (Native?-.245*Ground+.117*Walk+.14*Run:.28*Ground+.55*Walk+.38*Run)-.32*PitchCycle));
-    FQuat Gaze=Twist(Look)*Bend(Lean*.29+C*(-.37+.74*Descend+.026*Pull)+Drop*.0065+Nod-.79*SurfaceLook-.14*SwimBlend+
+    FQuat Gaze=Twist(Look)*Bend(Lean*.29+C*(-.37+.74*Descend+.026*Pull)+Drop*.0065+Nod-.27*Yawn+.10*Stroll-.79*SurfaceLook-.14*SwimBlend+
         (Native?-.08*Ground+.09*Walk+.06*Run:.16*Ground+.24*Walk+.12*Run)-.28*PitchCycle);
     // A pause to listen follows the slow head turn. Keep the waterline
     // and climbing poses independent of this small lateral tilt.
@@ -409,6 +433,7 @@ void APrimalPawn::Animate(double Dt,double Travel)
             // tracks below the torso when climbing a bank.
             Goal=Tilt.RotateVector(RestTrack(I,1-Stance,Run));
             if (Front) Goal.X-=(ChimpIndex==2?3.:7.)*Walk;
+            Goal.Y+=(Front?3.:-4.5)*Slant;
             Goal.X+=FMath::Sin(Lean)*32*Stance;
             Goal.Y-=FMath::Sin(Roll)*46*Stance;
             const FStride Gait={T,Contact,AdvancePhase,Stride*FMath::Lerp(.55,1.,Stance)*(1-.38*Braking),Stance,Run,Forward,Moving};
@@ -596,9 +621,9 @@ void APrimalPawn::Animate(double Dt,double Travel)
             if (N==Spine1) Q=FQuat::Slerp(Q,Pose[Index(TEXT("lumbar"))].GetRotation(),.5);
             else if (N==Spine3) Q=FQuat::Slerp(Q,Chest,.5);
             else if (N==Neck2) Q=FQuat::Slerp(Q,Gaze,.5);
-            else if (N==Jaw) Q=Q*Bend(Effort*(.10+.05*FMath::Sin(Clock*8.2)));
+            else if (N==Jaw) Q=Q*Bend(.46*Yawn+Effort*(.10+.05*FMath::Sin(Clock*8.2)));
             else if (N==EyeL || N==EyeR) Q=Q*Fixation;
-            else if (N==UpperL || N==UpperR) Q=Q*Bend(UpperArc*Blink+(.31*EyePitch+Relax)*(1.-Blink));
+            else if (N==UpperL || N==UpperR) Q=Q*Bend(UpperArc*Blink+(.31*EyePitch+Relax+.55*UpperArc*Yawn)*(1.-Blink));
             else if (N==LowerL || N==LowerR) Q=Q*Bend(-LowerArc*Blink+(.16*EyePitch-.27*Relax)*(1.-Blink));
             else if (N==BrowL || N==BrowR) Q=Q*Bend(.027*Blink-.026*FMath::Abs(Lead)*Resting);
             Child(I,Q);

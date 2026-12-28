@@ -2,6 +2,15 @@
 // how the body answers to speed, turns and landings, and what a chimp does
 // when it is left alone. Included by PrimalPose.cpp after Bend() and Twist().
 
+// A repeatable number from 0 to 1, so that a scene plays the same way twice.
+double APrimalPawn::Chance(int Seed)
+{
+    uint32 H=uint32(Seed)*2654435761u;
+    H=(H^(H>>15))*2246822519u;
+    H^=H>>13;
+    return (H&0xffff)/65535.;
+}
+
 // The resting track of a pad in the unscaled local frame, before the tilt.
 FVector APrimalPawn::RestTrack(int I,double Rest,double Run) const
 {
@@ -59,8 +68,14 @@ void APrimalPawn::GroundState(double Dt,bool OnGround)
     // Once seated, scratch the other arm now and then.
     const double Seated=FMath::Max(0.,Still-Patience-2.4);
     const double Beat=FMath::Fmod(Seated,9.5);
-    const double Itch=Sit>=1.?FMath::SmoothStep(3.,3.7,Beat)*(1.-FMath::SmoothStep(6.1,6.9,Beat)):0.;
-    Scratch+=(Itch-Scratch)*(1.-FMath::Exp(-Dt*(Sit<1.?20.:9.)));
+    // An itchy arm, a yawn, then an itchy chest.
+    const int Habit=int(Seated/9.5)%3;
+    const double Busy=Sit>=1.?FMath::SmoothStep(3.,3.7,Beat)*(1.-FMath::SmoothStep(6.1,6.9,Beat)):0.;
+    const double Settling=1.-FMath::Exp(-Dt*(Sit<1.?20.:9.));
+    Scratch+=((Habit==1?0.:Busy)-Scratch)*Settling;
+    if (Scratch<.02) ChestScratch=Habit==2?1.:0.;
+    const double Gape=Habit==1 && Sit>=1.?FMath::SmoothStep(3.,4.3,Beat)*(1.-FMath::SmoothStep(5.3,6.,Beat)):0.;
+    Yawn+=(Gape-Yawn)*Settling;
 }
 
 // Put all four limbs down at rest, without a step.
@@ -139,6 +154,8 @@ APrimalPawn::FStep APrimalPawn::StepLimb(int I,double Dt,const FStride& Gait,FVe
             if (Gait.Moving && T>=.42) Early[I]=false;
             Swing[I]=0.;
             LiftFrom[I]=Anchors[I];
+            ++StepCount;
+            Uneven[I]=FVector2D(Chance(4*StepCount+1)-.5,Chance(4*StepCount+2)-.5);
         }
     }
     if (!Planted[I])
@@ -162,7 +179,8 @@ APrimalPawn::FStep APrimalPawn::StepLimb(int I,double Dt,const FStride& Gait,FVe
             else if (T>=Gait.Duty) Due=0.;
             Ahead=Pace*Left/BodyScale+Gait.Travel*(Gait.Duty*.5-Due);
         }
-        FVector Next=Place(Track+Gait.Forward*Ahead);
+        const double Loose=Gait.Moving && !Early[I]?1.-.5*Gait.Run:0.;
+        FVector Next=Place(Track+Gait.Forward*(Ahead+7.*Loose*Uneven[I].X)+FVector(0,3.4*Loose*Uneven[I].Y,0));
         // Steer a limb that is already on its way instead of redirecting it at once.
         if (Swing[I]>Rate*Dt+.0001)
             Next=Place(Actor.InverseTransformPosition(Bound[I]+(Next-Bound[I]).GetClampedToMaxSize((380.*BodyScale+.35*Pace)*Dt)));
@@ -188,7 +206,8 @@ APrimalPawn::FStep APrimalPawn::StepLimb(int I,double Dt,const FStride& Gait,FVe
             // into contact. Keep both ends tangent to the ground.
             const double Length=FVector::Dist2D(LiftFrom[I],Next)/BodyScale;
             Out.Arc=FMath::Square(FMath::Sin(PI*(U+(Front?.118:.074)*FMath::Sin(PI*U))))*FMath::Clamp(Length/48.,.32,1.);
-            const double Height=(Front?7.5:12.)+(Front?17:16)*Gait.Run;
+            // A stroll barely clears the leaves. A quick step picks its feet up.
+            const double Height=((Front?7.5:12.)*FMath::Lerp(.72,1.,FMath::SmoothStep(50.,160.,Pace))+(Front?17:16)*Gait.Run)*(1.+.3*Uneven[I].Y);
             World.Z=Valley->HeightAt(World)+Sole+Above*FMath::Square(1.-U)*(1.+2.*U)+Out.Arc*Height*BodyScale;
             Out.Pad=Actor.InverseTransformPosition(World);
             if (Front) Out.Pad.Y+=(I%2?-1.:1.)*(5.+2.*Gait.Run)*Out.Arc;
@@ -250,7 +269,7 @@ void APrimalPawn::TouchDown()
         if (!Near) { PlantAll(); return; }
         // A running landing is caught by the hands, the feet swing through.
         // Hands and feet that leave a trunk have to step down first.
-        Planted[I]=Gap<2.5 && ClimbBlend<.01 && SwimBlend<.01 && (!Running || I==0);
+        Planted[I]=Gap<2.5 && ClimbBlend<.01 && SwimBlend<.01 && (!Running || I==(LeadSide>0.?1:0));
         Anchors[I]=LiftFrom[I]=Shown[I];
         if (Planted[I]) Anchors[I].Z=Valley->HeightAt(Shown[I])+(Western()?-.32:1.2)*BodyScale;
         Bound[I]=Shown[I];
@@ -278,7 +297,9 @@ void APrimalPawn::SeatedHand(int I,double Seat,FVector& Pad,FQuat& Grip)
         const FTransform& Arm=Bone(TEXT("foreL"));
         const double Stroke=FMath::Sin(Clock*2*PI*3.6);
         const FVector Along=(Bone(TEXT("handL")).GetLocation()-Arm.GetLocation()).GetSafeNormal();
-        const FVector Itch=Arm.GetLocation()+Along*(9.+3.2*Stroke)+FVector(9,-9,7);
+        const FTransform& Ribs=Bone(TEXT("thorax"));
+        const FVector Itch=ChestScratch>.5?Ribs.TransformPosition(FVector(21,-9,-8.+3.*Stroke)):
+            Arm.GetLocation()+Along*(9.+3.2*Stroke)+FVector(9,-9,7);
         Wrist=FMath::Lerp(Wrist,Itch,Scratch);
         Hang=FQuat::Slerp(Hang,Twist(-1.05)*Bend(-1.15+.13*Stroke),Scratch);
     }

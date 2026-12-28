@@ -1476,13 +1476,13 @@ void APrimalPawn::CaptureReview()
     }
     // Optional fixed-step tracking shot across a clear patch of the valley.
     // Capture full cycles, including the change of gait and braking.
-    // Ground movement in one take, at 30 frames a second: stand, walk, sprint,
-    // stop, turn back, sprint, jump, stop, then sit down to rest.
+    // Ground movement in one take, at 30 frames a second: stand, stroll, walk,
+    // canter, stop, turn back, gallop, jump, stop, then sit down to rest.
     // -OnGround=0, 1 or 2 picks the animal; -FrontView films along the path.
     int OnGroundReel=0;
     if (FParse::Value(FCommandLine::Get(),TEXT("OnGround="),OnGroundReel))
     {
-        constexpr int Length=1140;
+        constexpr int Length=1290;
         const int F=Frame-25;
         if (Frame==1)
         {
@@ -1493,9 +1493,9 @@ void APrimalPawn::CaptureReview()
             for (int J=0;J<60;++J) Advance(1./60,FVector::ZeroVector,false,false);
             RestInReview=true;
         }
-        const bool Out=F>=45 && F<315, Back=F>=375 && F<600;
-        const FVector Stick=Out?FVector::ForwardVector:Back?-FVector::ForwardVector:FVector::ZeroVector;
-        if (F>=0) Advance(1./60,Stick,(Out && F>=225) || (Back && F>=465),F==540);
+        const bool Out=F>=45 && F<375, Back=F>=435 && F<585;
+        const FVector Stick=Out?FVector::ForwardVector*(F<165?.4:F<255?1.:.2):Back?-FVector::ForwardVector:FVector::ZeroVector;
+        if (F>=0) Advance(1./60,Stick,(Out && F>=255) || (Back && F>=450),F==525);
         Camera(1./60);
         const bool FrontView=FParse::Param(FCommandLine::Get(),TEXT("FrontView"));
         // Close enough to stay inside the line of trunks beside the path.
@@ -1506,7 +1506,7 @@ void APrimalPawn::CaptureReview()
             // Hold the height so that the jump reads against the ground.
             const double Height=Pos.Z-Valley->HeightAt(Pos);
             At.Z-=Height;
-            Target.Z-=Height*.5;
+            Target.Z-=Height*.2;
         }
         At.Z=FMath::Max(At.Z,Valley->HeightAt(At)+25.);
         View->SetWorldLocationAndRotation(At,(Target-At).Rotation());

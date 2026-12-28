@@ -30,7 +30,9 @@ void APrimalPawn::ResetPlayer()
     ResetCoat();
     for (bool& P:Planted) P=false;
     WasGrounded=false;
-    Surge=LastAlong=TurnRate=LastHeading=Dip=DipSpeed=AirTime=AirLift=AirPitch=Still=Sit=Scratch=0;
+    Surge=LastAlong=TurnRate=LastHeading=Dip=DipSpeed=AirTime=AirLift=AirPitch=Still=Sit=Scratch=ChestScratch=Yawn=Extended=LeadSide=Slant=0;
+    SlantGoal=1;
+    StepCount=0;
     Advance(1./60,FVector::ZeroVector,false,false);
     Camera(1);
 }
@@ -196,11 +198,17 @@ void APrimalPawn::Advance(double Dt,FVector Stick,bool Run,bool Jump)
             // its shoulders round before it picks up speed again.
             const double Aside=Wish.IsZero()?0.:FMath::FindDeltaAngleDegrees(Heading,Wish.Rotation().Yaw);
             const double Facing=FMath::Lerp(.22,1.,FMath::SmoothStep(-.15,.85,FMath::Cos(FMath::DegreesToRadians(Aside))));
-            FVector Goal=Wish*Facing*(Sprint?(ChimpIndex==2?455:585):165)*(1-.72*FMath::SmoothStep(.57,1.17,Slope)*FMath::Max(0.,Wish|Hill));
+            // The length of the stick sets the pace: from a stroll to a
+            // brisk walk, or from an easy canter to a flat-out gallop.
+            const double Tilt=Stick.Size(), Fastest=ChimpIndex==2?455.:585.;
+            const double Pace=Sprint?FMath::Lerp(.58*Fastest,Fastest,FMath::SmoothStep(.15,1.,Tilt)):165.*Tilt;
+            FVector Goal=Wish.GetSafeNormal()*Pace*Facing*(1-.72*FMath::SmoothStep(.57,1.17,Slope)*FMath::Max(0.,Wish|Hill));
             double Rate=Goal.Size()<Speed.Size()?8:(Sprint?3.8:5.5);
             if (Recovery>0) Rate*=.3;
             if (Slope>1.19) { Goal-=Hill*FMath::Max(0.,Goal|Hill); Rate*=.25; }
-            Speed=FMath::Lerp(Speed,Goal,Blend(Rate));
+            // Build up through the canter instead of leaping to top speed.
+            const FVector Gain=(Goal-Speed)*Blend(Rate);
+            Speed+=Goal.Size()>Speed.Size()?Gain.GetClampedToMaxSize(690.*Dt):Gain;
             if (Slope>1.19) Speed=(Speed-Hill*1200*FMath::Sin(FMath::Atan(Slope))*Dt).GetClampedToMaxSize(1000);
             Energy+=Dt*(Sprint?-.16:.13);
             Mode=Speed.Size()>12?(Sprint?EMove::Sprint:EMove::Walk):EMove::Idle;

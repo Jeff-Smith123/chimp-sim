@@ -225,7 +225,15 @@ private:
     // Body response: acceleration, turning in rad/s and the give of the limbs.
     double Surge=0, LastAlong=0, TurnRate=0, LastHeading=0, Dip=0, DipSpeed=0, AirTime=0, AirLift=0, AirPitch=0;
     // A quiet moment, in seconds, and the resting behaviours it leads to.
-    double Still=0, Sit=0, Scratch=0;
+    double Still=0, Sit=0, Scratch=0, ChestScratch=0, Yawn=0;
+    // How far a canter has opened into a gallop, which side leads it, and
+    // the slant of the body while walking, which passes one foot inside the
+    // hands and the other outside.
+    double Extended=0, LeadSide=0, Slant=0, SlantGoal=1;
+    // No two steps land quite alike.
+    int StepCount=0;
+    FVector2D Uneven[4]={};
+    static double Chance(int Seed);
     bool RestInReview=false;
     TArray<FVector> Bind;
     TArray<FTransform> Pose;
