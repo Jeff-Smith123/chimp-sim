@@ -1,5 +1,6 @@
 #include "PrimalPawn.h"
 #include "PrimalForest.h"
+#include "PrimalTroop.h"
 #include "Camera/CameraComponent.h"
 #include "Components/PoseableMeshComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"

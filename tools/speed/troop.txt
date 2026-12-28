@@ -1,0 +1,10 @@
+# Run with -WithTroop. What the three other chimps cost, and which part of them.
+place walk 0 0 0
+place limb
+rounds 3
+trial troop_hidden    | shown troop 0
+trial troop_shadeless | shadow troop 0
+trial troop_untraced  | traced troop 0
+trial hair_hidden     | hair shown 0
+trial hair_untraced   | hair traced 0
+trial build_async     | r.RayTracing.AsyncBuild=1

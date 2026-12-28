@@ -17,7 +17,8 @@
 //   sway KIND CM    the distance at which it stops moving in the wind
 //   shown KIND 0    it isn't drawn at all, to see what it costs
 // The kind "chimp" is every chimp in the level, for the words shadow, traced
-// and shown. Only for them:
+// and shown. "troop" is all of them but the player's, who come along with
+// -WithTroop. Only for the chimps:
 //   bounds chimp X    scales the box that says where it can be seen
 //   hair shown 0      leaves out the long guard hairs
 //   hair traced 0     rays pass through the guard hairs, but not the body
@@ -133,10 +134,12 @@ struct FStudy
             }
             const float X=FCString::Atof(*Words[2]);
             int Found=0;
-            const bool Chimp=Words[1]==TEXT("chimp");
+            const bool Troop=Words[1]==TEXT("troop"), Chimp=Troop || Words[1]==TEXT("chimp");
             TArray<UMeshComponent*> Parts;
-            if (Chimp) for (auto* Body:Chimps) Parts.Add(Body);
-            else Forest->GetComponents(Parts);
+            if (!Chimp) Forest->GetComponents(Parts);
+            else for (auto* Body:Chimps)
+                // The player's chimp has brought the others into the world.
+                if (!Troop || Cast<APrimalPawn>(Body->GetOwner()->GetOwner())) Parts.Add(Body);
             for (auto* C:Parts)
             {
                 // Components are called after their kind and a number.
@@ -248,10 +251,17 @@ void APrimalPawn::SpeedStudy(const FString& Path)
             Advance(1./60,FVector::ZeroVector,false,false);
             Camera(1);
         }
+        if (Troop)
+        {
+            // The same three chimps doing the same things in every trial.
+            Troop->Random.Initialize(1);
+            Troop->Place();
+        }
     }
     const bool Going=F>=Settle && !Shoot;
     if (Place.Limb && Going) StepLimbRoute();
     else Advance(1./60,Going?FVector::ForwardVector:FVector::ZeroVector,false,false);
+    if (Troop) Troop->Play(1./60);
     Camera(1./60);
     if (Shoot)
     {
