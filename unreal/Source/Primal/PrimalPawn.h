@@ -326,7 +326,10 @@ private:
     double HangAt[2]={}, HangRope=0, HangGive=0, HangReach=0, HangTurn=0, HangTime=1, HangSide=1, HangBlend=0, HangShift=0, HangTwist=0, HangDuck=0, CatchAt=0, CatchLeft=0;
     int HangHand=0, HangHolds=0;
     bool HangUp=false, HangSettled=false, HangDone=false;
-    FVector HangPivot=FVector::ZeroVector, HangBob=FVector::ZeroVector, HangSpeed=FVector::ZeroVector, HangFrom=FVector::ZeroVector, HangSlip=FVector::ZeroVector, HangPrior=FVector::ZeroVector, HangAside=FVector::RightVector;
+    // Height of the arc below the hold, and how fast the body follows it.
+    double HangArc=0, HangRise=0;
+    bool HangFresh=true;
+    FVector HangPivot=FVector::ZeroVector, HangBob=FVector::ZeroVector, HangSpeed=FVector::ZeroVector, HangFrom=FVector::ZeroVector, HangSlip=FVector::ZeroVector, HangCarry=FVector::ZeroVector, HangPrior=FVector::ZeroVector, HangAside=FVector::RightVector;
     FVector FlingFrom=FVector::ZeroVector, FlingTo=FVector::ZeroVector;
     double FlingLeft=0, FlingTime=.13;
     double HangWait=0, HangPass=1, HangPassTime=.2;

@@ -404,6 +404,7 @@ void APrimalPawn::RunSwingChecks()
     Test(Lost*20<=Hung && Let==Hung,TEXT("does not fall while it swings on"));
     Test(Inside==0,TEXT("swings clear of the trunks"));
     Test(Slipped*200<=Frames,TEXT("the bearing hand stays on the bark"));
+    Test(Sharpest<14000.,TEXT("swings and catches without a jerk"));
 }
 
 int APrimalPawn::RoamStep(double Way,int F,bool Steers)

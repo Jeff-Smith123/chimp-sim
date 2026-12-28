@@ -126,6 +126,8 @@ void APrimalPawn::StartHang(int32 Limb,double Travel,int Hand)
     HangGive=FMath::Clamp(Flying|Down,-200.,420.);
     HangSpeed=Flying-Down*(Flying|Down);
     HangSpeed.Z=0;
+    HangRise=Flying.Z;
+    HangFresh=true;
     JoltSpeed-=FMath::Clamp(.16*(Flying|Down),0.,75.);
     for (int I=0;I<2;++I) { Holds[I].Locked=I==Hand; HangFrom=GetActorTransform().TransformPosition(Pose[Id.FindChecked(Hand?TEXT("handL"):TEXT("handR"))].GetLocation()); }
     HangGripFrom=GetActorTransform().GetRotation()*Pose[Id.FindChecked(Hand?TEXT("handL"):TEXT("handR"))].GetRotation();
@@ -224,7 +226,14 @@ void APrimalPawn::HangSwing(double Dt,FVector Wish,bool Run,bool Jump,bool Grab)
     {
         return Hold.Z-FMath::Sqrt(FMath::Max(.1*HangRope*HangRope,HangRope*HangRope-FVector(HangBob.X-Hold.X,HangBob.Y-Hold.Y,0).SizeSquared()));
     };
-    HangBob.Z=FMath::Lerp(Height(HangPrior),Height(HangPivot),Passed);
+    // The arms and the back take the sharp ends off the arc.
+    const double Arc=FMath::Lerp(Height(HangPrior),Height(HangPivot),Passed);
+    if (HangFresh) HangArc=Arc-HangRise*Dt;
+    const double Brace=FMath::Min(9000.,3000.+800.*FMath::Abs(Arc-HangBob.Z));
+    HangRise+=FMath::Clamp(324.*(Arc-HangBob.Z)+36.*((Arc-HangArc)/FMath::Max(.001,Dt)-HangRise),-Brace,Brace)*Dt;
+    HangBob.Z+=HangRise*Dt;
+    HangArc=Arc;
+    HangFresh=false;
     Pos=HangBob-FVector(0,0,HangHips*S);
     Speed=HangSpeed;
     Energy+=Dt*(Going?Run?-.05:-.012:.02);
@@ -388,8 +397,8 @@ void APrimalPawn::LetGo(FVector Way,bool Aimed)
     if (AimLeap(Way,Thrown))
     {
         // The arms and the kick of the legs throw it forwards first.
-        FlingLeft=FlingTime=.13;
-        FlingFrom=Thrown;
+        FlingLeft=FlingTime=.16;
+        FlingFrom=FVector(HangSpeed.X,HangSpeed.Y,HangRise);
         FlingTo=Speed+FVector(0,0,Lift);
         Speed=HangSpeed;
         return;
@@ -419,8 +428,10 @@ void APrimalPawn::Fling(double Dt)
     const FVector Hook=HangHook(To.Limb,To.Travel,HangAside), Flat(Hook.X-HangBob.X,Hook.Y-HangBob.Y,0);
     const double Long=HangLength(To.Radius);
     const FVector Way=Hook-Flat.GetSafeNormal()*(.42*Long)-FVector(0,0,.86*Long)-HangBob;
-    CatchLeft=Go.Size2D()>200.?FMath::Clamp(Way.Size2D()/Go.Size2D(),CatchLeft-.13,CatchLeft):CatchLeft-.5*FlingTime;
+    CatchLeft=Go.Size2D()>200.?FMath::Clamp(Way.Size2D()/Go.Size2D(),CatchLeft-FlingTime,CatchLeft):CatchLeft-.5*FlingTime;
     CatchLeft=FMath::Max(.12,CatchLeft);
+    // Never faster upwards than it was thrown.
+    while (CatchLeft<.8 && Way.Z/CatchLeft+900.*CatchLeft>FMath::Max(Go.Z,200.)+40. && 900.*CatchLeft*CatchLeft<Way.Z) CatchLeft+=.02;
     Speed=FVector(Way.X,Way.Y,0)/CatchLeft;
     Lift=Way.Z/CatchLeft+900.*CatchLeft;
     Leaping=true;
@@ -567,10 +578,15 @@ void APrimalPawn::Turnover(double Dt)
         return At.Middle+(HangHook(At.Limb,At.Travel,Side)-At.Middle)*(1.-FMath::SmoothStep(0.,.5,U))+Side*(FMath::Cos(Angle)*Far)+FVector(0,0,FMath::Sin(Angle)*Far);
     };
     const FVector Before=HangBob;
-    if (HangTurn==HangTime) HangSlip=HangBob-Path(HangUp?0.:1.);
+    if (HangTurn==HangTime)
+    {
+        HangSlip=HangBob-Path(HangUp?0.:1.);
+        // The swing carries on into it.
+        HangCarry=(HangSpeed+FVector(0,0,HangRise))*HangTime+HangSlip*2.;
+    }
     HangTurn=FMath::Max(0.,HangTurn-Dt);
     const double Done=1.-HangTurn/HangTime, U=HangUp?Done:1.-Done;
-    HangBob=Path(U)+HangSlip*FMath::Square(1.-Done);
+    HangBob=Path(U)+(HangSlip+HangCarry*Done)*FMath::Square(1.-Done);
     Pos=HangBob-FVector(0,0,HangHips*S);
     Speed=FVector::ZeroVector;
     const double Over=FMath::SmoothStep(.12,.55,U);
@@ -590,6 +606,8 @@ void APrimalPawn::Turnover(double Dt)
     }
     // The swing down goes on as a sway below the limb.
     HangSpeed=(HangBob-Before)/FMath::Max(.001,Dt)*.6;
+    HangRise=HangSpeed.Z;
+    HangFresh=true;
     HangSpeed.Z=0;
     HangSpeed=HangSpeed.GetClampedToMaxSize(120.);
     HangRope=FMath::Max(30.,(HangBob-HangPivot).Size());
