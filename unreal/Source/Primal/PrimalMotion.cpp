@@ -14,7 +14,7 @@ void APrimalPawn::ResetPlayer()
     ClimbAxis=ClimbTravel=FVector2D::ZeroVector;
     WasClimbing=false;
     ClimbPhase=ClimbPower=ClimbTransition=0;
-    MountLeft=Jolt=JoltSpeed=Cling=FreeArm=PushOff=Effort=0;
+    Slide=MountLeft=Jolt=JoltSpeed=Cling=FreeArm=PushOff=Effort=0;
     SwimTransition=SwimDrive=Ashore=ShakePower=0;
     ShakeTime=ShakeLength;
     WasSwimming=ShakeDue=false;
@@ -131,6 +131,11 @@ void APrimalPawn::Advance(double Dt,FVector Stick,bool Run,bool Jump)
         // Each pull of an arm speeds the body up, and it slows in between.
         const double Pulse=1+.26*ClimbPower*FMath::Sin(4*PI*(ClimbPhase-.13));
         const double Step=Mounting?0:Dt*BodyScale*(Tired?.58:1);
+        // Going down in a hurry, a chimp lets itself slide like a firefighter
+        // on a pole, and brakes with its hands and feet on the bark.
+        const bool Drop=Fast && !Mounting && Stick.X<-.5 && FMath::Abs(Stick.Y)<.4 && Pos.Z-Valley->HeightAt(Pos)>45*BodyScale;
+        Slide+=((Drop?1.:0.)-Slide)*Blend(Drop?5:9);
+        if (!Drop && Slide<.01) Slide=0;
         double Up=Stick.X*(Fast?220:144)*Step*Pulse, Across=Stick.Y*(Fast?150:132)*Step;
         Outward=Outward.RotateAngleAxis(-FMath::RadiansToDegrees(Across/R),FVector::UpVector);
         double Gap=FMath::Lerp((Start-T.Base).Size2D(),R,Blend(16)), Rise=Start.Z+Up;
@@ -142,11 +147,13 @@ void APrimalPawn::Advance(double Dt,FVector Stick,bool Run,bool Jump)
             Rise=MountZ+MountRise*(1-FMath::Square(1-Leap));
             if (MountLeft<=0) JoltSpeed-=85+.8*MountRise/BodyScale;
         }
+        if (Drop) Rise=Start.Z-FMath::Lerp(170.,390.,Slide)*Dt*BodyScale;
         Pos=T.Base+Outward*Gap;
         double Floor=Valley->HeightAt(Pos);
         Pos.Z=FMath::Max(Rise,Floor);
         Turn(-Outward,24);
-        ClimbTravel=Mounting?FVector2D::ZeroVector:FVector2D(Pos.Z-Start.Z,Across*T.Radius/R);
+        SlideStep=Drop?Pos.Z-Start.Z:0;
+        ClimbTravel=Mounting || Drop?FVector2D::ZeroVector:FVector2D(Pos.Z-Start.Z,Across*T.Radius/R);
         Energy-=Dt*(Stick.IsZero()?.015:Fast?.1:.065);
         if (Jump) Release(320);
         else if (Pos.Z>=T.Base.Z+T.Height) { Release(400); Speed=Outward*180; }
