@@ -460,13 +460,13 @@ void APrimalPawn::Animate(double Dt,double Travel)
             Grip=Torso*Bend(Front?.55*Up:.75*Up);
             Goal=HaulLeft>0.?HaulLimb(I,Grip):AirLimb(I,Dt);
             // Stretch out for the limb that it flies to.
-            if (CatchGoal!=INDEX_NONE && Front && CatchLeft<.42)
+            if (CatchGoal!=INDEX_NONE && Front && CatchLeft<.70)
             {
                 const auto To=Valley->LimbAt(CatchGoal,CatchAt);
                 const FVector Hold=Actor.InverseTransformPosition(To.Middle)+FVector(0,Side*(.76*To.Radius/BodyScale+3.),.5*To.Radius/BodyScale);
                 const FVector Socket=Origin(Joint(I,TEXT("upper")));
                 const FVector Stretch=(Hold-Socket).GetClampedToMaxSize(98.);
-                const double Take=FMath::SmoothStep(.42,.10,CatchLeft);
+                const double Take=1.-FMath::SmoothStep(.16,.50,CatchLeft);
                 Goal=AirPad[I]=FMath::Lerp(Goal,Socket+Stretch,Take);
                 Grip=FQuat::Slerp(Grip,Bend(-2.4),Take);
             }
