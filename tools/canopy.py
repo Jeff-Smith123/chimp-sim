@@ -92,7 +92,7 @@ def surface_roots(m,angles,lengths,base,colour,rng):
 
 # Thickness of a trunk along its twenty clear metres and into the crown.
 # It closes soon above the crown's own trunk, so that no bare spire stands up.
-girth=([-1,0,1,2.5,6,11,16,19,21.5,22.7,23.6],
+girth=([-1,0,1,2.5,6,11,16,19,21.5,22.2,22.7],
        [1.4,1.19,1.07,1.,.989,.98,.965,.938,.72,.42,.06])
 
 def bole(mesh,h,base,centre,colour,idx,small):
@@ -100,7 +100,7 @@ def bole(mesh,h,base,centre,colour,idx,small):
     Keep ridges shallow where a climbing chimp rests against the trunk.
     """
     count=14 if small else 32
-    y=np.array([-.95,0,.21,.46,.82,1.4,2.2,3.1,4.55,6.6,8.2,10.,12.7,15.,17.3,19.2,20.65,21.6,22.3,23.,23.6])
+    y=np.array([-.95,0,.21,.46,.82,1.4,2.2,3.1,4.55,6.6,8.2,10.,12.7,15.,17.3,19.2,20.65,21.5,21.9,22.3,22.7])
     f=np.interp(y,*girth)
     a=np.linspace(0,tau,count+1)[None,:]
     t=y[:,None]
@@ -158,7 +158,7 @@ def knots(m,centre,idx,radius):
         v=radial(angle)
         y=r(3.,16.8)
         joint=centre(y)+v*radius*.62
-        girth=radius*r(.17,.31)
+        girth=radius*r(.09,.15)
         m.tube([joint,joint+v*radius*.33,joint+v*(radius*.36+girth*.55),joint+v*(radius*.36+girth*.62)],
                girth*np.array([1.7,1.08,.62,.05]),14,.70,.05)
 
@@ -277,10 +277,10 @@ def crowns(grove,rows,small,idx,centre,h,seed):
     scale=scale*r(.72,1.16,n)
     # A crown is never thicker than the trunk below it. That puts every joint
     # above the clear bole.
-    scale=np.minimum(scale,.92*radius/cut)
+    scale=np.clip(scale,.74*radius/cut,.92*radius/cut)
     level=np.interp(-scale*cut/radius,-np.array(girth[1][3:]),girth[0][3:])
     # Start inside the trunk, so that the joint shows no edge.
-    level=np.minimum(level,23.)-.35
+    level=np.minimum(level,22.)-.35
     axis=np.array([centre(y*h/20.) for y in level])
     yaw=np.arctan2(rows[:,2],rows[:,0])
     x=rows[:,3]+rows[:,0]*axis[:,0]+rows[:,2]*axis[:,2]

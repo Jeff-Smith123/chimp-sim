@@ -653,11 +653,12 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
                 TEXT("return Blade*Tint*lerp(hue,float3(1.06,.87,.91),saturate((Blade.r-Blade.g)*9.));");
             // Whole crowns vary less than single plants on the ground.
             // Even so, seen from above no two neighbours are the same
-            // green, and one in thirty has a flush of young red leaves.
+            // green, and one in fifteen has fresh young leaves. Red ones would
+            // turn to cream below, where all plants share their hues.
             if (Tree) Color->Code=FString(TEXT("float3 h=Age<.5?lerp(float3(.58,.84,.62),float3(.95,1.08,.68),Age*2.):lerp(float3(.95,1.08,.68),float3(1.12,1.17,.52),Age*2.-1.);"))+
                 // The feathery jacaranda turns to cream in full sun.
                 (Name.StartsWith(TEXT("jacaranda"))?TEXT("h*=float3(.72,.84,.46);"):TEXT(""))+
-                TEXT("return Blade*Tint*lerp(h,float3(1.10,.80,.50),smoothstep(.955,.985,Age));");
+                TEXT("return Blade*Tint*lerp(h,float3(1.02,1.22,.42),smoothstep(.93,.97,Age));");
         }
         // Feather the line of sight instead of carving a cylinder through every
         // spray. Keep the distant canopy mask and its shadow coverage intact.

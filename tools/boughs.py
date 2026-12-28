@@ -162,7 +162,7 @@ def bark_tube(m, path, radius, rng, kind, colour=.9, ribs=1., rows=None, sides=3
         full = full+moss*above*patch*(.018+.011*lumps(.045)+.006*lumps(.020))+.0035*lumps(.022)*np.clip(r/.2, 0, 1)[:, None]
     pts = p[:, None]+out*full[:, :, None]
     if seat:
-        hold = np.clip(1-s*length/blend, 0, 1)[:, None, None]**2
+        hold = np.clip(1.35*(1-s*length/blend), 0, 1)[:, None, None]**2
         pts = pts+hold*(seat(pts-(p-p[0])[:, None])+(p-p[0])[:, None]-pts)
     around = np.gradient(pts, axis=1)
     around[:, 0] = around[:, -1] = (pts[:, 1]-pts[:, -2])*.5
@@ -198,7 +198,7 @@ class Bough:
         for f in forks: size = size*(1-.10/(1+np.exp(-(t-f)*60)))
         # It narrows to the first shoot of its foliage, and widens into the
         # trunk, more above and below than sideways.
-        size = size*(1-.38*np.clip((t-.84)/.16, 0, 1))*flare(t*reach, 2.3, .42)
+        size = size*(1-.38*np.clip((t-.84)/.16, 0, 1))*flare(t*reach, 3.2, .30)
 
         def foot(v):
             x = .9*trunk*np.tanh(v[..., 0]/(.9*trunk))
@@ -229,17 +229,9 @@ class Bough:
                 return self.path[k]+side*.90*self.radius[k][..., None]
 
             line = root+start*q*long+up*(q**2)*long*u(.10, .34)+away*np.sin(q*np.pi)*u(-.16, .16)
-            width = thick*(1-.42*q[:, 0])*(1-.38*np.clip((q[:, 0]-.72)/.28, 0, 1))*flare(q[:, 0]*long-.85*bark, 1.75, .5*bark)
+            width = thick*(1-.42*q[:, 0])*(1-.38*np.clip((q[:, 0]-.72)/.28, 0, 1))*flare(q[:, 0]*long-.85*bark, 2.1, .36*bark)
             p, r = bark_tube(self.wood, line, width, rng, kind, sides=36, rows=64, moss=.6, seat=saddle, blend=.15+1.5*bark)
             self.tips.append((p[-6], normalize(p[-6]-p[-14]), r[-7]))
-            # The short stub of a branch that broke off long ago.
-            k = int(rng.integers(len(p)//3, len(p)*3//4))
-            along = normalize(p[k+2]-p[k-2])
-            way = rng.normal(size=3)
-            way = normalize(normalize(way-along*(way@along))+along*.5)
-            h = np.linspace(0, 1, 5)
-            bark_tube(self.wood, p[k]+way*h[:, None]*r[k]*u(1.5, 2.1), r[k]*np.array([.50, .46, .36, .31, .29])*u(.7, 1.1),
-                      rng, kind, sides=12, rows=18)
         # Seats for ferns and moss gardens: on top, off the middle.
         self.seats = []
         for _ in range(9):
