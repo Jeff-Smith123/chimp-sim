@@ -82,13 +82,35 @@ void APrimalPawn::GroundState(double Dt,bool OnGround)
     Yawn+=(Gape-Yawn)*Settling;
 }
 
+// Rocks count as ground for hands and feet. A pad reaches up only as far as
+// a bent limb allows. Tall rocks are climbed as the body comes up.
+double APrimalPawn::Footing(FVector P) const
+{
+    return Valley->HeightAt(P)+FMath::Min(Valley->RockLift(P),Boulder+34.*BodyScale);
+}
+
+// The body rides at the average height of the rocks under it, and comes up
+// and goes down smoothly.
+void APrimalPawn::StandOnRocks(double Dt)
+{
+    double Mean=0;
+    for (int I=0;I<9;++I)
+    {
+        const FVector Around=I?FRotator(0,Heading+45.*I,0).Vector()*(30.*BodyScale):FVector::ZeroVector;
+        Mean+=Valley->RockLift(Pos+Around)/9.;
+    }
+    if (Airborne()) { Boulder=Mean; return; }
+    const double Most=(70.+.55*Speed.Size2D())*Dt;
+    Boulder+=FMath::Clamp((Mean-Boulder)*(1.-FMath::Exp(-Dt*10.)),-Most,Most);
+}
+
 // Put all four limbs down at rest, without a step.
 void APrimalPawn::PlantAll()
 {
     for (int I=0;I<4;++I)
     {
         Anchors[I]=GetActorTransform().TransformPosition(RestTrack(I,1,0));
-        Anchors[I].Z=Valley->HeightAt(Anchors[I])+(Western()?-.32:1.2)*BodyScale;
+        Anchors[I].Z=Footing(Anchors[I])+(Western()?-.32:1.2)*BodyScale;
         Planted[I]=true;
         PadYaw[I]=Heading;
         Swing[I]=1.;
@@ -110,7 +132,7 @@ APrimalPawn::FStep APrimalPawn::StepLimb(int I,double Dt,const FStride& Gait,FVe
     auto Place=[&](FVector Local)
     {
         FVector World=Actor.TransformPosition(Local);
-        World.Z=Valley->HeightAt(World)+Sole;
+        World.Z=Footing(World)+Sole;
         return World;
     };
     FStep Out;
@@ -196,10 +218,26 @@ APrimalPawn::FStep APrimalPawn::StepLimb(int I,double Dt,const FStride& Gait,FVe
         if (Swing[I]>Rate*Dt+.0001)
             Next=Place(Actor.InverseTransformPosition(Bound[I]+(Next-Bound[I]).GetClampedToMaxSize((380.*BodyScale+.35*Pace)*Dt)));
         Bound[I]=Next;
+        // Lift the pad over any rock between the two places. A target that
+        // slides onto a rock while the limb is on its way raises it smoothly.
+        const double From=FMath::Max(0.,FMath::Min(Footing(LiftFrom[I]),LiftFrom[I].Z-Sole)-Valley->HeightAt(LiftFrom[I]));
+        const double To=Next.Z-Sole-Valley->HeightAt(Next);
+        double Over=0.;
+        for (double At=.2;At<.9;At+=.15)
+        {
+            const FVector Between=FMath::Lerp(LiftFrom[I],Next,FMath::SmoothStep(0.,1.,At));
+            const double Rock=Footing(Between)-Valley->HeightAt(Between);
+            Over=FMath::Max(Over,(Rock-FMath::Lerp(From,To,FMath::SmoothStep(0.,1.,At)))/FMath::Square(FMath::Sin(PI*At)));
+        }
+        Over=FMath::Min(Over,40.*BodyScale);
+        const double Quick=(420.*BodyScale+1.2*Pace)*Dt;
+        const bool Leaving=Swing[I]<=Rate*Dt+.0001;
+        StepTo[I]=Leaving?To:StepTo[I]+FMath::Clamp(To-StepTo[I],-Quick,Quick);
+        StepOver[I]=Leaving?Over:StepOver[I]+FMath::Clamp(Over-StepOver[I],-Quick,Quick);
         // On a steep bank the body may not be close enough yet. Hold the
         // limb over its target for a moment until it can take the weight.
         if (Swing[I]<.999) Late[I]=0.;
-        else if (Overreach[I]>.8 && Late[I]<.2 && !Seated) { Late[I]+=Dt; Swing[I]=.998; }
+        else if ((Overreach[I]>.8 || (Pace<200. && FMath::Abs(To-StepTo[I])>1.)) && Late[I]<.2 && !Seated) { Late[I]+=Dt; Swing[I]=.998; }
         if (Swing[I]>=.999 || Dt<=0.)
         {
             Swing[I]=1.;
@@ -212,14 +250,15 @@ APrimalPawn::FStep APrimalPawn::StepLimb(int I,double Dt,const FStride& Gait,FVe
         {
             const double U=Swing[I];
             FVector World=FMath::Lerp(LiftFrom[I],Next,FMath::SmoothStep(0.,1.,U));
-            const double Above=FMath::Max(0.,LiftFrom[I].Z-Valley->HeightAt(LiftFrom[I])-Sole);
+            const double Above=FMath::Max(0.,LiftFrom[I].Z-Valley->HeightAt(LiftFrom[I])-From-Sole);
             // Leave the ground briskly, then reach and decelerate
             // into contact. Keep both ends tangent to the ground.
             const double Length=FVector::Dist2D(LiftFrom[I],Next)/BodyScale;
             Out.Arc=FMath::Square(FMath::Sin(PI*(U+(Front?.118:.074)*FMath::Sin(PI*U))))*FMath::Clamp(Length/48.,.32,1.);
             // A stroll barely clears the leaves. A quick step picks its feet up.
             const double Height=((Front?7.5:12.)*FMath::Lerp(.72,1.,FMath::SmoothStep(50.,160.,Pace))+(Front?17:16)*Gait.Run)*(1.+.3*Uneven[I].Y);
-            World.Z=Valley->HeightAt(World)+Sole+Above*FMath::Square(1.-U)*(1.+2.*U)+Out.Arc*Height*BodyScale;
+            const double Rock=FMath::Lerp(From,StepTo[I],FMath::SmoothStep(0.,1.,U))+StepOver[I]*FMath::Square(FMath::Sin(PI*U));
+            World.Z=Valley->HeightAt(World)+Rock+Sole+Above*FMath::Square(1.-U)*(1.+2.*U)+Out.Arc*Height*BodyScale;
             Out.Pad=Actor.InverseTransformPosition(World);
             if (Front) Out.Pad.Y+=(I%2?-1.:1.)*(5.+2.*Gait.Run)*Out.Arc;
         }
@@ -262,8 +301,8 @@ FVector APrimalPawn::AirLimb(int I,double Dt)
     // Reach down for the soil over the last stretch of the fall. It also
     // stops a hand or foot that arrives ahead of the body.
     FVector World=GetActorTransform().TransformPosition(Goal);
-    const double Soil=Valley->HeightAt(World)-.32*BodyScale;
-    const double Clear=(Pos.Z-Valley->HeightAt(Pos))/BodyScale;
+    const double Soil=Footing(World)-.32*BodyScale;
+    const double Clear=(Pos.Z-Valley->HeightAt(Pos)-Boulder)/BodyScale;
     const double Meet=Lift<0.?1.-FMath::SmoothStep(0.,Front?46.:34.,Clear):0.;
     World.Z=FMath::Max(FMath::Lerp(World.Z,Soil,Meet),Soil);
     return GetActorTransform().InverseTransformPosition(World);
@@ -276,15 +315,17 @@ void APrimalPawn::TouchDown()
     const bool Running=Speed.Size2D()>300.;
     for (int I=0;I<4;++I)
     {
-        const double Gap=(Shown[I].Z-Valley->HeightAt(Shown[I]))/BodyScale;
+        const double Gap=(Shown[I].Z-Footing(Shown[I]))/BodyScale;
         const bool Near=(Shown[I]-Pos).Size2D()<140.*BodyScale;
         if (!Near) { PlantAll(); return; }
         // A running landing is caught by the hands, the feet swing through.
         // Hands and feet that leave a trunk have to step down first.
         Planted[I]=Gap<2.5 && ClimbBlend<.01 && SwimBlend<.01 && (!Running || I==(LeadSide>0.?1:0));
         Anchors[I]=LiftFrom[I]=Shown[I];
-        if (Planted[I]) Anchors[I].Z=Valley->HeightAt(Shown[I])+(Western()?-.32:1.2)*BodyScale;
+        if (Planted[I]) Anchors[I].Z=Footing(Shown[I])+(Western()?-.32:1.2)*BodyScale;
         Bound[I]=Shown[I];
+        StepTo[I]=Footing(Shown[I])-Valley->HeightAt(Shown[I]);
+        StepOver[I]=0.;
         Swing[I]=Planted[I]?1.:Running?0.:.2;
         Waiting[I]=false;
         Early[I]=!Running;

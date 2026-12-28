@@ -92,7 +92,7 @@ static void MeasureGripSkin(const APrimalForest& Valley,int Tree,const FTransfor
             }
             if (!Weight) continue;
             FVector World=Actor.TransformPosition(Point/Weight);
-            double Gap=World.Z-Valley.HeightAt(World);
+            double Gap=World.Z-Valley.HeightAt(World)-Valley.RockLift(World);
             if (Tree>=0)
             {
                 const FVector Radial=World-Valley.Trees[Tree].Base;

@@ -441,7 +441,7 @@ void APrimalPawn::Animate(double Dt,double Travel)
             Goal+=Grip.RotateVector(ContactPoint(I,OnGround));
             // Brush over the riverbed in the shallows instead of through it.
             FVector World=Actor.TransformPosition(Goal);
-            World.Z=FMath::Max(World.Z,Valley->HeightAt(World)+3.*BodyScale);
+            World.Z=FMath::Max(World.Z,Footing(World)+3.*BodyScale);
             Goal=Actor.InverseTransformPosition(World);
         }
         else
@@ -752,7 +752,7 @@ void APrimalPawn::Animate(double Dt,double Travel)
                     const int Ball=Joint(I,TEXT("toes"));
                     const FVector Offset=Bind[Joint(I,TEXT("sole"))]-Bind[Ball];
                     const FVector Centre=Actor.TransformPosition(Pose[Ball].TransformPosition(Offset));
-                    LiftOff=FMath::Max(0.,(Centre.Z-Valley->HeightAt(Centre))/BodyScale);
+                    LiftOff=FMath::Max(0.,(Centre.Z-Footing(Centre))/BodyScale);
                     // A standing chimp rests every toe on the soil, also where
                     // the ground falls away under the ball of the foot.
                     const double Settled=1.-FMath::SmoothStep(4.,38.,Speed.Size2D());
@@ -772,7 +772,7 @@ void APrimalPawn::Animate(double Dt,double Travel)
                         const FVector Relative=Pt-Valley->Trees[Tree].Base;
                         Gap=Relative.Size2D()-Valley->BarkRadius(Tree,Relative.GetSafeNormal2D(),Pt.Z);
                     }
-                    else Gap=Pt.Z-Valley->HeightAt(Pt);
+                    else Gap=Pt.Z-Footing(Pt);
                     Flex=FMath::Clamp(Flex+(Gap/BodyScale-LiftOff)/Length,-.25,Droop);
                 }
                 double Flexes[]={Flex,Flex,Flex};
@@ -793,7 +793,7 @@ void APrimalPawn::Animate(double Dt,double Travel)
                         for (int Pass=0;Pass<4;++Pass)
                         {
                             const FVector Pt=Actor.TransformPosition(From+(Sole*FQuat(Axis,Lay)).RotateVector(Arms[J]));
-                            Lay+=((Pt.Z-Valley->HeightAt(Pt))/BodyScale-Above[J])/Reach;
+                            Lay+=((Pt.Z-Footing(Pt))/BodyScale-Above[J])/Reach;
                             // The joints behind the first only straighten or
                             // curl as far as a real toe does.
                             Lay=J?FMath::Clamp(Lay,Last-.75,Last+.35):FMath::Clamp(Lay,-.25,.85);
