@@ -310,12 +310,10 @@ UStaticMesh* Mesh(FReader& R,FString Name,UMaterial* M,bool Plant=false,bool Riv
     const bool GroveLeaf=IsGroveLeaf(Name);
     if (GroveLeaf)
     {
-        // Crowns must not thin out with distance. Two of the trees have
-        // leaves cut close to their outline, so they can turn into voxels.
-        // The jacaranda and the small plants depend on their alpha mask.
+        // Crowns must not thin out with distance. Simplifying separate
+        // leaves drops them one by one, voxels keep the volume they fill.
         auto& Nanite=S->GetNaniteSettings();
-        const bool Dense=IsTree(Name) && !Name.StartsWith(TEXT("jacaranda"));
-        Nanite.ShapePreservation=Dense?ENaniteShapePreservation::Voxelize:ENaniteShapePreservation::PreserveArea;
+        Nanite.ShapePreservation=IsTree(Name)?ENaniteShapePreservation::Voxelize:ENaniteShapePreservation::PreserveArea;
         Nanite.FallbackRelativeError=IsTree(Name)?4.f:.5f;
     }
     if (!Solid || Blades || GroveLeaf || (IsTree(Name) && Name.Contains(TEXT("_branch_"))) || Name.StartsWith(TEXT("figform_")) || Name.StartsWith(TEXT("figtwig_")))

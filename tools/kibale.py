@@ -184,7 +184,7 @@ def trail_map(out, spawn, rng):
 def open_trail(models, spawn):
     # Thin just the movable ground scatter. Retain all trunks, roots, crowns
     # and large deadwood so that the original routes and grips stay valid.
-    soft = {'fern','grass','shoot','tuft','litter','sapling','palm',
+    soft = {'fern_02_scan','grass','shoot','tuft','litter','sapling','palm',
             'shrub_01_leaves','calathea_orbifolia_01_leaves','anthurium_botany_01_leaves',
             'fern_02','nettle_plant','shrub_sorrel_01','periwinkle_plant','dry_branches_medium_01'}
     removed=0
@@ -194,10 +194,10 @@ def open_trail(models, spawn):
         # leaf litter between. Unrelated scatter fades out towards the edge.
         x,z=rows[:,3],rows[:,11]
         m=macro(x,z)
-        share={'fern':.03+.94*ramp(.56,.74,m),'fern_02':.02+.95*ramp(.54,.72,m),'nettle_plant':.02+.8*ramp(.62,.82,m),
+        share={'fern_02_scan':.02+.94*ramp(.56,.74,m),'fern_02':.02+.95*ramp(.54,.72,m),'nettle_plant':.02+.8*ramp(.62,.82,m),
                'shrub_sorrel_01':.05+.9*ramp(.36,.56,m),'shoot':.02+.42*ramp(.40,.6,m),'periwinkle_plant':ramp(.36,.56,m),
                'calathea_orbifolia_01_leaves':.02+.62*ramp(.40,.24,m),'anthurium_botany_01_leaves':.02+.5*ramp(.44,.28,m),
-               'shrub_01_leaves':.5*ramp(.40,.24,m),'tuft':.05,'grass':.05,'stone':.10,
+               'shrub_01_leaves':.5*ramp(.40,.24,m),'tuft':.05,'grass':.05,'rock_moss_set_02_scan':.10,
                'rock_moss_set_02':.42,'litter':.4,'dry_branches_medium_01':.5}.get(name)
         if share is not None:
             deep=np.minimum(np.minimum(x-origin[0],origin[0]+extent-x),np.minimum(z-origin[1],origin[1]+extent-z))
@@ -436,7 +436,7 @@ def climb(details, foliage, accents, surface, rng):
         radii=(.012+.013*rng.random(len(a)))*np.linspace(1.,.66,len(a))
         start=len(accents.p)
         accents.tube(points,radii,7,.89,.17)
-        accents.color[start:]=np.asarray(accents.color[start:])*[.29,.115,.049,.013]
+        accents.color[start:]=np.asarray(accents.color[start:])*[.185,.128,.088,.013]
     # Shelf fungi with pale rims and ochre rings on a damp scar.
     for j in range(16):
         a=r(1.84,2.17) if j<10 else r(3.26,3.44)
@@ -766,6 +766,10 @@ def populate(Model, add, grove, models, seed, spawn, trees, floor_at, out):
     for key,(_,_,rows) in zip(list(grove.rows),scatter): grove.rows[key]=[rows]
     wood,cord,canopy,litter,forms,shoots=[Model() for _ in range(6)]
     bark=fig_surface(models,base)
+    # This tree gets its own buttresses below. The roots of its prototype
+    # would run straight through them.
+    for i,(kind,mesh,rows) in enumerate(models):
+        if kind=='root': models[i]=(kind,mesh,rows[np.hypot(rows[:,3]-base[0],rows[:,11]-base[2])>.01])
     flanges(wood,cord,base,bark,floor_at,np.random.default_rng(seed+149))
     climb(cord,canopy,forms,bark,np.random.default_rng(seed+318))
     bark_garden(cord,canopy,bark,np.random.default_rng(seed+709))

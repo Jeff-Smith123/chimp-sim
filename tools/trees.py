@@ -269,7 +269,7 @@ class Grove:
     def finish(self,models):
         for (asset,part,variant),rows in self.rows.items():
             rows=np.vstack(rows)
-            label=asset+'_'+('trunk' if part=='cut' else part)
+            label=asset if part=='scan' else asset+'_'+('trunk' if part=='cut' else part)
             if len(rows): models.append((label,self.meshes[asset,part][variant],rows))
         count=sum(len(r) for (_,part,_),v in self.rows.items() if part=='leaves' for r in v)
         print('Grove:',len(self.rows),'scanned meshes,',count,'trees and plants')

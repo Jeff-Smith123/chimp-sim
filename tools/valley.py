@@ -389,20 +389,6 @@ def scan(asset):
             m.color[:,3]=age**1.45*min(1.,m.p[:,1].max()*3.8)
         yield m
 
-def rock():
-    m=Model()
-    a=np.linspace(0,tau,12)
-    b=np.linspace(-1.42,1.42,7)
-    u,v=np.meshgrid(a,b)
-    n=np.stack([np.sin(u)*np.cos(v),np.sin(v),np.cos(u)*np.cos(v)],2)
-    pts=n*rand(.78,1.18,n.shape[:2])[:,:,None]*[1,.64,.76]
-    pts[0]=[0,-.64,0]
-    pts[-1]=[0,.64,0]
-    pts[:, -1]=pts[:,0]
-    shade=np.clip(.44+n[:,:,1]*.47,.21,.89)
-    m.grid(pts,n,np.stack([u*.55,v*.51],2),shade[:,:,None]*[.89,.98,.91,1])
-    return m
-
 def riverbank(add,colony,segments,kd):
     """Build shoreline outcrops, nurse logs and accumulated leaf litter.
 
@@ -468,12 +454,6 @@ def riverbank(add,colony,segments,kd):
         x,z=x[keep],z[keep]
         s=r(.61,1.21,len(x))
         add('litter',leaf_fall(gen,count,radius),x,floor_at(x,z),z,r(0,tau,len(x)),s,s,s,.06)
-
-def log():
-    m=Model()
-    m.tube([[-1.7,-.05,0],[-.45,.025,.14],[.92,0,.07],[1.55,-.11,0],[1.62,-.13,0]],[.013,.16,.235,.22,.004],18,.8,.11,smooth=26)
-    m.tube([[-.4,.015,.14],[-.64,.15,.41],[-1.1,.12,.57]],[.095,.058,.018],10,.62,.07,smooth=12)
-    return m
 
 def build():
     atlas()
@@ -563,18 +543,27 @@ def build():
             models.append((kind,mesh,rows))
     scanned.textures(out)
     grove=scanned.Grove(Model)
+    for asset in ('fern_02','rock_moss_set_02','dead_tree_trunk_02'): grove.meshes[asset,'scan']=list(scan(asset))
     plant_rng=np.random.default_rng(seed+4409)
     def colony(kind,x,z,y,size):
         # Neighbours are of one species. It changes over some ten metres.
         r=plant_rng.uniform
         field=np.sin(.31*x+1.7*np.sin(.17*z))+np.sin(.27*z-.12*x)+r(-.35,.35,len(x))
-        species=[('shrub_01',np.ones(len(x),bool),3,.72)] if kind=='shrub' else [
-            ('calathea_orbifolia_01',field<-.15,3,1.25),('anthurium_botany_01',field>=-.15,4,1.3)]
-        for asset,here,count,full in species:
+        # Scan, where it grows, how many of its variants to use, size, how
+        # far it sinks into the soil and its part name in the grove.
+        every=np.ones(len(x),bool)
+        species={'shrub':[('shrub_01',every,3,.72,.012,'leaves')],
+                 'herb':[('calathea_orbifolia_01',field<-.15,3,1.25,.012,'leaves'),
+                         ('anthurium_botany_01',field>=-.15,4,1.3,.012,'leaves')],
+                 'fern':[('fern_02',every,4,1.45,.02,'scan')],
+                 'stone':[('rock_moss_set_02',every,7,1.,.24,'scan')],
+                 'log':[('dead_tree_trunk_02',every,1,.8,.05,'scan')]}[kind]
+        for asset,here,count,full,sink,part in species:
             spot=np.flatnonzero(here)
             for variant,some in enumerate(np.array_split(plant_rng.permutation(spot),count)):
                 s=size[some]*full
-                grove.plant(asset,variant,x[some],y[some]-.012*s,z[some],r(0,tau,len(s)),s,r(0,.16,len(s)),r(0,tau,len(s)))
+                lean=0. if kind in ('stone','log') else r(0,.16,len(s))
+                grove.place(asset,part,variant,x[some],y[some]-sink*s,z[some],r(0,tau,len(s)),s,lean,r(0,tau,len(s)),stretch=r(.8,1.2,len(s)))
     # Keep tree variation independent of changes to ground scatter.
     tree_rng=np.random.default_rng(seed+22)
     for small in [True,False]:
@@ -612,17 +601,16 @@ def build():
             keep &= (np.hypot(x-spawn[0],z-spawn[2])>1.9)&(np.hypot(x+67.5,z-87)>1.4)
         x,y,z=x[keep],y[keep],z[keep]
         for variant,subset in enumerate(np.array_split(np.arange(len(x)),3)):
-            m=None if kind in ('shrub','herb') else rock() if kind=='stone' else log() if kind=='log' else understory(kind)
             sizes=rand(lo,hi,len(subset))
             angle=rand(0,tau,len(subset))
             stretch=rand(.77,1.23,len(subset))
-            if m is None:
+            if kind in ('shrub','herb','fern','stone','log'):
                 colony(kind,x[subset],z[subset],y[subset],sizes)
             elif kind=='litter':
                 m=leaf_fall(local,8,.28)
                 add(kind,m,x[subset],y[subset],z[subset],angle,sizes,sizes,sizes,.08)
             else:
-                add(kind,m,x[subset],y[subset]-(.11 if kind=='stone' else .016)*sizes,z[subset],angle,sizes,sizes*stretch,sizes)
+                add(kind,understory(kind),x[subset],y[subset]-.016*sizes,z[subset],angle,sizes,sizes*stretch,sizes)
     # Drift lines of small stones, reeds and damp foliage break up the bank.
     edge=np.argwhere((bank>0)&(bank<1.65))
     for kind,count,scale in [('stone',9,.34),('tuft',7,.92),('fern',2,.77),('herb',2,.72)]:
@@ -635,8 +623,8 @@ def build():
         keep &= (np.sin(x*.95+z*.42)+np.sin(z*2.3)+rng.normal(size=len(x))>-.42)
         x,y,z=x[keep],y[keep],z[keep]
         sizes=rand(.28,1.61,len(x))*scale
-        if kind=='herb': colony(kind,x,z,y,sizes*1.1)
-        else: add(kind,rock() if kind=='stone' else understory(kind),x,y-(.16 if kind=='stone' else .05)*sizes,z,rand(0,tau,len(x)),sizes,sizes*.81,sizes)
+        if kind!='tuft': colony(kind,x,z,y,sizes*1.1)
+        else: add(kind,understory(kind),x,y-.05*sizes,z,rand(0,tau,len(x)),sizes,sizes*.81,sizes)
     # Woodland sorrel and new shoots grow in pockets along each light gap.
     for kind,size in [('herb',.34),('grass',.83),('fern',.47)]:
         x,z=rand(-191.,191.,(2,11800))
@@ -661,11 +649,10 @@ def build():
         cover=.55+.27*np.sin(x*1.75+.74*z)+.26*np.cos(z*.97+x*.56)
         keep=(rand(0,1,len(x))<cover)&(above<.48)&(above>(-.22 if kind=='stone' else .013))
         x,y,z=x[keep],ground_y[keep],z[keep]
-        if kind=='stone':
-            scale=rand(.21,.79,len(x))**2
-            add(kind,rock(),x,y-scale*.09,z,rand(0,tau,len(x)),scale,scale*.82,scale)
+        if kind=='stone': colony(kind,x,z,y,rand(.21,.79,len(x))**2)
+        elif kind=='fern': colony(kind,x,z,y,rand(.45,1.48,len(x))*.68)
         else:
-            scale=rand(.45,1.48,len(x))*(.68 if kind=='fern' else 1.1)
+            scale=rand(.45,1.48,len(x))*1.1
             add(kind,understory(kind),x,y-scale*.04,z,rand(0,tau,len(x)),scale,scale,scale)
 
     canopy.midstorey(Model,add,grove,seed,floor_at,bank,spawn,kd,trees,water)

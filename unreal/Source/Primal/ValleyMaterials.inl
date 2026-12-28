@@ -211,7 +211,8 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
         Input(Color,"Base",Map(Name,UV));
         Input(Color,"Maps",Maps);
         Input(Color,"Age",Variation);
-        Color->Code=TEXT("float3 tone=lerp(float3(.86,.89,.78),float3(1.12,.98,.85),Age);")
+        // The scanned trees grew in full sun. Forest bark is damp and darker.
+        Color->Code=(Tree?FString(TEXT("float3 tone=.62*lerp(float3(.86,.89,.78),float3(1.12,.98,.85),Age);")):FString(TEXT("float3 tone=lerp(float3(.86,.89,.78),float3(1.12,.98,.85),Age);")))+
             TEXT("return Base*lerp(.49,.91,Maps.r)*tone*lerp(1.,.47,Wet);");
         D->Normal.Connect(0,Map(Name,UV,true));
         D->Roughness.UseConstant=false;
@@ -343,7 +344,7 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
             TEXT("float b=sin(p.x*.67-p.y*.42+sin(p.z*.86))+.36*sin(p.z*2.+p.x*3.1+p.y*2.3);");
         // Most rainforest bark is a grey brown. Pale crusts of lichen spread
         // over it and moss gathers where the scan is already green.
-        const FString Weathered=TEXT("float3 wood=lerp(dot(bark.rgb,float3(.33,.45,.22)).xxx,bark.rgb,.68)*lerp(float3(1.38,1.33,1.22),float3(.93,.98,.90),smoothstep(-.9,1.2,a+.5*b));")
+        const FString Weathered=TEXT("bark.rgb*=lerp(.42,1.75,smoothstep(.012,.115,bark.g));float3 wood=lerp(dot(bark.rgb,float3(.33,.45,.22)).xxx,bark.rgb,.68)*lerp(float3(1.38,1.33,1.22),float3(.93,.98,.90),smoothstep(-.9,1.2,a+.5*b));")
             TEXT("float l=smoothstep(.083,.19,Lichen.g+.045*b-.05*Age);")
             TEXT("wood=lerp(wood,Lichen*float3(.66,.70,.58),l*.42);")
             TEXT("float moss=smoothstep(.30,.64,Velvet.g*.89+bark.g*.9+.16*a+.091*b);");
@@ -352,12 +353,12 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
         auto* Relief=Code(-320,420,TEXT(""));
         if (Buttress)
         {
-            // Smooth fig bark breaks into rough plates in places.
+            // Fibrous bark breaks into rough plates in places.
             auto* Facing=Node<UMaterialExpressionVertexNormalWS>(M,-1800,3700);
-            const FPlanes Skin=Planes(TEXT("chinese_hackberry_bark"),165.f,false), Plate=Planes(TEXT("bark_platanus"),140.f,false);
-            const FPlanes SkinN=Planes(TEXT("chinese_hackberry_bark"),165.f,true), PlateN=Planes(TEXT("bark_platanus"),140.f,true);
+            const FPlanes Skin=Planes(TEXT("eucalyptus_bark"),150.f,false), Plate=Planes(TEXT("bark_platanus"),140.f,false);
+            const FPlanes SkinN=Planes(TEXT("eucalyptus_bark"),150.f,true), PlateN=Planes(TEXT("bark_platanus"),140.f,true);
             const FString Mix=FString(Weights)+Drift+TEXT("float4 skin=SX*w.x+SY*w.y+SZ*w.z,plate=PX*w.x+PY*w.y+PZ*w.z;")
-                TEXT("float f=smoothstep(.1,.75,.55*a+.35*b+4.*(plate.g-skin.g)+.25);float4 bark=lerp(skin,plate,f);");
+                TEXT("float f=smoothstep(.05,.6,.55*a+.35*b+6.*(plate.g-skin.g)+.35);float4 bark=lerp(skin,plate,f);");
             for (auto* C:{Color,Rough,Relief})
             {
                 Input(C,"N",Facing);
@@ -375,13 +376,12 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
             Color->Code=Mix+Weathered+TEXT("float tip=smoothstep(.38,.93,Ridge+.8*Velvet.g+.24*b+.18*a);moss=max(moss*.7,tip*.84);")
                 TEXT("return lerp(wood,Velvet*float3(.38,.50,.29),moss)*Tint*lerp(1.,.52,Wet);");
             Rough->Code=Mix+TEXT("return clamp(bark.a,.45,.95);");
-            // The planes give a slope in world space, so the material takes
-            // a world space normal as well.
-            M->bTangentSpaceNormal=false;
+            // The planes give a slope in world space. Turn it back into the
+            // frame of the surface, where the engine handles both its sides.
             Sides(Relief,TEXT("A"),SkinN,0);
             Sides(Relief,TEXT("B"),PlateN,0);
-            Relief->Code=Mix+TEXT("float2 x=lerp(AX.xy*1.5,BX.xy*1.1,f),y=lerp(AY.xy*1.5,BY.xy*1.1,f),z=lerp(AZ.xy*1.5,BZ.xy*1.1,f);")
-                TEXT("return normalize(N+w.x*float3(0,x.x,-x.y)+w.y*float3(y.x,0,-y.y)+w.z*float3(z.x,z.y,0));");
+            Relief->Code=Mix+TEXT("float2 x=lerp(AX.xy*2.6,BX.xy*1.7,f),y=lerp(AY.xy*2.6,BY.xy*1.7,f),z=lerp(AZ.xy*2.6,BZ.xy*1.7,f);")
+                TEXT("return normalize(mul(Parameters.TangentToWorld,N+w.x*float3(0,x.x,-x.y)+w.y*float3(y.x,0,-y.y)+w.z*float3(z.x,z.y,0)));");
         }
         else
         {
@@ -414,7 +414,7 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
                 TEXT("float3 result=lerp(wood,Velvet*float3(.36,.47,.31),moss*.8)*Tint;")+
                 (Branches?TEXT("return result;"):TEXT("return result*lerp(1.,.52,Wet);"));
             Rough->Code=TEXT("return clamp(A.a*Kind.x+B.a*Kind.y+C.a*Kind.z+.86*Kind.w,.45,.95);");
-            Relief->Code=TEXT("float2 n=A.xy*Kind.x*1.1+B.xy*Kind.y*1.45+C.xy*Kind.z*1.6+D.xy*Kind.w*1.3;return normalize(float3(n,.91));");
+            Relief->Code=TEXT("float2 n=A.xy*Kind.x*1.1+B.xy*Kind.y*2.1+C.xy*Kind.z*2.4+D.xy*Kind.w*1.4;return normalize(float3(n,.91));");
         }
         D->Roughness.Connect(0,Rough);
         D->Normal.Connect(0,Relief);
@@ -447,9 +447,8 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
             TEXT("float3 bark=SX*w.x+SY*w.y+SZ*w.z;bark=lerp(dot(bark,float3(.33,.45,.22)).xxx,bark,.6)*float3(1.12,1.1,1.02);")
             TEXT("float3 lichen=Moss*float3(.33,.37,.16);float mask=smoothstep(.135,.41,Moss.g+.16*v-.09*Age);")
             TEXT("return lerp(bark,lichen,mask*.68)*(.63+.49*v);");
-        M->bTangentSpaceNormal=false;
         auto* Relief=Code(-320,420,*(FString(Weights)+
-            TEXT("return normalize(N+1.5*(w.x*float3(0,AX.x,-AX.y)+w.y*float3(AY.x,0,-AY.y)+w.z*float3(AZ.x,AZ.y,0)));")));
+            TEXT("return normalize(mul(Parameters.TangentToWorld,N+1.9*(w.x*float3(0,AX.x,-AX.y)+w.y*float3(AY.x,0,-AY.y)+w.z*float3(AZ.x,AZ.y,0))));")));
         Input(Relief,"N",Facing);
         Sides(Relief,TEXT("A"),SkinN,0);
         D->Normal.Connect(0,Relief);
@@ -771,8 +770,8 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
         // Pull is the share of a common hue, Flat the loss of contrast
         // around one middle value.
         const float Mid=Plant?.078f:.060f;
-        const float Pull=Form?.12f:Ground?.30f:Plant?.48f:.52f;
-        const float Flat=Form?.10f:Ground?.16f:Plant?.34f:.38f;
+        const float Pull=Form?.12f:Ground?.30f:Plant?.48f:Bark?.42f:.52f;
+        const float Flat=Form?.10f:Ground?.16f:Plant?.34f:Bark?.12f:.38f;
         FString Shared=FString::Printf(TEXT("const float Mid=%.3f,Pull=%.2f,Flat=%.2f;"),Mid,Pull,Flat);
         Shared+=TEXT("float3 c=max(Albedo,0.);float green=")+FString(Plant?TEXT("saturate(.4+5.*(c.g-c.r)/(c.g+c.r+.001))"):Solid?TEXT("Cover.g"):TEXT("0."))+TEXT(";");
         if (Rain) Shared+=Solid?TEXT("c*=lerp(1.,.58,Rain);"):Fallen?TEXT("c*=lerp(1.,.62,Rain);"):TEXT("c*=lerp(1.,.88,Rain);");

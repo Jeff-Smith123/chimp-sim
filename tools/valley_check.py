@@ -170,7 +170,10 @@ def read_bake(path, validate_plot=False):
     modern = 'jacaranda_tree_leaves' in clusters
     for kind in ('root','limb') if modern else ('root','limb','crown'):
         bare = 4 if modern and kind=='limb' else 0
+        fig = valley.trees[valley.kibale.fig,[0,2]]
         for a,b in zip(clusters['trunk'][bare:], clusters[kind], strict=True):
+            # The fig in the study has buttresses of its own instead.
+            if modern and kind=='root': a = a[np.hypot(*(a[:,[3,11]]-fig).T) > .01]
             assert np.array_equal(a,b), f'{kind} detached from climbing trunk'
     if modern: check_crowns(clusters)
     mats = {k:np.vstack(v) for k,v in clusters.items()}

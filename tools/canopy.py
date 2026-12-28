@@ -191,11 +191,13 @@ def fig_roots(detail,brush,centre,idx,base,seed):
             start=path[17]
             end=path[22]+radial(angle+1.26)*.65
             curve=.5*(start+end)+radial(angle)*.21
-            detail.tube([start,curve,end,end-up*1.62],[.072,.056,.045,.008],10,.73,.06,smooth=16)
+            # Leave the older root along its own direction, from inside it.
+            detail.tube([path[13],start,curve,end,end-up*1.62],[.012,.050,.056,.045,.008],12,.73,.06,smooth=26)
         for n in range(7,25,3):
-            direction=radial(theta[n]+(-1)**n*r(.51,1.34))
-            arm=direction*r(.16,.39)+up*r(-.29,.24)
-            brush.frond(path[n],arm,r(.12,.23),.064,6+n%3,2,r(.6,1.),r(-.64,.64))
+            for k in range(3):
+                direction=radial(theta[n]+(-1)**(n+k)*r(.31,1.34))
+                arm=direction*r(.08,.17)+up*r(-.13,.10)
+                brush.frond(path[n]+up*r(-.09,.09),arm,r(.045,.085),.026,6+(n+k)%3,3,r(.6,1.),r(-.64,.64))
 
 
 # Scanned crown and kind of bark for each trunk prototype. Barks: 0 rough
@@ -272,9 +274,10 @@ def tree(Model,small,idx,seed):
                 p=on_bark(rings,t*y,ang)-radial(ang)*(.018-.013*t)
                 path.append(p)
                 if i%3==0 and (i//3)%4:
-                    dr=radial(ang+(-1)**i*r(.45,1.55))
-                    plants.frond(p,dr*r(.21,.51)+up*r(-.31,.35),r(.13,.32),.085,
-                                 int(rnd.choice([6,7,8,12])),2,r(.52,1.11),r(-1.4,1.4))
+                    for k in range(3):
+                        dr=radial(ang+(-1)**(i+k)*r(.30,1.55))
+                        plants.frond(p,dr*r(.08,.20)+up*r(-.13,.13),r(.045,.105),.031,
+                                     int(rnd.choice([6,7,8,12])),3,r(.52,1.11),r(-1.4,1.4))
             first=len(detail.uv)
             detail.tube(path,np.linspace(.032,.009,len(path)),6,.63)
             # Match the scale of the trunk grain on a narrow cross-section.
