@@ -17,6 +17,8 @@
 #include "ISubmixBufferListener.h"
 #include "Engine/World.h"
 #include "Engine/SkeletalMesh.h"
+#include "Rendering/SkeletalMeshRenderData.h"
+#include "RenderingThread.h"
 #include "EngineUtils.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/SkyLight.h"

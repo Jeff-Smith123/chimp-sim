@@ -1,0 +1,17 @@
+# The chimp is the biggest single cost. What part of it, and which work can
+# move to where the graphics card is idle?
+place walk 0 0 0
+place walk 900 -900 200
+place limb
+rounds 3
+trial same          | r.ScreenPercentage=88
+trial hair_hidden   | hair shown 0
+trial hair_untraced | hair traced 0
+trial chimp_untraced | traced chimp 0
+trial chimp_box     | bounds chimp 0.6
+trial build_async   | r.RayTracing.AsyncBuild=1
+trial tsr_async     | r.TSR.AsyncCompute=3
+trial shadow_async  | r.Nanite.AsyncRasterization.ShadowDepths=1
+trial shadow_frozen | r.Shadow.Virtual.Cache.DebugSkipDynamicPageInvalidation=1
+trial light_half    | r.Lumen.ScreenProbeGather.IntegrateDownsampleFactor=2
+trial mirror_half   | r.Lumen.Reflections.DownsampleFactor=2

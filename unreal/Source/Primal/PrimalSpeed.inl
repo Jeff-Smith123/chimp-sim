@@ -1,6 +1,8 @@
 // Compares speed settings within one run of the game. Included by
 // PrimalReview.cpp. Two launches differ by more than most settings do, so
-// every trial is measured several times, always next to the untouched game.
+// every trial is measured several times, each time between two stretches of the
+// untouched game. Even within a run the speed drifts, for example when somebody
+// opens another program.
 //
 // -PrimalReview -SpeedStudy=C:\path\trials.txt reads one entry per line:
 //   place walk 0 0 0           forward, right (cm from the start) and heading
@@ -15,6 +17,10 @@
 //   sway KIND CM    the distance at which it stops moving in the wind
 //   shown KIND 0    it isn't drawn at all, to see what it costs
 // The kind "chimp" is the animal itself, for the words shadow, traced and shown.
+// Only for the animal:
+//   bounds chimp X    scales the box that says where it can be seen
+//   hair shown 0      leaves out the long guard hairs
+//   hair traced 0     rays pass through the guard hairs, but not the body
 // Results go to Saved/Profiling/Primal/Speed.csv for tools/speed_report.py.
 // With -SpeedPictures it saves a settled picture of every trial instead.
 
@@ -28,7 +34,7 @@ struct FStudy
     TArray<FPlace> Places;
     TArray<FTrial> Trials;
     int Rounds=4;
-    FString Rows=TEXT("Place,Round,Trial,FrameTime,GPUTime,GameThreadTime,RenderThreadTime\n");
+    FString Rows=TEXT("Place,Round,Slot,Trial,FrameTime,GPUTime,GameThreadTime,RenderThreadTime\n");
     // Undoes the trial that is on, in reverse order.
     TArray<TFunction<void()>> Undo;
 
@@ -86,6 +92,36 @@ struct FStudy
             Edit.ParseIntoArrayWS(Words);
             if (Words.Num()!=3) { UE_LOG(LogTemp,Error,TEXT("PRIMAL speed: can't read \"%s\""),*Edit); return false; }
             const FString& What=Words[0];
+            if (What==TEXT("hair"))
+            {
+                auto* Body=Animal->FindComponentByClass<UPoseableMeshComponent>();
+                auto* Mesh=Body?Cast<USkeletalMesh>(Body->GetSkinnedAsset()):nullptr;
+                auto* Data=Mesh?Mesh->GetResourceForRendering():nullptr;
+                // The fourth part of the imported chimps. See Chimp() in the bake.
+                constexpr int Slot=3;
+                int Section=INDEX_NONE;
+                if (Data) Section=Data->LODRenderData[0].RenderSections.IndexOfByPredicate([](const auto& P){ return P.MaterialIndex==Slot; });
+                if (Section==INDEX_NONE) { UE_LOG(LogTemp,Error,TEXT("PRIMAL speed: this chimp has no guard hair")); return false; }
+                const bool On=FCString::Atof(*Words[2])>0;
+                if (Words[1]==TEXT("shown"))
+                {
+                    Body->ShowMaterialSection(Slot,Section,On,0);
+                    Undo.Add([Body,Section]{ Body->ShowMaterialSection(Slot,Section,true,0); });
+                }
+                else if (Words[1]==TEXT("traced"))
+                {
+                    auto Trace=[Body,Data,Section](bool Yes)
+                    {
+                        FlushRenderingCommands();
+                        Data->LODRenderData[0].RenderSections[Section].bVisibleInRayTracing=Yes;
+                        Body->MarkRenderStateDirty();
+                    };
+                    Trace(On);
+                    Undo.Add([Trace]{ Trace(true); });
+                }
+                else { UE_LOG(LogTemp,Error,TEXT("PRIMAL speed: can't read \"%s\""),*Edit); return false; }
+                continue;
+            }
             const float X=FCString::Atof(*Words[2]);
             int Found=0;
             const bool Chimp=Words[1]==TEXT("chimp");
@@ -117,6 +153,12 @@ struct FStudy
                     const bool Was=C->bVisibleInRayTracing;
                     C->SetVisibleInRayTracing(X>0);
                     Undo.Add([C,Was]{ C->SetVisibleInRayTracing(Was); });
+                }
+                else if (What==TEXT("bounds") && Chimp)
+                {
+                    const float Was=C->BoundsScale;
+                    C->SetBoundsScale(X);
+                    Undo.Add([C,Was]{ C->SetBoundsScale(Was); });
                 }
                 else if (What==TEXT("sway") && Plants)
                 {
@@ -161,22 +203,18 @@ void APrimalPawn::SpeedStudy(const FString& Path)
     }
     const int Rounds=Shoot?1:Study.Rounds, Span=Settle+(Shoot?30:Timed);
     const int F=(Frame-Warm-1)%Span, Turn=(Frame-Warm-1)/Span;
-    const int Count=Study.Trials.Num();
+    // The untouched game, a trial, the untouched game, the next trial, ...
+    const int Count=Shoot?Study.Trials.Num():2*Study.Trials.Num()-1;
     if (Turn>=Study.Places.Num()*Rounds*Count)
     {
         Study.Restore();
-        if (!Shoot)
-        {
-            const FString Folder=FPaths::ProjectSavedDir()/TEXT("Profiling/Primal");
-            IFileManager::Get().MakeDirectory(*Folder,true);
-            if (!FFileHelper::SaveStringToFile(Study.Rows,*(Folder/TEXT("Speed.csv")),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)) ++Failures;
-        }
         Quit();
         return;
     }
     const int Where=Turn/(Rounds*Count), Round=(Turn/Count)%Rounds;
     // Every other round runs backwards, against slow drift such as heat.
-    const int Which=Round%2?Count-1-Turn%Count:Turn%Count;
+    const int Slot=Turn%Count, Step=Round%2?Count-1-Slot:Slot;
+    const int Which=Shoot?Step:Step%2?(Step+1)/2:0;
     const auto& Place=Study.Places[Where];
     if (F==0)
     {
@@ -216,10 +254,16 @@ void APrimalPawn::SpeedStudy(const FString& Path)
     RouteSamples.Add({FPlatformTime::Seconds(),FPlatformTime::ToMilliseconds64(RHIGetGPUFrameCycles()),
         FPlatformTime::ToMilliseconds64(GGameThreadTime),FPlatformTime::ToMilliseconds64(GRenderThreadTime)});
     if (F==Span-1)
+    {
         for (int I=6;I<RouteSamples.Num();++I)
         {
             const auto& R=RouteSamples[I];
-            Study.Rows+=FString::Printf(TEXT("%d,%d,%s,%.4f,%.4f,%.4f,%.4f\n"),Where,Round,*Study.Trials[Which].Name,
+            Study.Rows+=FString::Printf(TEXT("%d,%d,%d,%s,%.4f,%.4f,%.4f,%.4f\n"),Where,Round,Slot,*Study.Trials[Which].Name,
                 (R.Tick-RouteSamples[I-1].Tick)*1000.,R.Gpu,R.Game,R.Render);
         }
+        // Written every time, so that a run that is stopped still counts.
+        const FString Folder=FPaths::ProjectSavedDir()/TEXT("Profiling/Primal");
+        IFileManager::Get().MakeDirectory(*Folder,true);
+        if (!FFileHelper::SaveStringToFile(Study.Rows,*(Folder/TEXT("Speed.csv")),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)) ++Failures;
+    }
 }
