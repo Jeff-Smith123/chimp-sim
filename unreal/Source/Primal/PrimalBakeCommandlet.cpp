@@ -519,7 +519,7 @@ UMaterial* GuardHair(bool Western=false)
         auto* Dye=Fiber(-350,CMOT_Float3,
             TEXT("float grey=saturate(floor(Coord.x)/15.); float3 dye=lerp(float3(.0165,.0142,.0131),float3(.17,.163,.147),grey*grey*grey); ")
             TEXT("float w=saturate(Damp*(.75+.54*Strand.g)); ")
-            TEXT("return dye*(.49+.85*Strand.g+.49*Strand.b)*(1.-.54*w)*") MUSCLE_SHEEN TEXT(";"));
+            TEXT("return dye*(.32+.52*Strand.g+.30*Strand.b)*(1.-.54*w)*") MUSCLE_SHEEN TEXT(";"));
         // Hairs lie on the muscles, so they catch the light with their slope.
         auto* Muscle=MuscleLight(M);
         auto Light=[Muscle](UMaterialExpressionCustom* C)

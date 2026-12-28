@@ -237,7 +237,7 @@ UMaterial* WesternSurface(const FString& Variant,bool Eyes)
         // The hands and feet of a grown chimpanzee are nearly as dark as its
         // face. The young one keeps its pale skin and pink ears.
         const bool Young=Variant==TEXT("juvenile");
-        Color->Code.ReplaceInline(TEXT("SHADE"),Young?TEXT("1."):TEXT(".38"),ESearchCase::CaseSensitive);
+        Color->Code.ReplaceInline(TEXT("SHADE"),Young?TEXT(".72"):TEXT(".38"),ESearchCase::CaseSensitive);
         In(Color,"Base",Albedo);
         In(Color,"Region",Mask);
         In(Color,"Chart",Detail);
