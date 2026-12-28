@@ -696,7 +696,7 @@ void APrimalPawn::PortraitCamera(double Dt)
     At.Z=FMath::Max(At.Z,FMath::Max(Valley->HeightAt(At),Valley->River(At))+24.);
     FRotator Aim=(Target-At).Rotation();
     // Leave the left of the picture to the menu.
-    Aim.Yaw-=Zoomed*.20;
+    Aim.Yaw-=Zoomed*.23;
     View->SetWorldLocationAndRotation(At,Aim);
     View->FieldOfView=Zoomed;
     Focus=Target;
