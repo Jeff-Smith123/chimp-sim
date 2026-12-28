@@ -58,6 +58,16 @@ struct FPrimalLook
     // Light coming back up from the bright trail, in lumens. It opens the
     // shaded legs and rump. Much above 5 the thin hair there looks bare.
     float Soil=5;
+    // The camera that films it. Stop is the aperture of the follow camera and
+    // Blur the share of a 1/30 s frame that its shutter is open. Zero is off.
+    float Stop=0,Blur=0,Grain=0,Fringe=0;
+    // Split pushes shade towards blue and highlights towards amber. Halo
+    // warms the glow around bright leaves, as light spreading in film does.
+    float Split=1,Halo=0,Slope=.88f,Shoulder=.26f;
+    // Looks the player can switch between. The bake and the review use the first.
+    static constexpr int Count=4;
+    static const TCHAR* Name(int Look);
+    static FPrimalLook Preset(int Look);
     void Parse(const TCHAR* Text);
     // Set every light and the mist in a level. Used by the bake and by play.
     void Light(UWorld* World,float Unit) const;
@@ -86,6 +96,8 @@ public:
     int ChimpIndex=-1;
     int PlayLimit=60;
     const TCHAR* GraphicsName() const;
+    int LookIndex=0;
+    double LookShown=0;
     bool Western() const { return ChimpIndex>=0; }
 private:
     bool SelectChimp(int Choice);
@@ -95,6 +107,8 @@ private:
     void CycleGraphics();
     void ApplyRendering();
     void ApplyLook();
+    void NextLook();
+    void FollowFocus();
     FPrimalLook Scene;
     void ResetPlayer();
     void Advance(double Dt,FVector Stick,bool Run,bool Jump);

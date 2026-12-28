@@ -36,8 +36,43 @@ void FPrimalLook::Parse(const TCHAR* Text)
         {TEXT("Fog="),&Fog},{TEXT("FogStart="),&FogStart},{TEXT("FogR="),&FogR},{TEXT("FogG="),&FogG},{TEXT("FogB="),&FogB},
         {TEXT("Falloff="),&Falloff},{TEXT("AirStart="),&AirStart},{TEXT("Air="),&Air},{TEXT("Glow="),&Glow},
         {TEXT("Exposure="),&Exposure},{TEXT("Aerial="),&Aerial},{TEXT("Saturation="),&Saturation},{TEXT("Contrast="),&Contrast},{TEXT("Toe="),&Toe},
-        {TEXT("Bloom="),&Bloom},{TEXT("Vignette="),&Vignette},{TEXT("Occlusion="),&Occlusion},{TEXT("Sharp="),&Sharp},{TEXT("Highlights="),&Highlights},{TEXT("Coat="),&Coat},{TEXT("CoatBounce="),&CoatBounce},{TEXT("Soil="),&Soil}};
+        {TEXT("Bloom="),&Bloom},{TEXT("Vignette="),&Vignette},{TEXT("Occlusion="),&Occlusion},{TEXT("Sharp="),&Sharp},{TEXT("Highlights="),&Highlights},{TEXT("Coat="),&Coat},{TEXT("CoatBounce="),&CoatBounce},{TEXT("Soil="),&Soil},
+        {TEXT("Stop="),&Stop},{TEXT("Blur="),&Blur},{TEXT("Grain="),&Grain},{TEXT("Fringe="),&Fringe},
+        {TEXT("Split="),&Split},{TEXT("Halo="),&Halo},{TEXT("Slope="),&Slope},{TEXT("Shoulder="),&Shoulder}};
     for (const auto& Field:Fields) FParse::Value(Text,Field.Key,*Field.Value);
+}
+
+const TCHAR* FPrimalLook::Name(int Look)
+{
+    static const TCHAR* Names[Count]={TEXT("Natural"),TEXT("Documentary"),TEXT("Film"),TEXT("Misty dawn")};
+    return Names[FMath::Clamp(Look,0,Count-1)];
+}
+
+FPrimalLook FPrimalLook::Preset(int Look)
+{
+    FPrimalLook L;
+    if (Look<=0 || Look>=Count) return L;
+    // Documentary: a fast lens held on the animal, with the shutter, grain
+    // and glow of a broadcast camera. The light in the forest is unchanged.
+    L.Stop=2.f; L.Blur=.30f; L.Grain=.14f; L.Vignette=.24f; L.Bloom=.30f; L.Halo=.45f;
+    L.Split=1.7f; L.Contrast=1.05f; L.Saturation=.97f;
+    if (Look==2)
+    {
+        // Film: wider open and denser, with the shade allowed to go deep.
+        L.Stop=1.3f; L.Blur=.48f; L.Grain=.30f; L.Vignette=.42f; L.Bloom=.48f; L.Halo=.9f; L.Fringe=.16f;
+        L.Split=3.1f; L.Contrast=1.14f; L.Saturation=.88f; L.Toe=.62f; L.Shoulder=.32f; L.Highlights=.62f;
+    }
+    else if (Look==3)
+    {
+        // Misty dawn: the sun is low and ahead of the starting view, so the
+        // mist between the trunks lights up and the leaves glow at the rim.
+        L.SunPitch=-21; L.SunYaw=-122; L.Sun=5.2f; L.SunSize=1.5f; L.SunG=.80f; L.SunB=.55f; L.Shafts=4.2f;
+        L.Sky=6.8f; L.Fill=.22f;
+        L.Fog=.052f; L.FogStart=420; L.FogR=.60f; L.FogG=.61f; L.FogB=.58f; L.Falloff=.34f;
+        L.AirStart=260; L.Air=2.1f; L.Glow=.62f;
+        L.Exposure=3.95f; L.Aerial=1.05f; L.Bloom=.36f; L.Halo=.6f; L.Split=1.9f;
+    }
+    return L;
 }
 
 void FPrimalLook::Light(UWorld* World,float Unit) const
@@ -139,10 +174,7 @@ APrimalPawn::APrimalPawn()
     PP.ColorSaturation=FVector4(1,1,1,1.02);
     PP.bOverride_ColorSaturationHighlights=true;
     PP.ColorSaturationHighlights=FVector4(1.,1.,1.,.92);
-    PP.bOverride_ColorGainShadows=true;
-    PP.ColorGainShadows=FVector4(.98,1.011,1.038,1);
-    PP.bOverride_ColorGainHighlights=true;
-    PP.ColorGainHighlights=FVector4(1.021,1.009,.984,1);
+    PP.bOverride_ColorGainShadows=PP.bOverride_ColorGainHighlights=true;
     PP.bOverride_ColorContrast=true;
     PP.ColorContrast=FVector4(1,1,1,.987);
     PP.bOverride_FilmToe=true;
@@ -163,6 +195,17 @@ APrimalPawn::APrimalPawn()
     PP.VignetteIntensity=.16f;
     PP.bOverride_BloomIntensity=true;
     PP.BloomIntensity=.09f;
+    // The wide lobes carry the glow that a look can tint.
+    PP.bOverride_Bloom3Tint=PP.bOverride_Bloom4Tint=PP.bOverride_Bloom5Tint=true;
+    PP.bOverride_FilmSlope=PP.bOverride_FilmShoulder=true;
+    PP.bOverride_FilmGrainIntensity=true;
+    PP.bOverride_ChromaticAberrationStartOffset=true;
+    PP.ChromaticAberrationStartOffset=.45f;
+    // Measure the shutter against a fixed rate, so that the blur does not
+    // grow when the game slows down.
+    PP.bOverride_MotionBlurAmount=PP.bOverride_MotionBlurMax=PP.bOverride_MotionBlurTargetFPS=true;
+    PP.MotionBlurMax=3.2f;
+    PP.MotionBlurTargetFPS=30;
 }
 
 void APrimalPawn::BeginPlay()
@@ -178,12 +221,16 @@ void APrimalPawn::BeginPlay()
     Valley->IndexTrees();
     const float SunScale=FMath::Exp2(Valley->DaylightStops);
     const TCHAR* Args=FCommandLine::Get();
+    Review=FParse::Param(Args,TEXT("PrimalReview"));
+    LookIndex=Review?0:1;
+    FParse::Value(Args,TEXT("Look="),LookIndex);
+    LookIndex=FMath::Clamp(LookIndex,0,FPrimalLook::Count-1);
+    Scene=FPrimalLook::Preset(LookIndex);
     Scene.Parse(Args);
     ApplyLook();
     int Choice=FParse::Param(Args,TEXT("JuvenileChimp"))?2:FParse::Param(Args,TEXT("FemaleChimp"))?1:0;
     if (FParse::Param(Args,TEXT("ProceduralChimp"))) SelectChimp(-2);
     else if (FParse::Param(Args,TEXT("LegacyChimp")) || !SelectChimp(Choice)) SelectChimp(-1);
-    Review=FParse::Param(Args,TEXT("PrimalReview"));
     float SkyFlux=0;
     if (Review && FParse::Value(Args,TEXT("SkyFlux="),SkyFlux))
         CanopyLight->SetIntensity(FMath::Max(0.f,SkyFlux)*SunScale);
@@ -222,6 +269,53 @@ void APrimalPawn::ApplyLook()
     PP.VignetteIntensity=Scene.Vignette;
     PP.Sharpen=Scene.Sharp;
     PP.AmbientOcclusionIntensity=Scene.Occlusion;
+    // Cool shade against warm sun keeps the hue separation of soil and coat.
+    PP.ColorGainShadows=FVector4(1.-.020*Scene.Split,1.+.011*Scene.Split,1.+.038*Scene.Split,1);
+    PP.ColorGainHighlights=FVector4(1.+.021*Scene.Split,1.+.009*Scene.Split,1.-.016*Scene.Split,1);
+    PP.FilmSlope=Scene.Slope;
+    PP.FilmShoulder=Scene.Shoulder;
+    PP.FilmGrainIntensity=Scene.Grain;
+    PP.SceneFringeIntensity=Scene.Fringe;
+    PP.MotionBlurAmount=Scene.Blur;
+    const FPostProcessSettings Plain;
+    const FLinearColor Amber=FMath::Lerp(FLinearColor::White,FLinearColor(1.42f,.90f,.58f),Scene.Halo);
+    PP.Bloom3Tint=Plain.Bloom3Tint*Amber;
+    PP.Bloom4Tint=Plain.Bloom4Tint*Amber;
+    PP.Bloom5Tint=Plain.Bloom5Tint*Amber;
+    FollowFocus();
+}
+
+void APrimalPawn::NextLook()
+{
+    const float Before=Scene.Exposure;
+    LookIndex=(LookIndex+1)%FPrimalLook::Count;
+    Scene=FPrimalLook::Preset(LookIndex);
+    Scene.Parse(FCommandLine::Get());
+    ApplyLook();
+    LookShown=2.6;
+    if (Photo)
+    {
+        PhotoStartExposure+=Scene.Exposure-Before;
+        PhotoCamera();
+    }
+}
+
+void APrimalPawn::FollowFocus()
+{
+    if (Photo) return;
+    auto& PP=View->PostProcessSettings;
+    const bool Soft=Scene.Stop>0;
+    PP.bOverride_DepthOfFieldFocalDistance=PP.bOverride_DepthOfFieldFstop=Soft;
+    PP.bOverride_DepthOfFieldSensorWidth=PP.bOverride_DepthOfFieldMinFstop=Soft;
+    if (!Soft) return;
+    const double Depth=FMath::Max(60.,(Focus-View->GetComponentLocation())|View->GetForwardVector());
+    PP.DepthOfFieldSensorWidth=36.f;
+    PP.DepthOfFieldMinFstop=1.2f;
+    // Stop down as the camera closes in. The forest keeps the same softness
+    // and the animal stays sharp from hand to rump.
+    PP.DepthOfFieldFstop=Scene.Stop*FMath::Max(1.,400./Depth);
+    // The flythrough is all distance, so leave it sharp.
+    PP.DepthOfFieldFocalDistance=Fly?0.f:Depth;
 }
 
 const TCHAR* APrimalPawn::GraphicsName() const
@@ -408,6 +502,7 @@ void APrimalPawn::TogglePhoto()
         View->SetWorldLocationAndRotation(PhotoOrigin,PhotoStartRotation);
         View->FieldOfView=PhotoStartFov;
         PP.AutoExposureBias=PhotoStartExposure;
+        FollowFocus();
         return;
     }
     PhotoStartExposure=PP.AutoExposureBias;
@@ -488,6 +583,7 @@ void APrimalPawn::Tick(float Dt)
     {
         if (Press(EKeys::L)) { FigPortrait(); return; }
         if (!GIsEditor && Press(EKeys::G)) CycleGraphics();
+        if (Press(EKeys::T)) NextLook();
         if (!GIsEditor && Press(EKeys::F))
         {
             PlayLimit=PlayLimit==60?90:PlayLimit==90?120:PlayLimit==120?0:60;
@@ -507,6 +603,7 @@ void APrimalPawn::Tick(float Dt)
         if (QuitHeld>.55) UKismetSystemLibrary::QuitGame(this,PC,EQuitPreference::Quit,false);
         return;
     }
+    if (Press(EKeys::T)) NextLook();
     if (Press(EKeys::F6)) { TogglePhoto(); return; }
     if (Photo)
     {
@@ -550,6 +647,7 @@ void APrimalPawn::Tick(float Dt)
     if (Press(EKeys::F11)) PC->ConsoleCommand(TEXT("fullscreen"));
     Dt=FMath::Min(.1f,Dt);
     Intro-=Dt;
+    LookShown-=Dt;
     if (!Fly)
     {
         float X,Y;
@@ -679,6 +777,7 @@ void APrimalPawn::Camera(double Dt)
         FVector Aim=FMath::Lerp(Path[I+1],Path[J+1],FMath::Frac(T));
         View->SetWorldLocationAndRotation(At,(Aim-At).Rotation());
         View->FieldOfView=83;
+        FollowFocus();
         return;
     }
     Delay-=Dt;
@@ -713,6 +812,7 @@ void APrimalPawn::Camera(double Dt)
     View->SetWorldLocationAndRotation(At,(Focus-At).Rotation());
     const double Lens=Mode==EPrimalMotion::Sprint?74.:Climbing()?68.:63.;
     View->FieldOfView+=(Lens-View->FieldOfView)*(1-FMath::Exp(-6*Dt));
+    FollowFocus();
 }
 
 void APrimalHUD::DrawHUD()
@@ -743,8 +843,8 @@ void APrimalHUD::DrawHUD()
         if (!GIsEditor)
         {
             const FString Limit=P->PlayLimit?FString::Printf(TEXT("%d fps"),P->PlayLimit):TEXT("Uncapped");
-            Line(FString::Printf(TEXT("F   Frame limit    %s         G   Graphics    %s"),*Limit,
-                P->GraphicsName()),.70f,.82f);
+            Line(FString::Printf(TEXT("F   Frame limit    %s         G   Graphics    %s         T   Look    %s"),*Limit,
+                P->GraphicsName(),FPrimalLook::Name(P->LookIndex)),.70f,.82f);
         }
         Line(TEXT("F6   Photo mode       Wheel   Lens       1 / 2 / 3   85 / 135 / 200 mm"),.78f,.77f);
         Line(TEXT("In photo mode      WASD   Move camera       Q / E   Lower / raise       V   Aperture"),.835f,.73f);
@@ -753,11 +853,12 @@ void APrimalHUD::DrawHUD()
     }
     else
     {
+        if (P->LookShown>0) Line(FPrimalLook::Name(P->LookIndex),.85f,.96f);
         if (P->Fly) Line(TEXT("F9    Return to chimp"),.91f,.82f);
         else if (P->Climbing()) Line(P->Mode==EPrimalMotion::Climb?
             TEXT("W / S   Climb      A / D   Traverse      Shift   Climb faster      Space   Push off"):
             TEXT("W / S   Climb      A / D   Traverse      Space   Push off"),.91f,.82f);
-        else if (P->Intro>0) Line(TEXT("WASD   Move       Shift   Sprint       Space   Jump       Push into a trunk to climb       P   Menu"),.91f,.76f);
+        else if (P->Intro>0) Line(TEXT("WASD   Move       Shift   Sprint       Space   Jump       Push into a trunk to climb       T   Look       P   Menu"),.91f,.76f);
         if (!P->Fly && P->Energy<.995f)
         {
             DrawRect(FLinearColor(0,0,0,.6f),30,30,180*Scale,5*Scale);

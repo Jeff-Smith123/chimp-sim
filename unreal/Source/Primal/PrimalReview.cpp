@@ -475,7 +475,7 @@ void APrimalPawn::CaptureReview()
         {
             TogglePhoto();
             if (Photo || !View->GetComponentLocation().Equals(PhotoOrigin,.01) ||
-                View->PostProcessSettings.bOverride_DepthOfFieldFocalDistance) ++Failures;
+                View->PostProcessSettings.bOverride_DepthOfFieldFocalDistance!=(Scene.Stop>0)) ++Failures;
             UE_LOG(LogTemp,Display,TEXT("PRIMAL REVIEW failures=%d"),Failures);
             FPlatformMisc::RequestExitWithStatus(false,Failures?1:0);
         }
@@ -575,7 +575,9 @@ void APrimalPawn::CaptureReview()
         }
         if (Tuning && (Frame-1)%(Hold*4)==0)
         {
-            Scene=FPrimalLook();
+            LookIndex=0;
+            FParse::Value(*Looks[Sample/4],TEXT("Look="),LookIndex);
+            Scene=FPrimalLook::Preset(LookIndex);
             Scene.Parse(*Looks[Sample/4]);
             ApplyLook();
             UE_LOG(LogTemp,Display,TEXT("PRIMAL look %d %s"),Sample/4,*Looks[Sample/4]);
@@ -1022,7 +1024,26 @@ void APrimalPawn::CaptureReview()
         if (I>=22)
         {
             if (Photo) TogglePhoto();
-            if (View->PostProcessSettings.bOverride_DepthOfFieldFocalDistance || Photo) ++Failures;
+            const auto& PP=View->PostProcessSettings;
+            if (PP.bOverride_DepthOfFieldFocalDistance!=(Scene.Stop>0) || Photo) ++Failures;
+            // Each look keeps its own lens and exposure through photo mode,
+            // and a full turn through them comes back to the first.
+            const int First=LookIndex;
+            const float Grain=PP.FilmGrainIntensity, Shutter=PP.MotionBlurAmount, Bright=Scene.Exposure;
+            bool Steady=true;
+            for (int J=0;J<FPrimalLook::Count;++J)
+            {
+                NextLook();
+                const float Bias=PP.AutoExposureBias, Aperture=PP.DepthOfFieldFstop;
+                TogglePhoto();
+                Steady &= Photo && PP.bOverride_DepthOfFieldFocalDistance;
+                TogglePhoto();
+                Steady &= !Photo && PP.bOverride_DepthOfFieldFocalDistance==(Scene.Stop>0) &&
+                    (Scene.Stop<=0 || PP.DepthOfFieldFstop==Aperture) && FMath::IsNearlyEqual(PP.AutoExposureBias,Bias);
+            }
+            Steady &= LookIndex==First && PP.FilmGrainIntensity==Grain && PP.MotionBlurAmount==Shutter && Scene.Exposure==Bright;
+            UE_LOG(LogTemp,Display,TEXT("PRIMAL %s looks through photo mode"),Steady?TEXT("PASS"):TEXT("FAIL"));
+            if (!Steady) ++Failures;
             UE_LOG(LogTemp,Display,TEXT("PRIMAL REVIEW failures=%d"),Failures);
             FPlatformMisc::RequestExitWithStatus(false,Failures?1:0);
             return;
@@ -1051,6 +1072,7 @@ void APrimalPawn::CaptureReview()
                 const FVector At=Pos+Offset;
                 View->SetWorldLocationAndRotation(At,(Pos+Aim-At).Rotation());
                 View->FieldOfView=Fov;
+                FollowFocus();
             };
             if (I==1) Shot({310,204,114},{8,0,74},46);
             if (I==2) Shot({-296,54,110},{196,0,410},79);
