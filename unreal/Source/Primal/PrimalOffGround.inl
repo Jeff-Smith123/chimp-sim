@@ -38,7 +38,7 @@ void APrimalPawn::UpdateOffGround(double Dt)
     }
 
     // After a while on one spot, let go with one hand and look around.
-    const bool Motionless=Mode==EPrimalMotion::Climb && MountLeft<=0. && ClimbTravel.Size()<.001;
+    const bool Motionless=Mode==EPrimalMotion::Climb && MountLeft<=0. && Slide==0. && ClimbTravel.Size()<.001;
     Cling=Motionless?Cling+Dt:0.;
     const double Hang=Motionless && Western() && Holds[1].Locked?FMath::SmoothStep(.7,1.5,Cling):0.;
     Ease(FreeArm,Hang,Hang>FreeArm?5.:14.);
@@ -76,8 +76,8 @@ double APrimalPawn::Shake(double Lag) const
     return ShakePower*FMath::Sin(2.*PI*4.6*(ShakeTime-Lag));
 }
 
-// Arms take turns to reach ahead, sweep out and back and slip forward under
-// the chest. The legs kick out to the side like a frog's, half a beat later.
+// Both arms reach ahead, sweep out and back and slip forward under the chest.
+// The legs kick out to the side like a frog's, half a beat later.
 // At rest the hands scull in front of the chest and the feet pedal below it.
 FVector APrimalPawn::SwimStroke(int I,double T,FVector Root,FQuat& Grip) const
 {
@@ -86,19 +86,19 @@ FVector APrimalPawn::SwimStroke(int I,double T,FVector Root,FQuat& Grip) const
     // Spend less of the cycle on the pull than on the glide and recovery.
     const double Warp=2.*PI*T+.42*FMath::Sin(2.*PI*T);
     const double Along=FMath::Cos(Warp), Sweep=FMath::Sin(Warp);
-    const double Power=FMath::Max(0.,Sweep), Beat=2.*PI*T;
+    const double Power=FMath::Max(0.,Sweep), Beat=2.*PI*(T+(I%2?.5:0.));
     FVector Swim,Tread;
     double SwimBend,TreadBend;
     if (Hand)
     {
-        Swim=FVector(29.+43.*Along,Side*(3.+19.*Power),-31.-24.*Sweep+5.*Along);
+        Swim=FVector(27.+44.*Along,Side*(-7.+41.*Power+5.*Along),-27.-13.*Sweep+4.*Along);
         SwimBend=-.72-.78*Along;
         Tread=FVector(35.+9.*FMath::Sin(2.*Beat),Side*(10.+17.*FMath::Cos(Beat)),-36.+6.*FMath::Sin(Beat));
         TreadBend=-1.12;
     }
     else
     {
-        Swim=FVector(-31.+30.*Along,Side*(7.+24.*Power),-39.-15.*Along-5.*Sweep);
+        Swim=FVector(-31.+30.*Along,Side*(6.+31.*Power),-39.-15.*Along-5.*Sweep);
         SwimBend=.95-.62*Along;
         Tread=FVector(4.+21.*FMath::Cos(Beat),Side*(9.+7.*FMath::Sin(Beat)),-59.+11.*FMath::Sin(Beat));
         TreadBend=.62-.25*FMath::Cos(Beat);
