@@ -518,6 +518,7 @@ bool APrimalPawn::SelectChimp(int Choice)
     FingerPads.Reset();
     ToePads.Reset();
     BodyCompression=0;
+    WasGrounded=false;
     // A character switch changes both the reach and the local space of the holds.
     WasClimbing=false;
     ClimbTransition=0;
@@ -525,8 +526,6 @@ bool APrimalPawn::SelectChimp(int Choice)
     for (int I=0;I<4;++I)
     {
         Planted[I]=false;
-        EarlyRelease[I]=0;
-        SwingDelta[I]=FVector::ZeroVector;
     }
     const auto& Ref=Valley->Chimp->GetRefSkeleton();
     Pose.Init(FTransform::Identity,Ref.GetNum());

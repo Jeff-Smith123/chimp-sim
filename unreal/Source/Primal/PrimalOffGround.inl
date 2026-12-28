@@ -38,9 +38,9 @@ void APrimalPawn::UpdateOffGround(double Dt)
     }
 
     // After a while on one spot, let go with one hand and look around.
-    const bool Still=Mode==EPrimalMotion::Climb && MountLeft<=0. && ClimbTravel.Size()<.001;
-    Cling=Still?Cling+Dt:0.;
-    const double Hang=Still && Western() && Holds[1].Locked?FMath::SmoothStep(.7,1.5,Cling):0.;
+    const bool Motionless=Mode==EPrimalMotion::Climb && MountLeft<=0. && ClimbTravel.Size()<.001;
+    Cling=Motionless?Cling+Dt:0.;
+    const double Hang=Motionless && Western() && Holds[1].Locked?FMath::SmoothStep(.7,1.5,Cling):0.;
     Ease(FreeArm,Hang,Hang>FreeArm?5.:14.);
     if (!Climbing() || (Hang==0. && FreeArm<.004)) FreeArm=0.;
 
@@ -71,9 +71,9 @@ void APrimalPawn::KeepEnds()
 }
 
 // Roll of the shaken coat. The wave starts at the head and runs to the rump.
-double APrimalPawn::Shake(double Delay) const
+double APrimalPawn::Shake(double Lag) const
 {
-    return ShakePower*FMath::Sin(2.*PI*4.6*(ShakeTime-Delay));
+    return ShakePower*FMath::Sin(2.*PI*4.6*(ShakeTime-Lag));
 }
 
 // Arms take turns to reach ahead, sweep out and back and slip forward under
@@ -151,10 +151,11 @@ void APrimalPawn::BlendEnds(int I,FVector& Wrist,FQuat& Grip)
                 Tuck=FMath::SmoothStep(0.,.78,Left);
             }
         }
-        Wrist=FMath::Lerp(Wrist,From,Tuck);
+        // On the ground each limb steps down from where it was, see TouchDown().
+        const bool Grounded=!Climbing() && !Airborne() && Mode!=EPrimalMotion::Swim;
+        const FVector Pad=ContactPoint(I,true), Touch=Wrist+Grip.RotateVector(Pad);
         Grip=FQuat::Slerp(Grip,PreviousEnds[I].GetRotation(),Tuck);
-        // Do not record a footprint until the limb has reached the ground.
-        if (!Climbing()) Planted[I]=false;
+        Wrist=Grounded?Touch-Grip.RotateVector(Pad):FMath::Lerp(Wrist,From,Tuck);
     }
     if (I==1 && FreeArm>0.)
     {

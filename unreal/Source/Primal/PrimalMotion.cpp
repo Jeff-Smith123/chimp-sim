@@ -29,6 +29,8 @@ void APrimalPawn::ResetPlayer()
     WakeCount=0;
     ResetCoat();
     for (bool& P:Planted) P=false;
+    WasGrounded=false;
+    Surge=LastAlong=TurnRate=LastHeading=Dip=DipSpeed=AirTime=AirLift=AirPitch=Still=Sit=Scratch=0;
     Advance(1./60,FVector::ZeroVector,false,false);
     Camera(1);
 }
@@ -127,9 +129,9 @@ void APrimalPawn::Advance(double Dt,FVector Stick,bool Run,bool Jump)
         const bool Fast=Run && !Tired;
         const bool Mounting=MountLeft>0;
         // Each pull of an arm speeds the body up, and it slows in between.
-        const double Surge=1+.26*ClimbPower*FMath::Sin(4*PI*(ClimbPhase-.13));
+        const double Pulse=1+.26*ClimbPower*FMath::Sin(4*PI*(ClimbPhase-.13));
         const double Step=Mounting?0:Dt*BodyScale*(Tired?.58:1);
-        double Up=Stick.X*(Fast?220:144)*Step*Surge, Across=Stick.Y*(Fast?150:132)*Step;
+        double Up=Stick.X*(Fast?220:144)*Step*Pulse, Across=Stick.Y*(Fast?150:132)*Step;
         Outward=Outward.RotateAngleAxis(-FMath::RadiansToDegrees(Across/R),FVector::UpVector);
         double Gap=FMath::Lerp((Start-T.Base).Size2D(),R,Blend(16)), Rise=Start.Z+Up;
         if (Mounting)
@@ -190,7 +192,11 @@ void APrimalPawn::Advance(double Dt,FVector Stick,bool Run,bool Jump)
         else
         {
             bool Sprint=Run && !Tired && !Stick.IsZero() && Recovery<=0;
-            FVector Goal=Wish*(Sprint?(ChimpIndex==2?455:585):165)*(1-.72*FMath::SmoothStep(.57,1.17,Slope)*FMath::Max(0.,Wish|Hill));
+            // Turn the body first. A chimp slows into a sharp turn and swings
+            // its shoulders round before it picks up speed again.
+            const double Aside=Wish.IsZero()?0.:FMath::FindDeltaAngleDegrees(Heading,Wish.Rotation().Yaw);
+            const double Facing=FMath::Lerp(.22,1.,FMath::SmoothStep(-.15,.85,FMath::Cos(FMath::DegreesToRadians(Aside))));
+            FVector Goal=Wish*Facing*(Sprint?(ChimpIndex==2?455:585):165)*(1-.72*FMath::SmoothStep(.57,1.17,Slope)*FMath::Max(0.,Wish|Hill));
             double Rate=Goal.Size()<Speed.Size()?8:(Sprint?3.8:5.5);
             if (Recovery>0) Rate*=.3;
             if (Slope>1.19) { Goal-=Hill*FMath::Max(0.,Goal|Hill); Rate*=.25; }
@@ -209,7 +215,13 @@ void APrimalPawn::Advance(double Dt,FVector Stick,bool Run,bool Jump)
             double D=Gap.Size(), R=T.Radius+32*BodyScale;
             if (D<R) Pos+=Gap.GetSafeNormal()*(R-D);
         }
-        if (Speed.Size()>12) Turn(Speed,Mode==EMove::Swim?3.6:12-7.*ClimbTransition);
+        if (Airborne() || Mode==EMove::Swim) { if (Speed.Size()>12) Turn(Speed,Mode==EMove::Swim?3.6:12); }
+        else if (!Wish.IsZero() || Speed.Size()>12)
+        {
+            const double Away=FMath::FindDeltaAngleDegrees(Heading,(Wish.IsZero()?Speed:Wish).Rotation().Yaw);
+            const double Most=Dt*FMath::Lerp(320.,250.,FMath::SmoothStep(165.,500.,Speed.Size()));
+            Heading+=FMath::Clamp(Away*Blend(9),-Most,Most);
+        }
         double Floor=Valley->HeightAt(Pos), Water=Valley->River(Pos);
         if (Mode!=EMove::Swim)
         {

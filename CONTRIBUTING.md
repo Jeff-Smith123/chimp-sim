@@ -27,7 +27,11 @@ After installing NumPy, run python tools/western_check.py --dir tests/characters
 
 ## Current baseline and next milestones
 
-The procedural gameplay review reported 22 passes and one planted contact failure. The three-character headless review reported 90 passes and three planted contact failures. Worst errors were 9.999 cm for the male, 10.769 cm for the female and 16.855 cm for the juvenile. The limit is below 6 cm. Compare the first missed hold in PrimalPose.cpp with the movement mode and body scale.
+The planted hands and feet used to slip up to 17 cm, because the body outran a held limb while slowing down. StepLimb() in PrimalGround.inl now lets such a limb step early instead.
+
+    python3 tests/motion/run.py
+
+runs the same movement and contact checks without Unreal, on Linux, macOS or WSL with a C++20 compiler and zlib, in a few seconds. It also draws plain preview films and lists sliding or jerky limbs; see the notes at the top of the file. The Unreal ReviewCharacters run still decides, and neither shows fur clipping.
 
 1. One developer can investigate the movement or contact failure while the other verifies the build and captures local before-and-after comparisons. Compare changes on the same engine and character.
 2. Agree on the first playable goal together. Test the complete route from the riverbank through walking, sprinting, climbing, swimming, returning to land and restarting. Check controls, camera, menus and switching at each character size.

@@ -138,7 +138,7 @@ private:
     FVector SwimStroke(int Limb,double Cycle,FVector Root,FQuat& Grip) const;
     double HoldHeight() const;
     double BreathingLift() const;
-    double Shake(double Delay) const;
+    double Shake(double Lag) const;
     static constexpr double ShakeLength=1.35;
     double MountLeft=0, MountTime=.3, MountRise=0, MountZ=0, MountGap=0;
     double Jolt=0, JoltSpeed=0, Cling=0, FreeArm=0, PushOff=0, Effort=0;
@@ -204,9 +204,29 @@ private:
         return Limb<2?FVector(1.2,0,-18):FVector(6.2,0,-8.8);
     }
     double BodyCompression=0, Gallop=0, Bank=0, PreviousSpeed=0, Braking=0;
-    double EarlyRelease[4]={}, LastCycle[4]={};
+    double LastCycle[4]={};
     bool Planted[4]={};
-    FVector Anchors[4], SwingDelta[4];
+    FVector Anchors[4];
+    // PrimalGround.inl. Limbs on the ground and in the air. Shown is where a
+    // pad was drawn last, Swing the share of a step that is done, and Waiting
+    // a pad that stays down until its next turn in the gait cycle.
+    struct FStride { double Cycle,Duty,Advance,Travel,Stance,Run; FVector Forward; bool Moving; };
+    struct FStep { FVector Pad=FVector::ZeroVector; double Arc=0; };
+    FVector RestTrack(int I,double Rest,double Run) const;
+    void GroundState(double Dt,bool OnGround);
+    void PlantAll();
+    void TouchDown();
+    FStep StepLimb(int I,double Dt,const FStride& Gait,FVector Track,double Pace,bool Seated);
+    void SeatedHand(int I,double Seat,FVector& Pad,FQuat& Grip);
+    FVector AirLimb(int I,double Dt);
+    FVector LiftFrom[4], Bound[4], Shown[4], AirPad[4];
+    double Swing[4]={}, Overreach[4]={}, RollOff[4]={}, Touching[4]={}, Late[4]={};
+    bool Waiting[4]={}, Early[4]={}, WasGrounded=false, Striding=false;
+    // Body response: acceleration, turning in rad/s and the give of the limbs.
+    double Surge=0, LastAlong=0, TurnRate=0, LastHeading=0, Dip=0, DipSpeed=0, AirTime=0, AirLift=0, AirPitch=0;
+    // A quiet moment, in seconds, and the resting behaviours it leads to.
+    double Still=0, Sit=0, Scratch=0;
+    bool RestInReview=false;
     TArray<FVector> Bind;
     TArray<FTransform> Pose;
     TMap<FName,int32> Id;

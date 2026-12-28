@@ -452,6 +452,35 @@ void APrimalPawn::RunChecks()
     Step(290,W);
     if (Tree>=0) { Pos.Z=Valley->Trees[Tree].Base.Z+Valley->Trees[Tree].Height-1; Step(1,W); }
     Test(Tree<0 && Lift==400,TEXT("treetop"));
+    // Full reversals at a walk and at a run, a running jump, and short taps
+    // on the stick. The contacts are part of the final check.
+    ResetPlayer();
+    Pos=FVector(8700,6750,0);
+    Pos.Z=Valley->HeightAt(Pos);
+    Step(30);
+    Step(90,W);
+    Step(70,-W);
+    Step(70,W,true);
+    Step(1,W,true,true);
+    Step(60,W,true);
+    Step(60,-W,true);
+    Step(40);
+    for (int I=0;I<4;++I) { Step(9,I%2?W:FVector::RightVector); Step(26); }
+    // The last taps leave a stance to settle, for which a second is enough.
+    Step(34);
+    Test(Planted[0] && Planted[1] && Planted[2] && Planted[3] && Speed.Size()<12,TEXT("all four limbs down after stops"));
+    if (Western())
+    {
+        RestInReview=true;
+        Step(620);
+        const double Rump=HipZ();
+        bool Level=Planted[2] && Planted[3];
+        UE_LOG(LogTemp,Display,TEXT("PRIMAL seated pelvis=%.1f scratch=%.2f"),Rump,Scratch);
+        Test(Sit>=1. && Level && Rump>14. && Rump<36.,TEXT("sit down to rest"));
+        Step(50,W);
+        Test(Mode==M::Walk && Sit<=0. && HipZ()>70.,TEXT("walk away from a rest"));
+        RestInReview=false;
+    }
     ResetPlayer();
     Fly=true;
     Time=24;
