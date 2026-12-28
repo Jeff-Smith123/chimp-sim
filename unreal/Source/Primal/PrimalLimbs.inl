@@ -1,16 +1,25 @@
 // Limbs as ground: getting onto one, keeping balance on it and crossing to
 // the next. Included by PrimalMotion.cpp. Without limbs in the level, or on
-// the soil, Footing() is HeightAt() and none of this changes anything.
+// the soil, none of this changes anything.
 
 // What the hands and feet stand on: the bark of the limb under the chimp, or
-// else the soil. The camera, river and coat keep asking for the soil.
+// else the soil and its rocks. The camera, river and coat keep asking for the
+// soil. A pad reaches up a rock only as far as a bent limb allows. Tall rocks
+// are climbed as the body comes up.
 double APrimalPawn::Footing(FVector P) const
+{
+    return LimbUnderfoot==INDEX_NONE?Valley->HeightAt(P)+FMath::Min(Valley->RockLift(P),Boulder+34.*BodyScale):Bare(P);
+}
+
+double APrimalPawn::Bare(FVector P) const
 {
     const double Soil=Valley->HeightAt(P);
     if (LimbUnderfoot==INDEX_NONE) return Soil;
     const auto On=Valley->OnLimb(LimbUnderfoot,P);
     return On && On.Aside<On.Radius+31.*BodyScale?FMath::Max(Soil,On.Top):Soil;
 }
+
+double APrimalPawn::Ride() const { return Bare(Pos)+(LimbUnderfoot==INDEX_NONE?Boulder:0.); }
 
 // Only the slope along the limb. Its round sides are not a hillside.
 FVector APrimalPawn::FootingSlope(FVector P) const

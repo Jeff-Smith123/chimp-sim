@@ -185,3 +185,72 @@ void APrimalForest::Query(FVector P, TArray<int32>& Out) const
         for (int32 J=-1;J<=1;++J)
             if (auto* List=Grid.Find(C+FIntPoint(I,J))) Out.Append(*List);
 }
+
+// Rocks are kept as heights above the soil in square patches. A patch is
+// worked out from the triangles of its rocks when a chimp first comes near.
+static constexpr double PatchSize=160.;
+static constexpr int PatchCells=32;
+
+void APrimalForest::AddRocks(const TArray<FVector3f>& Points,const TArray<uint32>& Corners,const TArray<FTransform>& Instances)
+{
+    const int32 Shape=RockShapes.Num();
+    RockShapes.Add({Points,Corners});
+    double Reach=0;
+    for (const FVector3f& P:Points) Reach=FMath::Max(Reach,FVector(P).Size());
+    for (const FTransform& Instance:Instances)
+    {
+        const FVector At=Instance.GetLocation(), Scale=Instance.GetScale3D();
+        const double Wide=Reach*FMath::Max3(Scale.X,Scale.Y,Scale.Z);
+        const int32 Id=Rocks.Num();
+        Rocks.Add({Shape,Instance});
+        for (int X=FMath::FloorToInt((At.X-Wide)/PatchSize);X<=FMath::FloorToInt((At.X+Wide)/PatchSize);++X)
+            for (int Y=FMath::FloorToInt((At.Y-Wide)/PatchSize);Y<=FMath::FloorToInt((At.Y+Wide)/PatchSize);++Y)
+                RockGrid.FindOrAdd(FIntPoint(X,Y)).Add(Id);
+    }
+}
+
+double APrimalForest::RockLift(FVector P) const
+{
+    const FIntPoint Id(FMath::FloorToInt(P.X/PatchSize),FMath::FloorToInt(P.Y/PatchSize));
+    const TArray<int32>* Near=RockGrid.Find(Id);
+    if (!Near) return 0.;
+    constexpr int Row=PatchCells+1;
+    constexpr double Grain=PatchSize/PatchCells;
+    const FVector Corner(Id.X*PatchSize,Id.Y*PatchSize,0);
+    TArray<float>* Patch=RockPatches.Find(Id);
+    if (!Patch)
+    {
+        TArray<float> Lift;
+        Lift.Init(0.f,Row*Row);
+        TArray<FVector> Points;
+        for (int32 I:*Near)
+        {
+            const auto& Shape=RockShapes[Rocks[I].Shape];
+            Points.Reset();
+            for (const FVector3f& V:Shape.Points) Points.Add((Rocks[I].Instance.TransformPosition(FVector(V))-Corner)*FVector(1./Grain,1./Grain,1.));
+            for (int K=0;K+2<Shape.Corners.Num();K+=3)
+            {
+                const FVector A=Points[Shape.Corners[K]], B=Points[Shape.Corners[K+1]], C=Points[Shape.Corners[K+2]];
+                const int X0=FMath::Max(0,FMath::CeilToInt(FMath::Min3(A.X,B.X,C.X))), X1=FMath::Min(PatchCells,FMath::FloorToInt(FMath::Max3(A.X,B.X,C.X)));
+                const int Y0=FMath::Max(0,FMath::CeilToInt(FMath::Min3(A.Y,B.Y,C.Y))), Y1=FMath::Min(PatchCells,FMath::FloorToInt(FMath::Max3(A.Y,B.Y,C.Y)));
+                const double Area=(B.X-A.X)*(C.Y-A.Y)-(C.X-A.X)*(B.Y-A.Y);
+                if (FMath::Abs(Area)<1.e-9) continue;
+                for (int Y=Y0;Y<=Y1;++Y) for (int X=X0;X<=X1;++X)
+                {
+                    const double U=((X-A.X)*(C.Y-A.Y)-(C.X-A.X)*(Y-A.Y))/Area;
+                    const double V=((B.X-A.X)*(Y-A.Y)-(X-A.X)*(B.Y-A.Y))/Area;
+                    if (U<0. || V<0. || U+V>1.) continue;
+                    const double Top=A.Z+U*(B.Z-A.Z)+V*(C.Z-A.Z);
+                    float& Most=Lift[X+Row*Y];
+                    Most=FMath::Max(Most,float(Top-HeightAt(Corner+FVector(X*Grain,Y*Grain,0))));
+                }
+            }
+        }
+        RockPatches.Add(Id,Lift);
+        Patch=RockPatches.Find(Id);
+    }
+    const double U=FMath::Clamp((P.X-Corner.X)/Grain,0.,PatchCells-.0001), V=FMath::Clamp((P.Y-Corner.Y)/Grain,0.,PatchCells-.0001);
+    const int X=int(U), Y=int(V);
+    const TArray<float>& L=*Patch;
+    return FMath::Lerp(FMath::Lerp(double(L[X+Row*Y]),double(L[X+1+Row*Y]),U-X),FMath::Lerp(double(L[X+Row*(Y+1)]),double(L[X+1+Row*(Y+1)]),U-X),V-Y);
+}

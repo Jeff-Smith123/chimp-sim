@@ -245,6 +245,7 @@ void APrimalPawn::BeginPlay()
         return;
     }
     Valley->IndexTrees();
+    Valley->IndexRocks();
     const float SunScale=FMath::Exp2(Valley->DaylightStops);
     const TCHAR* Args=FCommandLine::Get();
     Review=FParse::Param(Args,TEXT("PrimalReview"));

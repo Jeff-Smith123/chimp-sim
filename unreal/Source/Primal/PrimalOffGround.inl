@@ -62,7 +62,7 @@ void APrimalPawn::UpdateOffGround(double Dt)
     Ease(ShakePower,ShakeTime<ShakeLength && Standing?FMath::Square(FMath::Sin(PI*ShakeTime/ShakeLength)):0.,16.);
 
     // Stand up where the water would reach the chest of an animal on all fours.
-    const double Depth=(Valley->River(Pos)-Footing(Pos))/BodyScale;
+    const double Depth=(Valley->River(Pos)-Bare(Pos))/BodyScale;
     const bool Afoot=Western() && !Swimming && !Climbing() && !Airborne();
     const bool Deep=Afoot && S<260. && Depth>(Wading>.5?21.:27.);
     Wading=FMath::Clamp(Wading+Dt*(Deep?2.1:Afoot?-1.7:-5.),0.,1.);

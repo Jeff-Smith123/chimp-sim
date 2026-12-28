@@ -89,8 +89,11 @@ static APrimalForest* LoadForest(const std::string& Path)
     const int Kinds=R.Int();
     for (int K=0;K<Kinds;++K)
     {
-        const bool Trunk=R.Label()=="trunk"; int Profile=-1;
-        auto P=R.Read<float>(); Skip(4);
+        const std::string Kind=R.Label();
+        const bool Trunk=Kind=="trunk", Rock=Kind=="stone" || Kind.rfind("rock_",0)==0; int Profile=-1;
+        auto P=R.Read<float>(); Skip(2); auto Index=R.Read<uint32>(); Skip(1);
+        TArray<FVector3f> Points; TArray<uint32> Corners; TArray<FTransform> Placed;
+        if (Rock){ for (size_t I=0;I<P.size();I+=3) Points.Add(FVector3f(V(&P[I])*100)); for (uint32 I:Index) Corners.Add(I); }
         if (Trunk)
         {
             Profile=F->Boles.AddDefaulted(); auto& B=F->Boles[Profile];
@@ -104,14 +107,15 @@ static APrimalForest* LoadForest(const std::string& Path)
         }
         for (int Cells=R.Int();Cells--;)
         {
-            auto Rows=R.Read<float>(); if (!Trunk) continue;
+            auto Rows=R.Read<float>(); if (!Trunk && !Rock) continue;
             for (size_t I=0;I<Rows.size();I+=16)
             {
                 const float* M=&Rows[I]; auto Axis=[M](int A){ const float L[]={M[A],M[4+A],M[8+A]}; return V(L); };
-                FTransform X(FMatrix(Axis(2),-Axis(0),Axis(1),Axis(3)*100)); TArray<int32> Near; F->Query(X.P,Near);
+                FTransform X(FMatrix(Axis(2),-Axis(0),Axis(1),Axis(3)*100)); if (Rock) { Placed.Add(X); continue; } TArray<int32> Near; F->Query(X.P,Near);
                 for (int N:Near) if (F->Trees[N].Base.Equals(X.P,.02)){ F->Trees[N].Profile=Profile; F->Trees[N].Instance=X; }
             }
         }
+        if (Rock) F->AddRocks(Points,Corners,Placed);
     }
     auto Fl=R.Read<float>(); for (size_t I=0;I<Fl.size();I+=3) F->Flight.Add(V(&Fl[I])*100);
     if (R.C<R.B.size())

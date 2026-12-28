@@ -17,6 +17,7 @@ void APrimalPawn::ResetPlayer()
     Energy=1;
     ClimbAxis=ClimbTravel=FVector2D::ZeroVector;
     WasClimbing=false;
+    Boulder=0;
     ClimbPhase=ClimbPower=ClimbTransition=0;
     Wading=Coil=Slide=MountLeft=Jolt=JoltSpeed=Cling=FreeArm=PushOff=Effort=0;
     SwimTransition=SwimDrive=Ashore=ShakePower=0;
@@ -105,7 +106,8 @@ void APrimalPawn::Advance(double Dt,FVector Stick,bool Run,bool Jump)
     const FVector G=FootingSlope(Pos);
     const FVector Hill=G.GetSafeNormal();
     const double Slope=G.Size();
-    const double H=Footing(Pos), Level=Valley->River(Pos);
+    StandOnRocks(Dt);
+    const double H=Ride(), Level=Valley->River(Pos);
     // Use the height of the selected animal. A juvenile is already under
     // water by the time an adult can no longer wade. A small hysteresis
     // keeps the animation stable along shallow banks.
@@ -275,7 +277,7 @@ void APrimalPawn::Advance(double Dt,FVector Stick,bool Run,bool Jump)
             Heading+=FMath::Clamp(Away*Blend(9),-Most,Most);
             Pos+=FRotator(0,Heading,0).Vector()*Swivel;
         }
-        double Floor=Footing(Pos), Water=Valley->River(Pos);
+        double Floor=Ride(), Water=Valley->River(Pos);
         if (!Airborne()) Leaping=false;
         if (Mode!=EMove::Swim)
         {

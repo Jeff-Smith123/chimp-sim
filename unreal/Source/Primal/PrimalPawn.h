@@ -226,6 +226,12 @@ private:
     double OpenView(FVector From,FVector Back,double Full,double Margin,bool& Solid) const;
     double Orbit=0, LookYaw=0;
     TArray<int32> Overhead;
+    // The soil without its rocks or else the limb, how far rocks raise the
+    // body, and what the body stands on.
+    double Bare(FVector P) const;
+    double Ride() const;
+    void StandOnRocks(double Dt);
+    double Boulder=0, StepTo[4]={}, StepOver[4]={};
     FVector Pos, Speed, Outward, Focus;
     double Heading=0, Yaw=0, Pitch=18, Zoom=430, Boom=430, Delay=0, Time=0;
     double Lift=0, Cooldown=0, Landing=0, Recovery=0;
