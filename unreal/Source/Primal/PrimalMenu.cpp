@@ -364,7 +364,7 @@ void APrimalPawn::MenuRows(TArray<FPrimalRow>& Rows) const
     auto Add=[&](EItem Item,const TCHAR* Label,const FString& Value=FString())
     {
         const bool Setting=Item>=EItem::Look;
-        const float High=Setting?62:68;
+        const float High=Setting?58:68;
         auto& Row=Rows.AddDefaulted_GetRef();
         Row.Item=Item;
         Row.Label=Label;
@@ -419,8 +419,9 @@ void APrimalPawn::MenuRows(TArray<FPrimalRow>& Rows) const
             Add(EItem::Help,TEXT("On-screen help"),Names[int(UI.Help)]);
         }
         Add(EItem::Mouse,TEXT("Mouse speed"),FString::Printf(TEXT("%d%%"),UI.MouseSpeed));
+        Add(EItem::Invert,TEXT("Invert mouse"),UI.InvertMouse?TEXT("On"):TEXT("Off"));
         Add(EItem::Stick,TEXT("Controller stick speed"),FString::Printf(TEXT("%d%%"),UI.StickSpeed));
-        Add(EItem::Invert,TEXT("Invert up and down"),UI.InvertMouse?TEXT("On"):TEXT("Off"));
+        Add(EItem::InvertStick,TEXT("Invert controller"),UI.InvertStick?TEXT("On"):TEXT("Off"));
         break;
     case EPage::Controls: break;
     }
@@ -447,7 +448,8 @@ FString APrimalPawn::MenuNote(EPrimalItem Item) const
         UI.Help==EPrimalHelp::Always?TEXT("The keys you can use stay on screen."):TEXT("The keys appear when something is new, then fade.");
     case EItem::Mouse: return TEXT("How fast the mouse turns the view.");
     case EItem::Stick: return TEXT("How fast the right stick turns the view.");
-    case EItem::Invert: return TEXT("Swaps looking up and down, for mouse and controller.");
+    case EItem::Invert: return TEXT("Swaps looking up and down with the mouse.");
+    case EItem::InvertStick: return TEXT("Swaps looking up and down with the right stick.");
     default: return FString();
     }
 }
@@ -466,7 +468,10 @@ void APrimalPawn::LoadSettings()
     UI.Help=EPrimalHelp(Read(TEXT("Help"),0,int(EPrimalHelp::Count)-1,int(UI.Help)));
     UI.MouseSpeed=Read(TEXT("MouseSpeed"),20,300,UI.MouseSpeed);
     UI.StickSpeed=Read(TEXT("StickSpeed"),20,300,UI.StickSpeed);
-    UI.InvertMouse=Read(TEXT("InvertMouse"),0,1,UI.InvertMouse)!=0;
+    // New names: the old InvertMouse covered both devices and was switched on
+    // to make up for the direction the stick had then.
+    UI.InvertMouse=Read(TEXT("InvertMouseLook"),0,1,UI.InvertMouse)!=0;
+    UI.InvertStick=Read(TEXT("InvertStickLook"),0,1,UI.InvertStick)!=0;
     UI.MotionBlur=Read(TEXT("MotionBlur"),0,1,UI.MotionBlur)!=0;
 }
 
@@ -474,7 +479,7 @@ void APrimalPawn::SaveSettings() const
 {
     if (Review || UI.StudyFrame>0) return;
     const TPair<const TCHAR*,int> Values[]={{TEXT("Look"),LookIndex},{TEXT("Graphics"),int(Graphics)},{TEXT("FrameLimit"),PlayLimit},
-        {TEXT("Help"),int(UI.Help)},{TEXT("MouseSpeed"),UI.MouseSpeed},{TEXT("StickSpeed"),UI.StickSpeed},{TEXT("InvertMouse"),int(UI.InvertMouse)},{TEXT("MotionBlur"),int(UI.MotionBlur)}};
+        {TEXT("Help"),int(UI.Help)},{TEXT("MouseSpeed"),UI.MouseSpeed},{TEXT("StickSpeed"),UI.StickSpeed},{TEXT("InvertMouseLook"),int(UI.InvertMouse)},{TEXT("InvertStickLook"),int(UI.InvertStick)},{TEXT("MotionBlur"),int(UI.MotionBlur)}};
     for (const auto& Each:Values) GConfig->SetInt(TEXT("Primal.Settings"),Each.Key,Each.Value,GGameUserSettingsIni);
     GConfig->Flush(false,GGameUserSettingsIni);
 }
@@ -606,6 +611,7 @@ void APrimalPawn::MenuChange(EPrimalItem Item,int Step)
     case EItem::Mouse: UI.MouseSpeed=FMath::Clamp(UI.MouseSpeed+10*Step,20,300); break;
     case EItem::Stick: UI.StickSpeed=FMath::Clamp(UI.StickSpeed+10*Step,20,300); break;
     case EItem::Invert: UI.InvertMouse=!UI.InvertMouse; break;
+    case EItem::InvertStick: UI.InvertStick=!UI.InvertStick; break;
     default: return;
     }
     SaveSettings();
@@ -825,7 +831,7 @@ void APrimalPawn::MenuStudy(double Dt)
         for (int I=0;I<4;++I) MenuChange(EItem::Limit,1);
         Test(LookIndex==Look && PlayLimit==Limit,TEXT("settings cycle"));
         MenuRows(Rows);
-        bool Fits=Rows.Num()==9;
+        bool Fits=Rows.Num()==10;
         for (int I=1;I<Rows.Num();++I) Fits&=Rows[I].Box.Min.Y>=Rows[I-1].Box.Max.Y && Rows[I].Box.Max.Y<950;
         Test(Fits,TEXT("settings rows fit"));
         break;
