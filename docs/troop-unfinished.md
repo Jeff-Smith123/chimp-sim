@@ -23,7 +23,7 @@ results below are from before that merge.
 | --- | --- |
 | `-TroopReview`, seed 2054, final source, editor | 0 failures; 10 simulated minutes, 17 groomings, 4 play bouts |
 | `-TroopReview`, seed 104, before the last movement edits | 0 failures |
-| `-TroopInput`, editor and Windows build | 0 failures |
+| `-TroopInput -SkipTitle`, editor and Windows build | 0 failures (with the title menu open every key check fails) |
 | `-TroopBench`, 1080p, median frame | 21.7 ms with the troop, 17.4 ms with `-Solo` |
 
 The Windows build and both frame times are from 18:39, before the last edits
