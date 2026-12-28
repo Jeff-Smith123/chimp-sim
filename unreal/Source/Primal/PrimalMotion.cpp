@@ -135,7 +135,9 @@ void APrimalPawn::Advance(double Dt,FVector Stick,bool Run,bool Jump)
         const bool Fast=Run && !Tired;
         const bool Mounting=MountLeft>0;
         // Each pull of an arm speeds the body up, and it slows in between.
-        const double Pulse=1+.26*ClimbPower*FMath::Sin(4*PI*(ClimbPhase-.13));
+        // Going down, the body drops below one planted hand until that arm is
+        // straight, then is caught by the other (Hockings et al. 2007, video S1).
+        const double Pulse=1+(Stick.X<0?.62:.26)*ClimbPower*FMath::Sin(4*PI*(ClimbPhase-(Stick.X<0?.02:.13)));
         CoilTime+=Dt;
         Coil=FMath::SmoothStep(.10,.30,CoilTime)*(1-FMath::SmoothStep(.46,.68,CoilTime));
         const double Spring=1-.72*Coil+.55*FMath::SmoothStep(.46,.60,CoilTime)*(1-FMath::SmoothStep(.70,1.,CoilTime));
