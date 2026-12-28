@@ -182,6 +182,8 @@ void APrimalForest::IndexTrees()
 {
     Grid.Reset();
     for (int32 I=0; I<Trees.Num(); ++I) Grid.FindOrAdd(Cell(Trees[I].Base)).Add(I);
+    NestDone.Init(0.,Nests.Num());
+    NestSize.Init(1.,Nests.Num());
     LimbGrid.Reset();
     Lines.Reset();
     Lines.SetNum(Limbs.Num());
@@ -277,4 +279,95 @@ double APrimalForest::RockLift(FVector P) const
     const int X=int(U), Y=int(V);
     const TArray<float>& L=*Patch;
     return FMath::Lerp(FMath::Lerp(double(L[X+Row*Y]),double(L[X+1+Row*Y]),U-X),FMath::Lerp(double(L[X+Row*(Y+1)]),double(L[X+1+Row*(Y+1)]),U-X),V-Y);
+}
+
+FVector APrimalForest::FBend::At(double T) const
+{
+    const double U=FMath::Clamp(T,0.,1.)*3.;
+    const int K=FMath::Min(2,int(U));
+    return FMath::CubicInterp(Knot[K],Way[K],Knot[K+1],Way[K+1],U-K);
+}
+
+APrimalForest::FBend APrimalForest::Branch(int32 Nest,int I,double Pulled) const
+{
+    const auto& Site=Nests[Nest];
+    const auto& Kind=NestKinds[Site.Kind];
+    const FVector* Open=&Kind.Open[8*I];
+    const FVector* Woven=&Kind.Woven[8*I];
+    // Turns one direction into the other, so that the branch keeps its length.
+    // It goes by way of upright, which keeps a branch smooth where its parts
+    // end up pointing all round the nest.
+    auto Turn=[](FVector A,FVector B,double T)
+    {
+        return FQuat::Slerp(FQuat::Identity,FQuat::FindBetweenNormals(A,B),T).RotateVector(A);
+    };
+    auto Turned=[&Turn](FVector A,FVector B,double T)
+    {
+        const FVector From=Turn(A.GetSafeNormal(),FVector::UpVector,T), To=Turn(FVector::UpVector,B.GetSafeNormal(),T);
+        return Turn(From,To,T)*FMath::Lerp(A.Size(),B.Size(),T);
+    };
+    const FVector Beside=FVector::CrossProduct(Open[6]-Open[0],FVector::UpVector).GetSafeNormal();
+    const double Size=NestSize[Nest];
+    // The foot stays where it grows.
+    auto Place=[&](int K){ return Woven[2*K]*(K?Size:1.); };
+    FBend Out;
+    FVector At=Open[0];
+    for (int K=0;K<4;++K)
+    {
+        // The tip leads and the foot follows.
+        const double T=FMath::SmoothStep(0.,1.,FMath::Clamp(1.24*Pulled-.08*(3-K),0.,1.));
+        if (K) At+=Turned(Open[2*K]-Open[2*K-2],Place(K)-Place(K-1),T);
+        Out.Knot[K]=Site.Frame.TransformPosition(FMath::Lerp(At,Place(K),FMath::SmoothStep(.8,1.,Pulled)));
+        Out.Way[K]=Site.Frame.TransformVector(Turned(Open[2*K+1],Woven[2*K+1]*Size,T));
+        if (!K)
+        {
+            const FVector Ahead=Open[1].GetSafeNormal(), Now=Turned(Open[1],Woven[1],T).GetSafeNormal();
+            Out.Side[0]=Site.Frame.TransformVectorNoScale(FQuat::FindBetweenNormals(Ahead,Now).RotateVector((Beside-Ahead*(Beside|Ahead)).GetSafeNormal()));
+        }
+        else
+        {
+            // From the foot on the branch only bends and does not twist.
+            FVector Side=Out.Side[K-1], Last=Out.Way[K-1].GetSafeNormal();
+            for (int J=1;J<=8;++J)
+            {
+                const FVector Ahead=Out.Ahead(K-1,J/8.);
+                Side=FQuat::FindBetweenNormals(Last,Ahead).RotateVector(Side);
+                Last=Ahead;
+            }
+            Out.Side[K]=Side;
+        }
+        Out.Slim[K]=FMath::Lerp(1.25,1.-.107*K,Pulled);
+    }
+    return Out;
+}
+
+FVector APrimalForest::FBend::Ahead(int K,double U) const
+{
+    return ((Knot[K+1]-Knot[K])*(6*U-6*U*U)+Way[K]*(3*U*U-4*U+1)+Way[K+1]*(3*U*U-2*U)).GetSafeNormal();
+}
+
+void APrimalForest::FBend::Span(int K,FVector& Up,double& From,double& To) const
+{
+    // A spline mesh measures its roll from one direction, which the branch
+    // must never point along.
+    const FVector A=Ahead(K,0.), C=Ahead(K,1.), Chord=Knot[K+1]-Knot[K];
+    double Least=2.;
+    for (const FVector& Pick:{Side[K]+Side[K+1],FVector::CrossProduct(Side[K],A)+FVector::CrossProduct(Side[K+1],C),
+        FVector::CrossProduct(A,C),FVector::CrossProduct(A,Chord),FVector::CrossProduct(Chord,C)})
+    {
+        const FVector Axis=Pick.GetSafeNormal();
+        if (Axis.IsZero()) continue;
+        double Most=0;
+        for (int J=0;J<=6;++J) Most=FMath::Max(Most,FMath::Abs(Axis|Ahead(K,J/6.)));
+        if (Most<Least) { Least=Most; Up=Axis; }
+    }
+    auto Roll=[&](int J)
+    {
+        const FVector Along=Way[J].GetSafeNormal();
+        const FVector X=FVector::CrossProduct(Up,Along).GetSafeNormal(), Y=FVector::CrossProduct(Along,X);
+        const FVector Want=FVector::CrossProduct(Side[J],Along);
+        return FMath::Atan2(-(Want|Y),Want|X);
+    };
+    From=Roll(K);
+    To=From+FMath::UnwindRadians(Roll(K+1)-From);
 }

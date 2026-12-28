@@ -261,7 +261,7 @@ void FPrimalTroop::Play(float Dt)
     const bool Modifier=PC->IsInputKeyDown(EKeys::Gamepad_LeftShoulder);
     if (Hit(EKeys::C) || (Modifier && Hit(EKeys::Gamepad_DPad_Up))) Request(ERequest::Call,Focus);
     else if (Hit(EKeys::G) || (Modifier && Hit(EKeys::Gamepad_DPad_Right))) Request(ERequest::Groom,Focus);
-    else if (Hit(EKeys::F) || (Modifier && Hit(EKeys::Gamepad_DPad_Down))) Request(ERequest::Share,Focus);
+    else if (Hit(EKeys::R) || (Modifier && Hit(EKeys::Gamepad_DPad_Down))) Request(ERequest::Share,Focus);
     else if (Hit(EKeys::V) || (Modifier && Hit(EKeys::Gamepad_DPad_Left))) Request(ERequest::Display,Focus);
     Remainder+=FMath::Min(double(Dt),.1);
     while (Remainder>=PrimalSocial::TickSeconds)

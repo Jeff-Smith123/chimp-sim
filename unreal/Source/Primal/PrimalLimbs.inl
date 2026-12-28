@@ -16,7 +16,8 @@ double APrimalPawn::Bare(FVector P) const
     const double Soil=Valley->HeightAt(P);
     if (LimbUnderfoot==INDEX_NONE) return Soil;
     const auto On=Valley->OnLimb(LimbUnderfoot,P);
-    return On && On.Aside<On.Radius+31.*BodyScale?FMath::Max(Soil,On.Top):Soil;
+    const double Bark=On && On.Aside<On.Radius+31.*BodyScale?FMath::Max(Soil,On.Top):Soil;
+    return NestAt==INDEX_NONE?Bark:NestFloor(P,Bark);
 }
 
 double APrimalPawn::Ride() const { return Bare(Pos)+(LimbUnderfoot==INDEX_NONE?Boulder:0.); }
@@ -34,7 +35,7 @@ FVector APrimalPawn::FootingSlope(FVector P) const
 // Brings a hand or foot in from the air beside the limb.
 FVector APrimalPawn::Narrow(FVector P) const
 {
-    if (LimbUnderfoot==INDEX_NONE) return P;
+    if (LimbUnderfoot==INDEX_NONE || (NestAt!=INDEX_NONE && Valley->NestDone[NestAt]>Valley->NestFloors)) return P;
     const auto On=Valley->OnLimb(LimbUnderfoot,P);
     const double Most=On.Radius*.6;
     if (!On || On.Aside<=Most) return P;

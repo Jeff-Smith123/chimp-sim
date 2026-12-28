@@ -124,6 +124,8 @@ public:
     FPrimalPad Gamepad;
     void MenuRows(TArray<FPrimalRow>& Rows) const;
     FString MenuNote(EPrimalItem Item) const;
+    // Whether the nest next to the chimp is finished.
+    bool NestReady() const;
     FString PhotoSettings() const;
     bool OutOfBreath() const { return Tired; }
 private:
@@ -275,6 +277,21 @@ private:
     TArray<int32> InTheWay;
     // The push of the stick in the world, before a limb guides it.
     FVector StickWay=FVector::ZeroVector;
+    // Building a nest from living branches, see PrimalNest.inl.
+    int32 NestNear() const;
+    bool StartNestRoute(int32 Nest);
+    void NestWork(double Dt,FVector& Stick,bool& Jump,bool& Grab);
+    void LeaveNest();
+    void AimBranch(int Step);
+    double NestFloor(FVector P,double Bark) const;
+    void NestHand(int I,FVector Root,FVector& Pad,FQuat& Grip);
+    double NestGrip(int I) const;
+    void RunNestChecks();
+    int32 NestAt=INDEX_NONE, NestLeft=INDEX_NONE;
+    bool NestPress=false, NestSettled=false;
+    int NestStep=INDEX_NONE, NestLead=0;
+    double NestReach[2]={}, NestTake[2]={}, NestSlip=0, NestShift=0, NestEffort=0, NestTurn=0, NestLeave=0, NestYaw=0;
+    FVector NestFrom[2], NestHeld[2];
     // The pull from a trunk up onto a limb, see Haul().
     void StartHaul(int32 Goal,FVector Target);
     void Haul(double Dt);
@@ -315,7 +332,10 @@ private:
     double HangAt[2]={}, HangRope=0, HangGive=0, HangReach=0, HangTurn=0, HangTime=1, HangSide=1, HangBlend=0, HangShift=0, HangTwist=0, HangDuck=0, CatchAt=0, CatchLeft=0;
     int HangHand=0, HangHolds=0;
     bool HangUp=false, HangSettled=false, HangDone=false;
-    FVector HangPivot=FVector::ZeroVector, HangBob=FVector::ZeroVector, HangSpeed=FVector::ZeroVector, HangFrom=FVector::ZeroVector, HangSlip=FVector::ZeroVector, HangPrior=FVector::ZeroVector, HangAside=FVector::RightVector;
+    // Height of the arc below the hold, and how fast the body follows it.
+    double HangArc=0, HangRise=0;
+    bool HangFresh=true;
+    FVector HangPivot=FVector::ZeroVector, HangBob=FVector::ZeroVector, HangSpeed=FVector::ZeroVector, HangFrom=FVector::ZeroVector, HangSlip=FVector::ZeroVector, HangCarry=FVector::ZeroVector, HangPrior=FVector::ZeroVector, HangAside=FVector::RightVector;
     FVector FlingFrom=FVector::ZeroVector, FlingTo=FVector::ZeroVector;
     double FlingLeft=0, FlingTime=.13;
     double HangWait=0, HangPass=1, HangPassTime=.2;

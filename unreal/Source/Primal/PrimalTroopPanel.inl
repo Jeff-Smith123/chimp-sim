@@ -41,7 +41,7 @@ static void PaintTroop(const FPrimalTroop& T,FBrush& D)
     if (Notes || (Hints && (T.Seconds<12. || T.Host.UI.Help==EPrimalHelp::Always)))
     {
         const TArray<FKeyHint> Keyboard={{{TEXT("B")},Notes?TEXT("Close"):TEXT("Troop")},{{TEXT("C")},TEXT("Call")},
-            {{TEXT("G")},TEXT("Groom")},{{TEXT("F")},TEXT("Share fig")},{{TEXT("V")},TEXT("Display")}};
+            {{TEXT("G")},TEXT("Groom")},{{TEXT("R")},TEXT("Share fig")},{{TEXT("V")},TEXT("Display")}};
         const TArray<FKeyHint> Buttons={{{TEXT("R3")},Notes?TEXT("Close"):TEXT("Troop")},{{TEXT("LB"),TEXT("Up")},TEXT("Call")},
             {{TEXT("LB"),TEXT("Right")},TEXT("Groom")},{{TEXT("LB"),TEXT("Down")},TEXT("Share fig")},{{TEXT("LB"),TEXT("Left")},TEXT("Display")}};
         D.Hints(Pad?Buttons:Keyboard,D.W-62,78,1,2);

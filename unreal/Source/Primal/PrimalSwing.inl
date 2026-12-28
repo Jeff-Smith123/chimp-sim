@@ -5,12 +5,11 @@
 // Where the hips of the hanging body are, above its position.
 static constexpr double HangHips=61.;
 
-// Below wood that is too thick for the arms to go round, the chimp hangs
-// beside the limb with both hands over the same edge. 0 is below, 1 beside.
+// Its head only has room right below thin wood. Else the chimp hangs beside
+// the limb with both hands over the same edge. 0 is below, 1 beside.
 double APrimalPawn::Bulky(double Radius) const
 {
-    const double Room=(ArmReach()-6.*BodyScale)/1.64;
-    return FMath::SmoothStep(.86*Room,1.04*Room,Radius);
+    return FMath::SmoothStep(5.*BodyScale,11.*BodyScale,Radius);
 }
 
 double APrimalPawn::ArmReach() const
@@ -28,7 +27,7 @@ FVector APrimalPawn::HangHook(int32 Limb,double Travel,FVector Aside) const
     if (Beside<=0.) return On.Middle;
     FVector Out(-On.Along.Y,On.Along.X,0);
     if ((Out|Aside)<0.) Out=-Out;
-    return On.Middle+(Out*(On.Radius+14.*BodyScale)+FVector(0,0,.84*On.Radius))*Beside;
+    return On.Middle+(Out*(On.Radius+19.*BodyScale)+FVector(0,0,.84*On.Radius))*Beside;
 }
 
 // From that point down to the hips, with a long arm.
@@ -38,7 +37,7 @@ double APrimalPawn::HangLength(double Radius) const
     const double Reach=ArmReach(), Beside=Bulky(Radius);
     auto Straight=[&](double Spread){ return FMath::Sqrt(FMath::Max(.2*Reach*Reach,Reach*Reach-Spread*Spread)); };
     const double Below=Straight(FMath::Max(0.,.76*Radius-13.*BodyScale))-.64*Radius;
-    return FMath::Lerp(Below,Straight(.46*Radius+16.*BodyScale),Beside)+.97*Trunk;
+    return FMath::Lerp(Below,Straight(.46*Radius+21.*BodyScale),Beside)+.80*Trunk;
 }
 
 // The place of a hand on the wood. Each holds the edge on its own side with
@@ -63,11 +62,13 @@ void APrimalPawn::HangHold(int I,double Over)
 }
 
 // Move a hold on by one step, along the same limb or over to another that
-// lies ahead. Not up against a trunk.
+// lies ahead. Not up against a trunk, and not on to wood so thick that the
+// arms hardly reach round it: there it climbs up on top.
 bool APrimalPawn::NextHold(int32& Limb,double& Travel,FVector Way,double Step) const
 {
     const auto Here=Valley->LimbAt(Limb,Travel);
     const double Ahead=(Here.Along|Way)<0.?-1.:1.;
+    const double Stout=22.*FMath::Max(.7,BodyScale);
     auto Free=[&](const APrimalForest::FPerch& On)
     {
         for (int I:Nearby)
@@ -75,7 +76,7 @@ bool APrimalPawn::NextHold(int32& Limb,double& Travel,FVector Way,double Step) c
             const auto& T=Valley->Trees[I];
             if (On.Middle.Z-T.Base.Z<T.Height && FVector::Dist2D(On.Middle,T.Base)<T.Radius+46.*BodyScale) return false;
         }
-        return On.Radius>=4.;
+        return On.Radius>=4. && (On.Radius<Stout || On.Radius<Here.Radius-.5);
     };
     const auto On=Valley->LimbAt(Limb,Travel+Ahead*Step);
     if (Travel+Ahead*Step>8. && Travel+Ahead*Step<On.Length-6. && Free(On)) { Travel=On.Travel; return true; }
@@ -126,6 +127,8 @@ void APrimalPawn::StartHang(int32 Limb,double Travel,int Hand)
     HangGive=FMath::Clamp(Flying|Down,-200.,420.);
     HangSpeed=Flying-Down*(Flying|Down);
     HangSpeed.Z=0;
+    HangRise=Flying.Z;
+    HangFresh=true;
     JoltSpeed-=FMath::Clamp(.16*(Flying|Down),0.,75.);
     for (int I=0;I<2;++I) { Holds[I].Locked=I==Hand; HangFrom=GetActorTransform().TransformPosition(Pose[Id.FindChecked(Hand?TEXT("handL"):TEXT("handR"))].GetLocation()); }
     HangGripFrom=GetActorTransform().GetRotation()*Pose[Id.FindChecked(Hand?TEXT("handL"):TEXT("handR"))].GetRotation();
@@ -199,6 +202,31 @@ void APrimalPawn::HangSwing(double Dt,FVector Wish,bool Run,bool Jump,bool Grab)
     auto Steepness=[&](double Far){ const double C=1.-FMath::Square(FMath::Min(Far/HangRope,.98)); return C*FMath::Sqrt(C); };
     const double Most=Omega*HangRope*FMath::Sqrt(FMath::Max(.01,(Steepness(Off.Size())-Steepness(.94*Widest))/1.5));
     if (HangSpeed.Size()>Most) HangSpeed*=1.-(1.-Most/HangSpeed.Size())*(1.-FMath::Exp(-13.*Dt));
+    // Chest and head keep clear of the wood, to the side that is nearer.
+    const FVector Upwards=(HangPivot-HangBob).GetSafeNormal();
+    Valley->LimbsNear(HangBob+Upwards*(60.*S),75.*S,Around);
+    FVector Dodge=FVector::ZeroVector;
+    double Deepest=0;
+    for (int32 I:Around) for (double High:{26.,50.,78.})
+    {
+        const FVector Part=HangBob+Upwards*(High*S);
+        const auto On=Valley->OnLimb(I,Part);
+        if (On.Radius<6.*S || On.Travel<2. || On.Travel>On.Length-2.) continue;
+        FVector Side(-On.Along.Y,On.Along.X,0);
+        const FVector From=Part-On.Middle;
+        const double Beside=From|Side, Deep=On.Radius+(High>70.?13.:17.)*S-FMath::Sqrt(Beside*Beside+FMath::Square(FMath::Min(0.,From.Z)));
+        if (Deep<=Deepest) continue;
+        // Straight below or above it goes the way that it already hangs.
+        if ((FMath::Abs(Beside)>5.*S?Beside:HangAside|Side)<0.) Side=-Side;
+        Deepest=Deep;
+        Dodge=Side;
+    }
+    if (Deepest>0.)
+    {
+        // Not back against the way it swings.
+        Dodge-=Way*FMath::Min(0.,Dodge|Way);
+        HangSpeed+=Dodge*((60.*FMath::Min(Deepest,25.*S)-FMath::Min(0.,HangSpeed|Dodge)*9.)*Dt);
+    }
     HangBob.X+=HangSpeed.X*Dt;
     HangBob.Y+=HangSpeed.Y*Dt;
     for (int I:Nearby)
@@ -224,7 +252,14 @@ void APrimalPawn::HangSwing(double Dt,FVector Wish,bool Run,bool Jump,bool Grab)
     {
         return Hold.Z-FMath::Sqrt(FMath::Max(.1*HangRope*HangRope,HangRope*HangRope-FVector(HangBob.X-Hold.X,HangBob.Y-Hold.Y,0).SizeSquared()));
     };
-    HangBob.Z=FMath::Lerp(Height(HangPrior),Height(HangPivot),Passed);
+    // The arms and the back take the sharp ends off the arc.
+    const double Arc=FMath::Lerp(Height(HangPrior),Height(HangPivot),Passed);
+    if (HangFresh) HangArc=Arc-HangRise*Dt;
+    const double Brace=FMath::Min(9000.,3000.+800.*FMath::Abs(Arc-HangBob.Z));
+    HangRise+=FMath::Clamp(324.*(Arc-HangBob.Z)+36.*((Arc-HangArc)/FMath::Max(.001,Dt)-HangRise),-Brace,Brace)*Dt;
+    HangBob.Z+=HangRise*Dt;
+    HangArc=Arc;
+    HangFresh=false;
     Pos=HangBob-FVector(0,0,HangHips*S);
     Speed=HangSpeed;
     Energy+=Dt*(Going?Run?-.05:-.012:.02);
@@ -314,7 +349,7 @@ void APrimalPawn::HangSwing(double Dt,FVector Wish,bool Run,bool Jump,bool Grab)
     if (Jump) LetGo(Push>.1?Wish.GetSafeNormal():Way,false);
     else if (Grab) StartTurnover(true);
     // Nothing left to reach: up on top, where it can walk on or leap.
-    else if ((Going && HangWait>(HangDone?.8:2.6)) || (Across && HangWait>.9)) StartTurnover(true);
+    else if ((Going && HangWait>(HangDone?.35:1.1)) || (Across && HangWait>.6)) StartTurnover(true);
     // From the last hold over to the trunk that it swings at.
     else if (Going && !Led && V>0. && X>-10.*S && GrabTrunk(Way,Run)) return;
     // At the end of the wood it flings itself across to the next limb.
@@ -388,8 +423,8 @@ void APrimalPawn::LetGo(FVector Way,bool Aimed)
     if (AimLeap(Way,Thrown))
     {
         // The arms and the kick of the legs throw it forwards first.
-        FlingLeft=FlingTime=.13;
-        FlingFrom=Thrown;
+        FlingLeft=FlingTime=.16;
+        FlingFrom=FVector(HangSpeed.X,HangSpeed.Y,HangRise);
         FlingTo=Speed+FVector(0,0,Lift);
         Speed=HangSpeed;
         return;
@@ -419,8 +454,10 @@ void APrimalPawn::Fling(double Dt)
     const FVector Hook=HangHook(To.Limb,To.Travel,HangAside), Flat(Hook.X-HangBob.X,Hook.Y-HangBob.Y,0);
     const double Long=HangLength(To.Radius);
     const FVector Way=Hook-Flat.GetSafeNormal()*(.42*Long)-FVector(0,0,.86*Long)-HangBob;
-    CatchLeft=Go.Size2D()>200.?FMath::Clamp(Way.Size2D()/Go.Size2D(),CatchLeft-.13,CatchLeft):CatchLeft-.5*FlingTime;
+    CatchLeft=Go.Size2D()>200.?FMath::Clamp(Way.Size2D()/Go.Size2D(),CatchLeft-FlingTime,CatchLeft):CatchLeft-.5*FlingTime;
     CatchLeft=FMath::Max(.12,CatchLeft);
+    // Never faster upwards than it was thrown.
+    while (CatchLeft<.8 && Way.Z/CatchLeft+900.*CatchLeft>FMath::Max(Go.Z,200.)+40. && 900.*CatchLeft*CatchLeft<Way.Z) CatchLeft+=.02;
     Speed=FVector(Way.X,Way.Y,0)/CatchLeft;
     Lift=Way.Z/CatchLeft+900.*CatchLeft;
     Leaping=true;
@@ -517,7 +554,20 @@ void APrimalPawn::StartTurnover(bool Up)
 {
     const int32 Limb=Up?HangOn[HangHand]:LimbUnderfoot;
     const auto On=Valley->OnLimb(Limb,Pos);
-    const double Travel=FMath::Clamp(On.Travel,30.,FMath::Max(31.,On.Length-22.));
+    double Travel=FMath::Clamp(On.Travel,30.,FMath::Max(31.,On.Length-22.));
+    // It comes up clear of the trunk.
+    for (int J=0;Up && J<12 && Travel<On.Length-32.;++J)
+    {
+        const auto At=Valley->LimbAt(Limb,Travel);
+        bool Blocked=false;
+        for (int I:Nearby)
+        {
+            const auto& T=Valley->Trees[I];
+            Blocked|=At.Middle.Z-T.Base.Z<T.Height && FVector::Dist2D(At.Middle,T.Base)<T.Radius+34.*BodyScale;
+        }
+        if (!Blocked) break;
+        Travel+=10.;
+    }
     // Not beside a trunk, where there is no room to swing.
     if (!Up)
     {
@@ -567,10 +617,15 @@ void APrimalPawn::Turnover(double Dt)
         return At.Middle+(HangHook(At.Limb,At.Travel,Side)-At.Middle)*(1.-FMath::SmoothStep(0.,.5,U))+Side*(FMath::Cos(Angle)*Far)+FVector(0,0,FMath::Sin(Angle)*Far);
     };
     const FVector Before=HangBob;
-    if (HangTurn==HangTime) HangSlip=HangBob-Path(HangUp?0.:1.);
+    if (HangTurn==HangTime)
+    {
+        HangSlip=HangBob-Path(HangUp?0.:1.);
+        // The swing carries on into it.
+        HangCarry=(HangSpeed+FVector(0,0,HangRise))*HangTime+HangSlip*2.;
+    }
     HangTurn=FMath::Max(0.,HangTurn-Dt);
     const double Done=1.-HangTurn/HangTime, U=HangUp?Done:1.-Done;
-    HangBob=Path(U)+HangSlip*FMath::Square(1.-Done);
+    HangBob=Path(U)+(HangSlip+HangCarry*Done)*FMath::Square(1.-Done);
     Pos=HangBob-FVector(0,0,HangHips*S);
     Speed=FVector::ZeroVector;
     const double Over=FMath::SmoothStep(.12,.55,U);
@@ -590,6 +645,8 @@ void APrimalPawn::Turnover(double Dt)
     }
     // The swing down goes on as a sway below the limb.
     HangSpeed=(HangBob-Before)/FMath::Max(.001,Dt)*.6;
+    HangRise=HangSpeed.Z;
+    HangFresh=true;
     HangSpeed.Z=0;
     HangSpeed=HangSpeed.GetClampedToMaxSize(120.);
     HangRope=FMath::Max(30.,(HangBob-HangPivot).Size());

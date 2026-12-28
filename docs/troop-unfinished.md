@@ -3,7 +3,9 @@
 ChatGPT wrote this on 28 December 2026 and stopped at its usage
 limit, before a handover. The source is copied unchanged from its own project
 copy (`build/Troop`). It starts from fd8858b. Only this note was added.
-Not merged, and not tested with anything newer than fd8858b.
+On this branch it is merged with the canopy work up to cce480a (swinging and
+nests), and sharing a fig moved from F to R, because F builds a nest. The
+results below are from before that merge.
 
 ## What is there
 
@@ -11,7 +13,7 @@ Not merged, and not tested with anything newer than fd8858b.
   Each has a temperament and its own trust and fear of every other chimp.
 - They rest, roam, forage, eat, climb trunks to about 2.35 m, groom, play
   chase, display, back off and defend a friend.
-- Player: B panel, C call, G groom, F share a fig, V display. On a controller
+- Player: B panel, C call, G groom, R share a fig, V display. On a controller
   R3, and LB with the D-pad. Relationships are saved in `Saved/Troop`.
 - `PrimalTroop*.{h,cpp,inl}`, plus small hooks in Pawn, Pose, Ground and Menu.
 
@@ -34,5 +36,4 @@ to PrimalTroop.cpp, PrimalTroop.h, the panel and the review at 18:43.
 - The troop stays on the ground and low trunks. It cannot follow along limbs,
   swing or build nests.
 - Costs about 4.3 ms a frame, nearly all on the graphics card.
-- F also builds a nest in newer work.
 - The preview film (`-TroopReel`) was never made.

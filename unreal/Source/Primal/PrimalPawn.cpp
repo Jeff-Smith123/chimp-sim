@@ -762,6 +762,7 @@ void APrimalPawn::Tick(float Dt)
         const bool Grab=Press(EKeys::E) || Press(EKeys::Gamepad_FaceButton_Left);
         // Holding the jump key catches the next hold as well.
         const bool Hold=Down(EKeys::E) || Down(EKeys::Gamepad_FaceButton_Left) || Down(EKeys::SpaceBar) || Down(EKeys::Gamepad_FaceButton_Bottom);
+        NestPress=Press(EKeys::F) || Press(EKeys::Gamepad_FaceButton_Right);
         int Steps=FMath::Max(1,FMath::CeilToInt(Dt*60));
         for (int I=0;I<Steps;++I)
             Advance(Dt/Steps,Stick,Run,I==0 && Leap,I==0 && Grab,Hold);
@@ -893,7 +894,8 @@ void APrimalPawn::Camera(double Dt)
     {
         WaterTrail();
         UKismetMaterialLibrary::SetVectorParameterValue(this,Valley->Interaction,TEXT("Chimp"),
-            FLinearColor(Pos.X,Pos.Y,Pos.Z,Climbing()?1.f:0.f));
+            // Plants bend away from it. The branches of its nest should not.
+            FLinearColor(Pos.X,Pos.Y,Pos.Z+(NestAt==INDEX_NONE?0.:75.),Climbing()?1.f:0.f));
         // Soft local occlusion falls away as a limb leaves the terrain.
         static const FName Pads[]={"HandL","HandR","FootL","FootR"};
         if (Valley->Interaction->GetParameterId(Pads[0]).IsValid())
