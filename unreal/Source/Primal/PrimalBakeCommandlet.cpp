@@ -23,6 +23,8 @@ UPrimalBakeCommandlet::UPrimalBakeCommandlet()
 #include "Materials/MaterialExpressionVertexInterpolator.h"
 #include "Materials/MaterialExpressionVertexTangentWS.h"
 #include "Materials/MaterialExpressionVertexNormalWS.h"
+#include "Materials/MaterialExpressionPreSkinnedNormal.h"
+#include "Materials/MaterialExpressionPreSkinnedPosition.h"
 #include "FileHelpers.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "UObject/SavePackage.h"
@@ -517,8 +519,26 @@ UMaterial* GuardHair(bool Western=false)
             TEXT("float grey=saturate(floor(Coord.x)/15.); float3 dye=lerp(float3(.0165,.0142,.0131),float3(.17,.163,.147),grey*grey*grey); ")
             TEXT("float w=saturate(Damp*(.75+.54*Strand.g)); ")
             TEXT("return dye*(.32+.52*Strand.g+.30*Strand.b)*(1.-.54*w);")));
-        D->OpacityMask.Connect(0,Fiber(-80,CMOT_Float1,
-            TEXT("return saturate(Strand.r*1.37-.014);"),false));
+        // The locks in the deep fold between belly and thigh turn up to the
+        // sky when a grown chimp stands on two legs, and shine as a pale
+        // stripe. Leave the dark skin there. The young one has no such fold
+        // at this place, only the side of its hip.
+        auto* Fold=Node<UMaterialExpressionCustom>(M,-2310,-60);
+        Fold->Description=TEXT("Fold between belly and thigh");
+        Fold->OutputType=CMOT_Float1;
+        Fold->Inputs.SetNum(2);
+        Fold->Inputs[0].InputName=TEXT("Rest");
+        Fold->Inputs[0].Input.Connect(0,Node<UMaterialExpressionPreSkinnedPosition>(M,-2820,-60));
+        Fold->Inputs[1].InputName=TEXT("Facing");
+        Fold->Inputs[1].Input.Connect(0,Node<UMaterialExpressionPreSkinnedNormal>(M,-2820,60));
+        Fold->Code=TEXT("float2 away=float2(Rest.x+28.5,.9*(Rest.z-70.5)); ")
+            TEXT("return (1.-smoothstep(4.,6.5,length(away)))*(1.-smoothstep(20.,23.,abs(Rest.y)))*(1.-smoothstep(.72,.82,abs(Facing.y)));");
+        auto* Cover=Fiber(-80,CMOT_Float1,
+            TEXT("return saturate(Strand.r*1.37-.014)*(1.-Fold);"),false);
+        auto& Hidden=Cover->Inputs.AddDefaulted_GetRef();
+        Hidden.InputName=TEXT("Fold");
+        Hidden.Input.Connect(0,ToPixel(M,Fold));
+        D->OpacityMask.Connect(0,Cover);
         auto* Rim=Fiber(180,CMOT_Float3,
             TEXT("float3 N=Parameters.TangentToWorld[2]; float rim=1.-saturate(abs(dot(N,Parameters.CameraVector))); ")
             TEXT("float sky=saturate(.46+.54*N.z); float grey=floor(Coord.x)/15.; ")

@@ -195,7 +195,10 @@ APrimalPawn::FStep APrimalPawn::StepLimb(int I,double Dt,const FStride& Gait,FVe
             Rate=FMath::Max(1./.45*(1.-Gait.Stance),(1.-Swing[I])*Gait.Advance/(Dt*FMath::Max(.001,1.-T+Gait.Advance)));
         }
         else if (Gait.Moving && !Early[I]) Rate=1./.09;
-        Rate=FMath::Clamp(Rate,.01,1./.09);
+        // A step onto or over a rock takes longer than one on the flat.
+        const double Climb=Swing[I]>0.?StepOver[I]+FMath::Abs(StepTo[I]-Valley->RockLift(LiftFrom[I])):0.;
+        const double Least=.09+.0035*FMath::Clamp(Climb/BodyScale-6.,0.,40.)*(1.-FMath::SmoothStep(200.,400.,Pace));
+        Rate=FMath::Clamp(Rate,.01,1./Least);
         Swing[I]+=Rate*Dt;
         const double Left=FMath::Max(0.,1.-Swing[I])/Rate;
         double Ahead=0.;
@@ -237,7 +240,10 @@ APrimalPawn::FStep APrimalPawn::StepLimb(int I,double Dt,const FStride& Gait,FVe
             const double Rock=Footing(Between)-Bare(Between);
             Over=FMath::Max(Over,(Rock-FMath::Lerp(From,To,FMath::SmoothStep(0.,1.,At)))/FMath::Square(FMath::Sin(PI*At)));
         }
-        Over=FMath::Min(Over,40.*BodyScale);
+        // Not higher than a bent limb can lift it. A hand on its way out of
+        // the water is not taking a step yet.
+        Over=FMath::Min(Over,FMath::Max(0.,Boulder+46.*BodyScale-(From+To)*.5));
+        if (Front && (Wading>0. || SwimBlend>.15)) Over=0.;
         const double Quick=(420.*BodyScale+1.2*Pace)*Dt;
         const bool Leaving=Swing[I]<=Rate*Dt+.0001;
         StepTo[I]=Leaving?To:StepTo[I]+FMath::Clamp(To-StepTo[I],-Quick,Quick);
