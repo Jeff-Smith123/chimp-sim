@@ -313,28 +313,70 @@ def understory(kind):
             m.frond(v*rand(0,.46)+up*.014,rad(a*6)*rand(.085,.24)+up*.009,.08,.018,6+i%2,2,.8,.1,0.)
     return m
 
+def ground_line(models):
+    """Points where trunks and their roots meet the soil, and which way is out.
+
+    Buttresses reach several metres from the middle of a trunk, so its radius
+    says little about where its foot is. Returns some points per metre of the
+    real outline.
+    """
+    gen=np.random.default_rng(seed+6143)
+    found=[]
+    for kind,mesh,rows in models:
+        if kind not in ('trunk','root'): continue
+        p,f=np.array(mesh.p),np.array(mesh.f)
+        low=f[(p[f][:,:,1].min(1)<1.1)&(p[f][:,:,1].max(1)>-1.1)]
+        used,low=np.unique(low,return_inverse=True)
+        p,low=p[used],low.reshape(-1,3)
+        for part in np.array_split(rows,int(np.ceil(len(rows)*len(p)/4e5))):
+            m=part.reshape(-1,4,4)
+            w=np.einsum('rij,pj->rpi',m[:,:3,:3],p)+m[:,None,:3,3]
+            over=w[:,:,1]-surface_at(w[:,:,0].ravel(),w[:,:,2].ravel()).reshape(w.shape[:2])
+            tri,height=w[:,low],over[:,low]
+            cuts=(height>0).any(2)&(height<0).any(2)
+            tri,height=tri[cuts],height[cuts]
+            # The one corner that is alone on its side of the ground.
+            up=height>0
+            alone=np.where(up.sum(1)==1,up.argmax(1),(~up).argmax(1))
+            n=np.arange(len(tri))
+            ends=[]
+            for other in (1,2):
+                k=(alone+other)%3
+                t=height[n,alone]/(height[n,alone]-height[n,k])
+                ends.append(tri[n,alone]+t[:,None]*(tri[n,k]-tri[n,alone]))
+            length=np.linalg.norm(ends[1]-ends[0],axis=1)
+            pick=gen.random(len(n))<length*2.5
+            out=np.cross(tri[:,1]-tri[:,0],tri[:,2]-tri[:,0])[:,[0,2]]
+            out/=np.maximum(np.linalg.norm(out,axis=1),1e-9)[:,None]
+            at=ends[0]+(ends[1]-ends[0])*gen.random((len(n),1))
+            found.append(np.c_[at[:,[0,2]],out][pick])
+    return np.vstack(found)
+
 def settle(models,add,trees,water):
-    """Gather dead leaves around every plant and trunk that is left."""
+    """Dead leaves around every plant and trunk that is left, and in uneven
+    drifts on the open floor between them."""
     gen=np.random.default_rng(seed+6137)
     spots=[[],[],[]]
     spread={'nettle_plant':0,'fern_02':1,'calathea_orbifolia_01_leaves':1,'anthurium_botany_01_leaves':1,
-            'periwinkle_plant':2,'shrub_01_leaves':2}
+            'periwinkle_plant':2,'shrub_01_leaves':2,'tree_small_02_trunk':1,'island_tree_01_trunk':2,'jacaranda_tree_trunk':2}
     for kind,_,rows in models:
         if kind in spread: spots[spread[kind]].append(rows[:,[3,11]])
-    # The wind leaves some against the trunks as well.
-    foot=np.repeat(trees[trees[:,4]>10],5,axis=0)
-    away=foot[:,3]*gen.uniform(1.,1.25,len(foot))+gen.uniform(.04,.8,len(foot))
-    turn=gen.uniform(0,tau,len(foot))
-    spots[2].append(foot[:,[0,2]]+np.stack([np.sin(turn),np.cos(turn)],1)*away[:,None])
-    for (count,reach),found in zip([(30,.20),(54,.36),(84,.55)],spots):
+    # The wind leaves some along the foot of the trunks and roots as well.
+    foot=ground_line(models)
+    spots[1].append(foot[:,:2]+foot[:,2:]*gen.uniform(.02,.26,(len(foot),1)))
+    x,z=gen.uniform(-187,187,(2,150000))
+    thick=np.sin(.83*x+1.9*np.sin(.61*z))+np.sin(.97*z-.44*x+1.1*np.sin(.37*x))
+    plot=(np.abs(x-kibale.origin[0]-kibale.extent/2)<kibale.extent/2)&(np.abs(z-kibale.origin[1]-kibale.extent/2)<kibale.extent/2)
+    spots.append([np.stack([x,z],1)[~plot&(gen.random(len(x))<.62+.26*thick)]])
+    for (count,reach,variants),found in zip([(30,.20,2),(54,.36,2),(84,.55,2),(26,.50,3)],spots):
         x,z=np.vstack(found).T
         y=surface_at(x,z)
         i,j=np.clip((np.array([x,z])/1.5+128).astype(int),0,255)
         dry=(y>water[j,i]+.03)&(np.abs(x)<190.)&(np.abs(z)<190.)
         x,y,z=x[dry],y[dry],z[dry]
-        for part in np.array_split(gen.permutation(len(x)),2):
+        for part in np.array_split(gen.permutation(len(x)),variants):
             size=gen.uniform(.82,1.2,len(part))
-            add('duff',drift(gen,count,reach),x[part],y[part],z[part],gen.uniform(0,tau,len(part)),size,size,size,.07)
+            add('duff',drift(gen,count,reach,variants==2),x[part],y[part],z[part],gen.uniform(0,tau,len(part)),size,size,size,.07)
 
 def lay_leaves(models):
     """Fit every patch of loose leaves to the ground under all of it.
@@ -393,20 +435,20 @@ def leaf_fall(local,count,radius):
         m.grid(p,n,(uv+[tile%4,tile//4])/4,np.r_[tint,0.])
     return m
 
-def drift(local,count,reach):
+def drift(local,count,reach,stem=True):
     """Small dead leaves caught around the foot of a plant or a trunk.
 
     They lie thickest at the stem, where some lean on it, and hide the line
     where it enters the soil. The innermost are the darkest: little light
-    gets under the plant above them.
+    gets under the plant above them. Without a stem they lie loose and flat.
     """
     m=Model()
     r=local.uniform
     for i in range(count):
-        out=reach*r()
+        out=reach*(r() if stem else np.sqrt(r()))
         size=r(.040,.105)
         angle,bearing=r(0,tau),r(0,tau)
-        close=np.exp(-(out/.085)**2)
+        close=np.exp(-(out/.085)**2) if stem else 0.
         t=np.linspace(-.5,.5,3)[:,None,None]
         w=np.array([-.5,0.,.5])[None,:,None]
         # Tip a leaf up against the stem, or lay it nearly flat further out.
@@ -421,7 +463,7 @@ def drift(local,count,reach):
         tile=int(local.choice([4,5,6,7,8,12,13]))
         uv=np.stack(np.meshgrid(.5+.976*w.ravel(),.50-.976*t.ravel()),2)
         hue=np.array([[1.,.98,.86],[.88,.80,.72],[.84,.92,1.],[.95,1.18,.72]])[local.choice(4,p=[.34,.36,.22,.08])]
-        shade=.34+.66*np.clip(out/.24,0,1)
+        shade=.34+.66*np.clip(out/.24,0,1) if stem else .92
         m.grid(p,n,(uv+[tile%4,tile//4])/4,np.r_[r(.34,.92)*shade*hue,0.])
     return m
 
@@ -639,13 +681,15 @@ def build():
     card_rng=np.random.default_rng(seed+5081)
     def lit(kind,x,z):
         """Grass and thin shoots need light. They grow along the river and in
-        gaps between the crowns, and hardly ever on the dark forest floor."""
+        gaps between the crowns. On the dark forest floor most of them stand
+        by a trunk, where the soil is deep."""
         i,j=np.clip((np.array([x,z])/1.5+128).astype(int),0,255)
         river=np.exp(-bank[j,i]/4.6)
         away,tree=kd.query(np.stack([x,z],1))
         gap=np.clip((away-trees[tree,3]-3.2)/2.6,0,1)
-        low,open_,glade={'shoot':(.05,.62,.20),'tuft':(.10,.85,.26),'grass':(.14,.86,.30)}[kind]
-        return card_rng.random(len(x))<low+open_*river+glade*gap
+        near=np.exp(-(away-trees[tree,3]).clip(0)/1.5)
+        low,open_,glade,foot={'shoot':(.08,.62,.20,.42),'tuft':(.13,.85,.26,.36),'grass':(.16,.86,.30,.30)}[kind]
+        return card_rng.random(len(x))<low+open_*river+glade*gap+foot*near
     def colony(kind,x,z,y,size):
         # Neighbours are of one species. It changes over some ten metres.
         r=plant_rng.uniform
