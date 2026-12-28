@@ -1339,9 +1339,11 @@ void APrimalPawn::CaptureReview()
     // Up a trunk near the start, onto a limb and on from tree to tree, seen by
     // the player's own camera or, with -SideView, from beside the limb.
     // -LimbRoute=0, 1 or 2 picks the animal. With -LimbRun it takes no
-    // pictures and stores the frame times.
+    // pictures and stores the frame times. -SwingRoute= goes below a limb and
+    // swings along instead.
     int LimbRoute=0;
-    if (FParse::Value(FCommandLine::Get(),TEXT("LimbRoute="),LimbRoute))
+    const bool Swung=FParse::Value(FCommandLine::Get(),TEXT("SwingRoute="),LimbRoute);
+    if (Swung || FParse::Value(FCommandLine::Get(),TEXT("LimbRoute="),LimbRoute))
     {
         constexpr int Length=1200;
         const bool Timed=FParse::Param(FCommandLine::Get(),TEXT("LimbRun"));
@@ -1349,13 +1351,13 @@ void APrimalPawn::CaptureReview()
         if (Frame==1)
         {
             if (!SelectChimp(LimbRoute)) { FPlatformMisc::RequestExitWithStatus(false,1); return; }
-            if (!StartLimbRoute()) { FPlatformMisc::RequestExitWithStatus(false,1); return; }
+            if (!(Swung?StartSwingRoute():StartLimbRoute())) { FPlatformMisc::RequestExitWithStatus(false,1); return; }
             RouteSamples.Reserve(Length+1);
         }
         if (Timed && F>=0 && F<=Length)
             RouteSamples.Add({FPlatformTime::Seconds(),FPlatformTime::ToMilliseconds64(RHIGetGPUFrameCycles()),
                 FPlatformTime::ToMilliseconds64(GGameThreadTime),FPlatformTime::ToMilliseconds64(GRenderThreadTime)});
-        if (F>=0) StepLimbRoute();
+        if (F>=0) { if (Swung) StepSwingRoute(F); else StepLimbRoute(); }
         Camera(1./60);
         if (FParse::Param(FCommandLine::Get(),TEXT("SideView")))
         {
@@ -1365,7 +1367,7 @@ void APrimalPawn::CaptureReview()
             View->SetWorldLocationAndRotation(At,(Focus-At).Rotation());
             View->FieldOfView=55;
         }
-        if (!Timed && F>=0 && F<Length && F%2==0) Picture(FString::Printf(TEXT("Limb%d_%04d.png"),LimbRoute,F/2),false,false);
+        if (!Timed && F>=0 && F<Length && F%2==0) Picture(FString::Printf(TEXT("%s%d_%04d.png"),Swung?TEXT("Swing"):TEXT("Limb"),LimbRoute,F/2),false,false);
         if (F==Length+1)
         {
             if (Timed)
@@ -1378,10 +1380,10 @@ void APrimalPawn::CaptureReview()
                     const auto& R=RouteSamples[I];
                     Text+=FString::Printf(TEXT("%.5f,%.4f,%.4f,%.4f\n"),(R.Tick-RouteSamples[I-1].Tick)*1000.,R.Gpu,R.Game,R.Render);
                 }
-                if (!FFileHelper::SaveStringToFile(Text,*(Folder/TEXT("Limbs.csv")),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)) ++Failures;
+                if (!FFileHelper::SaveStringToFile(Text,*(Folder/(Swung?TEXT("Swing.csv"):TEXT("Limbs.csv"))),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)) ++Failures;
             }
-            UE_LOG(LogTemp,Display,TEXT("PRIMAL limb route: limbs reached=%d, height %.1f m"),Trips,(Pos.Z-Valley->HeightAt(Pos))*.01);
-            if (!Trips) ++Failures;
+            UE_LOG(LogTemp,Display,TEXT("PRIMAL limb route: limbs reached=%d, holds %d, height %.1f m"),Trips,HangHolds,(Pos.Z-Valley->HeightAt(Pos))*.01);
+            if (Swung?HangHolds<5:!Trips) ++Failures;
             UE_LOG(LogTemp,Display,TEXT("PRIMAL REVIEW failures=%d"),Failures);
             FPlatformMisc::RequestExitWithStatus(false,Failures?1:0);
         }

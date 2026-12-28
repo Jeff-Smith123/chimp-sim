@@ -105,6 +105,8 @@ public:
 
     EPrimalMotion Mode=EPrimalMotion::Idle;
     bool Climbing() const { return Mode==EPrimalMotion::Climb || Mode==EPrimalMotion::Rock; }
+    // Among the limbs, where wood may stand in the view.
+    bool Aloft() const;
     bool Hanging() const { return Mode==EPrimalMotion::Swing; }
     bool Airborne() const { return Mode==EPrimalMotion::Jump || Mode==EPrimalMotion::Fall; }
     bool Menu=false, Fly=false, Review=false, Photo=false;
@@ -262,7 +264,7 @@ private:
     FVector FollowTarget(double Look,double Clearance) const;
     void StepAround(double Dt,double Turned);
     double OpenView(FVector From,FVector Back,double Full,double Margin,bool& Solid) const;
-    double Orbit=0, LookYaw=0;
+    double Orbit=0, LookYaw=0, Lowered=0;
     TArray<int32> Overhead;
     // The soil without its rocks or else the limb, how far rocks raise the
     // body, and what the body stands on.

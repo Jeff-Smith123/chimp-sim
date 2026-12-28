@@ -256,7 +256,9 @@ private:
                     {{TEXT("A"),TEXT("D")},TEXT("Around the trunk")},{{TEXT("Shift")},TEXT("Climb faster")},{{TEXT("Space")},TEXT("Push off")}}}
             },{
                 {TEXT("Any time"),{{{TEXT("T")},TEXT("Change the look")},{{TEXT("F6")},TEXT("Photo mode")},{{TEXT("F9")},TEXT("Fly over the forest")},
-                    {{TEXT("F11")},TEXT("Full screen")},{{TEXT("Esc")},TEXT("Menu")}}}
+                    {{TEXT("F11")},TEXT("Full screen")},{{TEXT("Esc")},TEXT("Menu")}}},
+                {TEXT("On a limb"),{{{TEXT("E")},TEXT("Hang below, or climb up again")},{{TEXT("W"),TEXT("S")},TEXT("Swing hand over hand")},
+                    {{TEXT("Shift")},TEXT("Swing faster")},{{TEXT("Space")},TEXT("Let go")},{{TEXT("E")},TEXT("Hold in the air to catch a limb")}}}
             },{
                 {TEXT("Photo mode"),{{{TEXT("W"),TEXT("A"),TEXT("S"),TEXT("D")},TEXT("Move the camera")},{{TEXT("Q"),TEXT("E")},TEXT("Lower and raise")},
                     {{TEXT("Wheel")},TEXT("Zoom the lens")},{{TEXT("1"),TEXT("2"),TEXT("3")},TEXT("85, 135 or 200 mm lens")},
@@ -271,7 +273,9 @@ private:
                 {TEXT("In a tree"),{{{TEXT("Left stick")},TEXT("Walk into a trunk, then climb")},{{TEXT("RT")},TEXT("Climb faster")},{{TEXT("A")},TEXT("Push off")}}}
             },{
                 {TEXT("Any time"),{{{TEXT("Y")},TEXT("Change the look")},{{TEXT("View")},TEXT("Photo mode")},{{TEXT("D-pad \x2190")},TEXT("Fly over the forest")},
-                    {{TEXT("Menu")},TEXT("Menu")}}}
+                    {{TEXT("Menu")},TEXT("Menu")}}},
+                {TEXT("On a limb"),{{{TEXT("X")},TEXT("Hang below, or climb up again")},{{TEXT("Left stick")},TEXT("Swing hand over hand")},
+                    {{TEXT("RT")},TEXT("Swing faster")},{{TEXT("A")},TEXT("Let go")},{{TEXT("X")},TEXT("Hold in the air to catch a limb")}}}
             },{
                 {TEXT("Photo mode"),{{{TEXT("Left stick")},TEXT("Move the camera")},{{TEXT("LT"),TEXT("RT")},TEXT("Lower and raise")},
                     {{TEXT("Right stick")},TEXT("Look around")},{{TEXT("LB")},TEXT("Hold to aim")},{{TEXT("D-pad \x2191 \x2193")},TEXT("Zoom the lens")},
@@ -341,6 +345,8 @@ private:
         case EPrimalHint::Rock: Keys={{{TEXT("Left stick")},TEXT("Climb")},{{TEXT("A")},TEXT("Push off")}}; break;
         case EPrimalHint::Swim: Keys={{{TEXT("Left stick")},TEXT("Swim")}}; break;
         case EPrimalHint::Fly: Keys={{{TEXT("D-pad \x2190")},TEXT("Back to your chimp")}}; break;
+        case EPrimalHint::Limb: Keys={{{TEXT("Left stick")},TEXT("Walk along")},{{TEXT("X")},TEXT("Hang below")},{{TEXT("A")},TEXT("Jump")}}; break;
+        case EPrimalHint::Hang: Keys={{{TEXT("Left stick")},TEXT("Swing along")},{{TEXT("RT")},TEXT("Faster")},{{TEXT("A")},TEXT("Let go")},{{TEXT("X")},TEXT("Climb up, or hold to catch a limb")}}; break;
         default: return;
         }
         else switch (UI.Hint)
@@ -351,6 +357,8 @@ private:
         case EPrimalHint::Rock: Keys={{{TEXT("W"),TEXT("S")},TEXT("Climb")},{{TEXT("A"),TEXT("D")},TEXT("Sideways")},{{TEXT("Space")},TEXT("Push off")}}; break;
         case EPrimalHint::Swim: Keys={{{TEXT("W"),TEXT("A"),TEXT("S"),TEXT("D")},TEXT("Swim")}}; break;
         case EPrimalHint::Fly: Keys={{{TEXT("F9")},TEXT("Back to your chimp")}}; break;
+        case EPrimalHint::Limb: Keys={{{TEXT("W"),TEXT("S")},TEXT("Walk along")},{{TEXT("E")},TEXT("Hang below")},{{TEXT("Space")},TEXT("Jump")}}; break;
+        case EPrimalHint::Hang: Keys={{{TEXT("W"),TEXT("S")},TEXT("Swing along")},{{TEXT("Shift")},TEXT("Faster")},{{TEXT("Space")},TEXT("Let go")},{{TEXT("E")},TEXT("Climb up, or hold to catch a limb")}}; break;
         default: return;
         }
         D.Hints(Keys,D.W-72,Line,1,2);
@@ -661,7 +669,7 @@ void APrimalPawn::MenuView(double Dt)
     // Only the start screen and the choice of chimp show the animal from the
     // front. A pause elsewhere holds the picture as it was.
     if (!Menu || (UI.Root!=EPage::Title && UI.Page!=EPage::Chimp)) return;
-    const bool Standing=!Fly && !Climbing() && !Airborne() && Mode!=EPrimalMotion::Swim;
+    const bool Standing=!Fly && !Climbing() && !Airborne() && !Hanging() && Mode!=EPrimalMotion::Swim;
     if (!Standing) return;
     Dt=FMath::Min(.1,Dt);
     const int Steps=FMath::Max(1,FMath::CeilToInt(Dt*60));
@@ -719,7 +727,9 @@ EPrimalHint APrimalPawn::CurrentHint() const
     if (Mode==EPrimalMotion::Climb) return EHint::Climb;
     if (Mode==EPrimalMotion::Rock) return EHint::Rock;
     if (Mode==EPrimalMotion::Swim) return EHint::Swim;
+    if (Hanging()) return EHint::Hang;
     if (Airborne()) return UI.Hint;
+    if (LimbUnderfoot!=INDEX_NONE) return EHint::Limb;
     if (Speed.Size2D()<220)
         for (int I:Nearby)
         {

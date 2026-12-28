@@ -42,12 +42,17 @@ double APrimalPawn::OpenView(FVector From,FVector Back,double Full,double Margin
     return Open;
 }
 
+bool APrimalPawn::Aloft() const
+{
+    return !Valley->Limbs.IsEmpty() && (Climbing() || LimbUnderfoot!=INDEX_NONE || HaulLeft>0 || Leaping || Hanging() || Lowered>.05);
+}
+
 // What the camera looks at: a low, off-centre view on the ground.
 FVector APrimalPawn::FollowTarget(double Look,double Clearance) const
 {
     const FVector Right=FVector::UpVector^FRotator(0,Look,0).Vector();
     const double Shoulder=Climbing()?FMath::Min(Zoom*.09,42.):FMath::Min(Zoom*.138,62.);
-    return Pos+(FVector(0,0,Climbing()?108:80)+Right*Shoulder*Clearance)*BodyScale;
+    return Pos+(FVector(0,0,Climbing()?108.:80.+16.*Lowered)+Right*Shoulder*Clearance)*BodyScale;
 }
 
 // In the trees there is often wood right behind the chimp. The camera then
@@ -56,8 +61,7 @@ FVector APrimalPawn::FollowTarget(double Look,double Clearance) const
 void APrimalPawn::StepAround(double Dt,double Turned)
 {
     const double Full=Zoom*BodyScale, Want=.8*Full;
-    const bool Aloft=!Valley->Limbs.IsEmpty() && (Climbing() || LimbUnderfoot!=INDEX_NONE || HaulLeft>0 || Leaping);
-    if (!Aloft)
+    if (!Aloft())
     {
         Orbit*=FMath::Exp(-3.*Dt);
         if (FMath::Abs(Orbit)<.05) Orbit=0;
@@ -66,7 +70,7 @@ void APrimalPawn::StepAround(double Dt,double Turned)
     auto Open=[&](double Turn,double Margin)
     {
         bool Solid;
-        return OpenView(FollowTarget(Yaw+Turn,1.),-FRotator(-Pitch,Yaw+Turn,0).Vector(),Full,Margin,Solid)>=Want;
+        return OpenView(FollowTarget(Yaw+Turn,1.),-FRotator(16.*Lowered-Pitch,Yaw+Turn,0).Vector(),Full,Margin,Solid)>=Want;
     };
     // It turns with the look of the player, so hold it back by that much
     // while something is in the way.
@@ -103,17 +107,26 @@ FVector APrimalPawn::FollowPoint(double Dt)
 {
     Delay-=Dt;
     if (Delay<0 && Tree>=0) Yaw+=FMath::FindDeltaAngleDegrees(Yaw,Heading)*(1-FMath::Exp(-5*Dt));
+    // Below a limb the view comes from below it as well, and follows along.
+    Lowered+=((Hanging()?1.:0.)-Lowered)*(1-FMath::Exp(-3.5*Dt));
+    if (Lowered<.001) Lowered=0;
+    const double Aside=FMath::FindDeltaAngleDegrees(Yaw,Heading);
+    if (Delay<0 && Hanging() && Speed.Size()>90 && FMath::Abs(Aside)<75) Yaw+=Aside*(1-FMath::Exp(-1.6*Dt));
     const double Turned=FMath::FindDeltaAngleDegrees(LookYaw,Yaw);
     LookYaw=Yaw;
     const double Full=Zoom*BodyScale;
     Overhead.Reset();
-    if (!Valley->Limbs.IsEmpty() && (Climbing() || LimbUnderfoot!=INDEX_NONE || HaulLeft>0 || Leaping))
+    if (Aloft())
         Valley->LimbsNear(Pos,Full,Overhead);
     StepAround(Dt,Turned);
     const double Look=Yaw+Orbit;
     // Ease back towards the chimp when the camera is pushed forward.
-    Focus=FMath::Lerp(Focus,FollowTarget(Look,FMath::Clamp(Boom/Full,.25,1.)),1-FMath::Exp(-16*Dt));
-    const FVector Back=-FRotator(-Pitch,Look,0).Vector();
+    const FVector Goal=FollowTarget(Look,FMath::Clamp(Boom/Full,.25,1.));
+    // It does not bob up and down with every swing.
+    const double Level=FMath::Lerp(Focus.Z,Goal.Z,1-FMath::Exp(-FMath::Lerp(16.,4.5,Lowered)*Dt));
+    Focus=FMath::Lerp(Focus,Goal,1-FMath::Exp(-16*Dt));
+    Focus.Z=Level;
+    const FVector Back=-FRotator(16.*Lowered-Pitch,Look,0).Vector();
     bool Solid=false;
     double Safe=OpenView(Focus,Back,Full,24.,Solid);
     if (Safe<Full) Safe=FMath::Max(Overhead.IsEmpty()?90.:62.,Safe);
