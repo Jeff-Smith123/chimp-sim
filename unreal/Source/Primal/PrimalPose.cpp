@@ -96,8 +96,11 @@ void APrimalPawn::ClimbContacts(double Dt)
         // of its last hold. Going straight back down would otherwise lock it
         // at the top of a reach that it never made.
         const double Lead=!WasClimbing && T>=Duty?-.5*Duty*Span:Span*((T<Duty || H.FromEnd?0.:1.)+Duty*.5-T);
-        const double Lane=Side*(Hand?29.:22.)*BodyScale+Lead*ClimbAxis.Y;
-        const double Level=(Hand?146.+13.*Down:45.)*BodyScale+Lead*ClimbAxis.X;
+        // On a wide trunk the arms reach round to the sides and the fingers
+        // point outwards. The female reaches less far.
+        const double Hug=Hand && Trunk?FMath::SmoothStep(45.,95.,Radius/BodyScale)*(1.-.8*Across):0.;
+        const double Lane=Side*(Hand?29.+(ChimpIndex==1?22.:32.)*Hug:22.)*BodyScale+Lead*ClimbAxis.Y;
+        const double Level=(Hand?146.-12.*Hug+13.*Down:45.)*BodyScale+Lead*ClimbAxis.X;
         FVector Target,Normal;
         if (Trunk)
         {
@@ -121,7 +124,7 @@ void APrimalPawn::ClimbContacts(double Dt)
         // the ankle bends far, as in filmed climbs (DeSilva 2009).
         // Rotate about the length of each wrist so the row of knuckles
         // faces the same patch of bark. The fingers flex independently.
-        const FQuat Contact=FQuat(FVector::ForwardVector,Side*(Hand?.30:-.30))
+        const FQuat Contact=FQuat(FVector::ForwardVector,Side*(Hand?.30-.8*Hug:-.30))
             *Bend(Hand?(FitHands?-2.963:Western()?-2.72:-PI*.5):-1.36)
             *Twist(Hand && FitHands?Side*.524:0.);
         auto Orient=[&](FVector Radial,double Height){
@@ -608,7 +611,7 @@ void APrimalPawn::Animate(double Dt,double Travel)
         // Keep elbows below and outside a high grip, and let the knees
         // splay beside the trunk instead of intersecting the bark.
         FVector Pole=FMath::Lerp(FVector(Front?-1:1,Side*(Front?.18:.14),0),
-            Front?FVector(-.9,Side*1.1,-.95):FVector(-.4,Side*1.2,.94),C);
+            Front?FVector(-.9,Side*.75,-1.25):FVector(-.4,Side*1.2,.94),C);
         // In the water the elbows stay high and wide, and the knees open.
         Pole=FMath::Lerp(Pole,Front?FVector(-.6,Side*.9,-.12):FVector(.8,Side*.75,.1),SwimBlend);
         // Seated knees point up and out, whichever foot is further ahead,
@@ -711,10 +714,11 @@ void APrimalPawn::Animate(double Dt,double Travel)
             const double Hook=HaulLeft>0.?HaulGrip(D%2):C;
             if ((Tree>=0 || HaulLeft>0. || (!Climbing() && ClimbTransition>0.)) && Hook>0. && Pad)
             {
-                // Hook the fingers: the knuckles stand off and the tips press in.
-                const double Proximal=Thumb?0.:(-1.35-.12*Reach)*Hook;
-                const double Medial=Thumb?0.:(-2.60-.14*Reach)*Hook;
-                const double Distal=Thumb?0.:(-2.85-.19*Reach)*Hook+Curl;
+                // Hook the fingers: the middle joints stand off the bark, bent
+                // sharply, and the tips press in.
+                const double Proximal=Thumb?0.:(-1.50-.12*Reach)*Hook;
+                const double Medial=Thumb?0.:(-2.25-.14*Reach)*Hook;
+                const double Distal=Thumb?0.:(-2.20-.19*Reach)*Hook+Curl;
                 // The socket lies on the skin of the terminal pad. Rotate
                 // the entire finger about its base, retaining its joint
                 // angles. Keep a soft limit on wrapping around sharp flutes.
@@ -729,13 +733,13 @@ void APrimalPawn::Animate(double Dt,double Travel)
                 {
                     const FVector Centre=Valley->Trees[Tree].Base;
                     const double Length=FMath::Max(5.,FMath::Abs(Arm.Z)*.90);
-                    for (int Pass=0;Pass<3;++Pass)
+                    for (int Pass=0;Pass<6;++Pass)
                     {
                         const FVector Pt=Actor.TransformPosition(Root+(Fan*Bend(Flex)).RotateVector(Arm));
                         const FVector Relative=Pt-Centre;
                         const double R=Valley->BarkRadius(Tree,Relative.GetSafeNormal2D(),Pt.Z);
                         const double Free=(Relative.Size2D()-R)/BodyScale-16.*Reach;
-                        Flex=FMath::Clamp(Flex+Free/Length,-.28,.31);
+                        Flex=FMath::Clamp(Flex+Free/Length,-.45,.50);
                     }
                 }
                 Child(Base,Fan*Bend(Proximal+Flex*Touch));
