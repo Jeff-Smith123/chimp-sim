@@ -64,7 +64,7 @@ void APrimalPawn::GroundState(double Dt,bool OnGround)
     const bool Seat=Western() && Valley->Gradient(Pos).Size()<.42 && Valley->River(Pos)<Pos.Z;
     const double Patience=ChimpIndex==2?4.5:6.5;
     const double Wanted=Still>Patience && Seat?1.:0.;
-    Sit=FMath::Clamp(Sit+Dt*(Wanted>0.?.85:-3.4),0.,1.);
+    Sit=FMath::Clamp(Sit+Dt*(Wanted>0.?.85:-1.9),0.,1.);
     // Once seated, scratch the other arm now and then.
     const double Seated=FMath::Max(0.,Still-Patience-2.4);
     const double Beat=FMath::Fmod(Seated,9.5);

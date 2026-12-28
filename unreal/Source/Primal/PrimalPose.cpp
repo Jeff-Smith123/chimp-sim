@@ -274,7 +274,9 @@ void APrimalPawn::Animate(double Dt,double Travel)
     {
         const double Touchdown=FMath::Lerp(WalkTime[I],RunTime[I],Gallop);
         Cycle[I]=FMath::Frac(1+Phase-Touchdown);
-        const double Support=FMath::Lerp(.63,.51,FMath::SmoothStep(70.,215.,S));
+        // Filmed at a stroll of about 55 cm/s, each limb is down for .72 to .78
+        // of a stride (Sweetwaters, Kenya: Wikimedia Commons, CC BY 3.0).
+        const double Support=FMath::Lerp(.63,.51,FMath::SmoothStep(100.,215.,S))+.12*(1.-FMath::SmoothStep(50.,125.,S));
         double Track=I<2?75.:72.;
         if (ChimpIndex==2) Track-=6+Gallop*3;
         Duty[I]=FMath::Min(Support,Track/Stride);
@@ -296,7 +298,7 @@ void APrimalPawn::Animate(double Dt,double Travel)
     const double Extension=Native?Ground-.43*Run:0.;
     // Settle the pelvis over bent knees, fading out as the gallop takes over.
     // The smaller rigs already carry more knee flexion at rest.
-    const double Crouch=Native?(Resting+Walk)*(ChimpIndex==0?3.1:ChimpIndex==1?2.7:2.2)+1.7*Walk:0.;
+    const double Crouch=Native?(Resting+Walk)*(ChimpIndex==0?3.1:ChimpIndex==1?2.7:2.2)+1.7*Walk-1.6*Stroll:0.;
     FQuat Tilt=FQuat(FVector::ForwardVector,Roll)*Bend(Lean);
     const double Pull=ClimbPower*FMath::Sin(4*PI*(ClimbPhase-.075));
     const double Brace=ClimbPower*FMath::Sin(2*PI*(ClimbPhase-.065));
@@ -361,9 +363,9 @@ void APrimalPawn::Animate(double Dt,double Travel)
     // Lift the neck and point the muzzle forwards to breathe during the
     // stroke. The juvenile has a shorter neck and a more projecting nose.
     const double SurfaceLook=(SwimBlend+.83*Wade)*(ChimpIndex==2?.26:.13);
-    Child(Index(TEXT("neck")),Twist(.42*Look)*Bend(Lean*.56-.56*Seat-.85*C+.6*Nod+.13*Stroll-SurfaceLook-.40*SwimBlend+
+    Child(Index(TEXT("neck")),Twist(.42*Look)*Bend(Lean*.56-.56*Seat-.85*C+.6*Nod+.27*Stroll-SurfaceLook-.40*SwimBlend+
         (Native?-.245*Ground+.117*Walk+.14*Run:.28*Ground+.55*Walk+.38*Run)-.32*PitchCycle));
-    FQuat Gaze=Twist(Look)*Bend(Lean*.29+C*(-.37+.74*Descend+.026*Pull)+Drop*.0065+Nod-.27*Yawn+.10*Stroll-.79*SurfaceLook-.14*SwimBlend+
+    FQuat Gaze=Twist(Look)*Bend(Lean*.29+C*(-.37+.74*Descend+.026*Pull)+Drop*.0065+Nod-.27*Yawn+.24*Stroll-.79*SurfaceLook-.14*SwimBlend+
         (Native?-.08*Ground+.09*Walk+.06*Run:.16*Ground+.24*Walk+.12*Run)-.28*PitchCycle);
     // A pause to listen follows the slow head turn. Keep the waterline
     // and climbing poses independent of this small lateral tilt.
@@ -445,6 +447,8 @@ void APrimalPawn::Animate(double Dt,double Travel)
             Goal=Tilt.RotateVector(RestTrack(I,1-Stance,Run));
             if (Front) Goal.X-=(ChimpIndex==2?3.:7.)*Walk;
             Goal.Y+=(Front?3.:-4.5)*Slant;
+            // At a stroll the hind foot stops just behind the hand.
+            if (!Front) Goal.X-=5.*Stroll;
             Goal.X+=FMath::Sin(Lean)*32*Stance;
             Goal.Y-=FMath::Sin(Roll)*46*Stance;
             const FStride Gait={T,Contact,AdvancePhase,Stride*FMath::Lerp(.55,1.,Stance)*(1-.38*Braking),Stance,Run,Forward,Moving};
