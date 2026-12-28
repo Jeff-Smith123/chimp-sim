@@ -62,13 +62,17 @@ FPrimalLook FPrimalLook::Preset(int Look)
     // and glow of a broadcast camera. The light in the forest is unchanged.
     L.Stop=1.8f; L.Blur=.30f; L.Grain=.16f; L.Vignette=.34f; L.Bloom=.42f; L.Halo=.55f; L.Spray=1;
     L.Split=2.6f; L.Contrast=1.09f; L.Saturation=1.02f; L.Shadows=.82f;
-    if (Look==2)
+    if (Look==1)
+    {
+        L.Stop=1.2f; L.Vignette=.42f; L.Split=3.4f; L.Contrast=1.13f; L.Saturation=1.08f; L.Exposure=4;
+    }
+    else if (Look==2)
     {
         // Film: wider open and denser. The deep shade goes dark, but the
         // black coat keeps its shape.
         L.Stop=1.25f; L.Blur=.48f; L.Grain=.32f; L.Vignette=.46f; L.Bloom=.58f; L.Halo=.95f; L.Fringe=.16f;
-        L.Split=4.2f; L.Contrast=1.15f; L.Saturation=.86f; L.Toe=.50f; L.Shoulder=.32f; L.Highlights=.62f;
-        L.Shadows=.62f; L.Lift=.010f;
+        L.Split=4.2f; L.Contrast=1.24f; L.Exposure=3.75f; L.Saturation=.86f; L.Toe=.50f; L.Shoulder=.32f; L.Highlights=.62f;
+        L.Shadows=.74f; L.Lift=.002f;
     }
     else if (Look==3)
     {
@@ -76,20 +80,20 @@ FPrimalLook FPrimalLook::Preset(int Look)
         // angle it finds the gap in the crowns over the trail, so the beams
         // cross in front of the trunks and one of them reaches the animal.
         // Ten degrees further round, no sun reaches the trail at all.
-        L.SunPitch=-30; L.SunYaw=-86; L.Sun=5.2f; L.SunSize=1.2f; L.SunG=.82f; L.SunB=.57f; L.Shafts=9;
+        L.SunPitch=-30; L.SunYaw=-86; L.Sun=5.4f; L.SunSize=1.2f; L.SunG=.86f; L.SunB=.68f; L.Shafts=8;
         L.Sky=5.6f; L.Fill=.16f; L.DomeR=L.DomeG=.78f; L.DomeB=.84f;
-        L.Fog=.040f; L.FogStart=600; L.FogR=.30f; L.FogG=.31f; L.FogB=.31f; L.Falloff=.34f;
-        L.AirStart=200; L.Air=1.9f; L.Glow=.25f;
-        L.Exposure=4.15f; L.Aerial=1.05f; L.Bloom=.50f; L.Halo=.8f; L.Split=2.2f; L.Shadows=.76f; L.Contrast=1.06f;
+        L.Fog=.040f; L.FogStart=700; L.FogR=.30f; L.FogG=.31f; L.FogB=.31f; L.Falloff=.34f;
+        L.AirStart=350; L.Air=1.9f; L.Glow=.25f;
+        L.Exposure=4.05f; L.Aerial=1.05f; L.Coat=26; L.Bloom=.50f; L.Halo=.8f; L.Split=1.4f; L.Shadows=.76f; L.Contrast=1.06f;
     }
     else if (Look==4)
     {
         // Rain: light from the whole sky and hardly any from the sun.
-        L.SunPitch=-52; L.SunYaw=-75; L.Sun=.9f; L.SunSize=6; L.SunG=.98f; L.SunB=.98f; L.Shafts=.8f;
-        L.Sky=9.5f; L.Fill=.32f; L.DomeR=3.7f; L.DomeG=3.1f; L.DomeB=2.4f;
-        L.Fog=.044f; L.FogStart=500; L.FogR=.46f; L.FogG=.53f; L.FogB=.52f; L.Falloff=.36f;
-        L.AirStart=300; L.Air=1.6f; L.Glow=.3f; L.Rain=1;
-        L.Exposure=4.1f; L.Aerial=1.2f; L.Bloom=.30f; L.Halo=.2f; L.Split=1.6f; L.Saturation=.92f; L.Contrast=1.08f;
+        L.SunPitch=-30; L.SunYaw=-122; L.Sun=2.2f; L.SunSize=20; L.SunG=.98f; L.SunB=.98f; L.Shafts=.4f;
+        L.Sky=13; L.Fill=.32f; L.DomeR=3.7f; L.DomeG=2.7f; L.DomeB=1.75f;
+        L.Fog=.026f; L.FogStart=900; L.FogR=.46f; L.FogG=.53f; L.FogB=.52f; L.Falloff=.36f;
+        L.AirStart=300; L.Air=1.1f; L.Glow=.3f; L.Rain=1;
+        L.Exposure=4; L.Aerial=1.2f; L.Bloom=.30f; L.Halo=.2f; L.Split=1.6f; L.Saturation=.92f; L.Contrast=1.2f;
     }
     return L;
 }
@@ -283,7 +287,7 @@ void APrimalPawn::BeginPlay()
 }
 
 // The average brightness of M_Sway and the size of its tile in cm.
-constexpr float SwayMean=.73f, SwayTile=2000.f;
+constexpr float SwayMean=.69f, SwayTile=2000.f;
 
 void APrimalPawn::ApplyLook()
 {

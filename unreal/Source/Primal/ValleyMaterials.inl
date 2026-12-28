@@ -165,10 +165,10 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
     };
     auto* ActorPos=Param(TEXT("Chimp"));
     // Rings where drops strike standing water. Adds to a slope named r.
-    const FString Rings=TEXT("[unroll] for(int k=0;k<2;++k){float size=11.+6.*k;float2 g=Point.xy/size+k*4.3,id=floor(g);")
+    const FString Rings=TEXT("[unroll] for(int k=0;k<2;++k){float size=16.+11.*k;float2 g=Point.xy/size+k*4.3,id=floor(g);")
         TEXT("float3 h=frac(sin(float3(dot(id,float2(127.1,311.7)),dot(id,float2(269.5,183.3)),dot(id,float2(419.2,371.9))))*43758.547);")
-        TEXT("float age=frac(TimeSec*(.9+.5*h.x)+h.y);float2 d=(frac(g)-.36-.28*h.yz)*size;float l=length(d);float t=l-age*4.6;")
-        TEXT("r+=d/max(l,.1)*sin(t*2.6)*smoothstep(1.4,0.,abs(t))*(1.-age)*(1.-age)*.34;}");
+        TEXT("float age=frac(TimeSec*(.9+.5*h.x)+h.y);float2 d=(frac(g)-.36-.28*h.yz)*size;float l=length(d);float t=l-age*(6.5+4.*k);")
+        TEXT("r+=d/max(l,.1)*sin(t*1.7)*smoothstep(2.3,0.,abs(t))*(1.-age)*(1.-age)*.85;}");
     auto Code=[&](int X,int Row,const TCHAR* HLSL,ECustomMaterialOutputType Type=CMOT_Float3){
         auto* C=Node<UMaterialExpressionCustom>(M,X,Row);
         C->Description=Name;
@@ -218,11 +218,12 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
         if (!Water)
         {
             Wet=Code(-660,1620,
-                TEXT("float h=dot(MapRG.xy,float2(6528.,25.5))-3200.;float2 p=Point.xy;")
+                *(FString(TEXT("float h=dot(MapRG.xy,float2(6528.,25.5))-3200.;float2 p=Point.xy;")
                 TEXT("float edge=sin(p.x*.13+sin(p.y*.09))+sin(p.y*.21-p.x*.04)+.53*sin(p.y*.8+p.x*.63);")
-                *(FString(TEXT("float bank=MapRG.b*(1.-smoothstep(2.,26.,Point.z-h+edge*3.4));"))+
-                // Loose litter drains, so rain leaves it damp and not glossy.
-                (Ground?TEXT("return max(bank,max(.62*Storm.x,Pool.z));"):TEXT("return max(bank,.30*Storm.x);"))),CMOT_Float1);
+                TEXT("float bank=MapRG.b*(1.-smoothstep(2.,26.,Point.z-h+edge*3.4));"))+
+                // Loose litter drains, so rain leaves it damp in patches and
+                // not evenly glossy, which looks like tarmac.
+                (Ground?TEXT("return max(bank,max(Storm.x*saturate(.40+.08*edge),Pool.z));"):TEXT("return max(bank,.30*Storm.x);"))),CMOT_Float1);
             auto* Storm=Param(TEXT("Storm"));
             Input(Wet,"Storm",Storm);
             if (Ground)
@@ -891,16 +892,18 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
             auto* Matte=Code(-120,60,*((Old?FString():FString::Printf(TEXT("const float Under=%.3f;"),D->Roughness.Constant))+
                 TEXT("float dry=Under;")+
                 (Solid?TEXT("return lerp(lerp(dry,.33,Rain*.85),.86,max(Cover.r,Cover.g)*.9);"):
-                    Fallen || Loose?TEXT("return lerp(lerp(max(dry,.62),.50,Rain),.90,Cover.r);"):TEXT("return lerp(lerp(dry,.35,Rain),.86,Cover.r);"))),CMOT_Float1);
+                    Fallen || Loose?TEXT("return lerp(lerp(max(dry,.62),.50,Rain),.90,Cover.r);"):TEXT("return lerp(lerp(dry,.35-.13*Storm.x,Rain),.86,Cover.r);"))),CMOT_Float1);
             if (Old) Input(Matte,"Under",Old,D->Roughness.OutputIndex);
             Input(Matte,"Rain",Rain);
+            Input(Matte,"Storm",Param(TEXT("Storm")));
             Input(Matte,"Cover",Cover);
             D->Roughness.UseConstant=false;
             D->Roughness.Connect(0,Matte);
             if (Film)
             {
-                auto* Gloss=Code(-120,240,Fallen || Loose?TEXT("return lerp(.05,.17,Rain);"):TEXT("return lerp(.20,.30,Rain);"),CMOT_Float1);
+                auto* Gloss=Code(-120,240,Fallen || Loose?TEXT("return lerp(.05,.17,Rain);"):TEXT("return lerp(.20,.30+.16*Storm.x,Rain);"),CMOT_Float1);
                 Input(Gloss,"Rain",Rain);
+                Input(Gloss,"Storm",Param(TEXT("Storm")));
                 D->Specular.UseConstant=false;
                 D->Specular.Connect(0,Gloss);
             }

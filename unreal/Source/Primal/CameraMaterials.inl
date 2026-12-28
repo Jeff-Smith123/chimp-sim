@@ -25,7 +25,7 @@ UMaterialExpressionCustom* Shade(UMaterial* M,FIntPoint At,const TCHAR* Label,EC
 // and shrink with them. Redrawing the shadow of every leaf would cost several
 // milliseconds a frame, so this dims and opens the sun through a pattern of
 // swaying gaps instead. It repeats every 20 m, by whole waves, so no edge can
-// show. The mean is .73; SwayMean in PrimalPawn.cpp makes up for it.
+// show. The mean is .69; SwayMean in PrimalPawn.cpp makes up for it.
 UMaterial* SwayMaterial()
 {
     auto* M=Asset<UMaterial>(TEXT("Camera/M_Sway"));
@@ -36,9 +36,9 @@ UMaterial* SwayMaterial()
         // back and forth and never drifts, as a branch does.
         TEXT("const float3 big[6]={float3(3,4,.3),float3(-5,1,2.1),float3(4,-3,4.4),float3(1,5,5.6),float3(-2,-5,1.2),float3(6,2,3.3)};")
         TEXT("const float3 small[8]={float3(13,5,.9),float3(-11,9,2.6),float3(4,-15,4.9),float3(16,-3,1.4),float3(-7,-14,3.7),float3(9,12,5.8),float3(-17,-4,.2),float3(12,-10,2.9)};")
-        TEXT("float crown=0.,twig=0.;[unroll] for(int i=0;i<6;++i) crown+=sin(dot(p,big[i].xy)+big[i].z+(.25+.35*gust)*sin(t*(1.05+.13*i)+big[i].z*2.));")
-        TEXT("[unroll] for(int j=0;j<8;++j) twig+=sin(dot(p,small[j].xy)+small[j].z+(.5+.8*gust)*sin(t*(1.7+.21*j)+small[j].z*3.));")
-        TEXT("return .4+.6*smoothstep(-.75,.62,.17*crown+(.055+.06*gust)*twig);"),
+        TEXT("float crown=0.,twig=0.;[unroll] for(int i=0;i<6;++i) crown+=sin(dot(p,big[i].xy)+big[i].z+(.36+.48*gust)*sin(t*(1.05+.13*i)+big[i].z*2.));")
+        TEXT("[unroll] for(int j=0;j<8;++j) twig+=sin(dot(p,small[j].xy)+small[j].z+(.72+1.*gust)*sin(t*(1.7+.21*j)+small[j].z*3.));")
+        TEXT("return .28+.72*smoothstep(-.72,.56,.17*crown+(.06+.066*gust)*twig);"),
         {{TEXT("UV"),Node<UMaterialExpressionTextureCoordinate>(M,-800,0)},{TEXT("TimeSec"),Node<UMaterialExpressionTime>(M,-800,200)}}));
     M->PostEditChange();
     Save(M);
@@ -138,13 +138,13 @@ UStaticMesh* RainStreaks()
         TEXT("const float3 Box=float3(1500.,1500.,900.);float3 fall=float3(.10+.04*h.x,.06+.04*h.y,-1.);")
         TEXT("float3 want=h*Box+fall*(760.+160.*h.z)*TimeSec;float3 rel=want-Eye.xyz;rel-=Box*floor(rel/Box+.5);")
         TEXT("float away=length(rel);float3 a=normalize(fall);float3 r=normalize(cross(a,rel/max(away,1.))+float3(1e-4,0,0));")
-        TEXT("float wide=max(.05+.05*h.x,away*.00055);return Eye.xyz+rel+r*q.x*wide+a*q.y*(6.5+3.*h.y)-Point.xyz;"),
+        TEXT("float wide=max(.07+.06*h.x,away*.0008);return Eye.xyz+rel+r*q.x*wide+a*q.y*(6.5+3.*h.y)-Point.xyz;"),
         {{TEXT("Point"),Point},{TEXT("Eye"),Eye},{TEXT("TimeSec"),Clock}}));
     D->BaseColor.UseConstant=true;
     D->BaseColor.Constant=FColor(206,214,216);
     D->Opacity.Connect(0,Shade(M,{-400,100},TEXT("Rain"),CMOT_Float1,Id+
-        TEXT("float away=length(Here.xyz-Eye.xyz);float real=.05+.05*h.x;float shown=real/max(real,away*.00055);")
-        TEXT("return .42*shown*(1.-abs(q.x))*smoothstep(1.,.35,abs(q.y))*smoothstep(45.,130.,away)*(1.-smoothstep(520.,740.,away));"),
+        TEXT("float away=length(Here.xyz-Eye.xyz);float real=.07+.06*h.x;float shown=real/max(real,away*.0008);")
+        TEXT("return .66*shown*(1.-abs(q.x))*smoothstep(1.,.35,abs(q.y))*smoothstep(45.,130.,away)*(1.-smoothstep(520.,740.,away));"),
         {{TEXT("Point"),Point},{TEXT("Here"),Here},{TEXT("Eye"),Eye}}));
     D->Roughness.UseConstant=true;
     D->Roughness.Constant=1.f;
