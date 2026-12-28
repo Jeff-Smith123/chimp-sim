@@ -10,6 +10,7 @@ trial no_bigleaf    | shown calathea_orbifolia_01_leaves 0 | shown anthurium_bot
 trial no_cards      | shown duff 0 | shown litter 0 | shown shoot 0 | shown tuft 0 | shown grass 0
 trial no_crowns     | shown tree_small_02_leaves 0 | shown island_tree_01_leaves 0 | shown jacaranda_tree_leaves 0
 trial no_twigs      | shown tree_small_02_branch 0 | shown island_tree_01_branch 0 | shown jacaranda_tree_branch 0
+trial no_boughs     | shown bough 0 | shown liana 0
 trial still_crowns  | sway tree_small_02_leaves 1 | sway island_tree_01_leaves 1 | sway jacaranda_tree_leaves 1
 trial still_plants  | sway fern_02 1 | sway calathea_orbifolia_01_leaves 1 | sway anthurium_botany_01_leaves 1 | sway shrub_01_leaves 1
 trial untraced_small | traced rock_moss_set_02 0 | traced fern_02 0 | traced shrub_sorrel_01 0 | traced nettle_plant 0 | traced duff 0 | traced litter 0 | traced shoot 0 | traced tuft 0 | traced grass 0
