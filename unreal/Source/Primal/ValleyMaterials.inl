@@ -812,7 +812,8 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
             {
                 UMaterialExpression* Step=I?(UMaterialExpression*)Node<UMaterialExpressionDDY>(M,-1700,TY):Node<UMaterialExpressionDDX>(M,-1700,TY);
                 (I?Cast<UMaterialExpressionDDY>(Step)->Value:Cast<UMaterialExpressionDDX>(Step)->Value).Connect(0,Point);
-                auto* Size=Code(-1500,TY,*FString::Printf(I?TEXT("return float2(0.,length(Step)*%.4f);"):TEXT("return float2(length(Step)*%.4f,0.);"),Repeat*.01f),CMOT_Float2);
+                auto* Size=Code(-1500,TY,*(I?FString::Printf(TEXT("return float2(0.,length(Step)*%.4f);"),Repeat*.01f):
+                    FString::Printf(TEXT("return float2(length(Step)*%.4f,0.);"),Repeat*.01f)),CMOT_Float2);
                 Input(Size,"Step",Step);
                 (I?S->CoordinatesDY:S->CoordinatesDX).Connect(0,Size);
             }
