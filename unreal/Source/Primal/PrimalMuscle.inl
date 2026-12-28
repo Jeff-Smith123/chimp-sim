@@ -93,9 +93,9 @@ void APrimalPawn::MuscleWork(double (&Work)[PrimalMuscle::Count],double (&Slip)[
         const double Knee=Angle(Leg,Pose[Ankle].GetLocation()-Pose[Shank].GetLocation());
         const double Bent=FMath::SmoothStep(.55,1.9,Elbow), Crouched=FMath::SmoothStep(.7,2.1,Knee);
         // The upper arm in the frame of the chest: forward, and raised.
-        const FVector Reach=Pose[Chest].GetRotation().UnrotateVector(Arm.GetSafeNormal())-(Bind[Fore]-Bind[Upper]).GetSafeNormal();
+        const FVector ArmTurn=Pose[Chest].GetRotation().UnrotateVector(Arm.GetSafeNormal())-(Bind[Fore]-Bind[Upper]).GetSafeNormal();
         const FVector Stretch=Pose[Id.FindChecked(TEXT("hips"))].GetRotation().UnrotateVector(Leg.GetSafeNormal())-(Bind[Shank]-Bind[Thigh]).GetSafeNormal();
-        const double Forward=FMath::Clamp(1.5*Reach.X,-1.,1.), Raised=FMath::Clamp(.75*Reach.Z,0.,1.);
+        const double Forward=FMath::Clamp(1.5*ArmTurn.X,-1.,1.), Raised=FMath::Clamp(.75*ArmTurn.Z,0.,1.);
         const double Behind=FMath::Clamp(-1.4*Stretch.X,0.,1.);
         // A planted limb carries weight, and pushes harder at speed.
         const double Bear=Planted[Hand]?.58+.42*Pace:0., Push=Planted[Foot]?.54+.46*Pace:0.;
