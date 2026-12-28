@@ -72,7 +72,7 @@ void APrimalPawn::ClimbContacts(double Dt)
         const bool Hand=I<2;
         const double Side=I%2?-1.:1.;
         const double T=FMath::Frac(ClimbPhase+1.+(Side<0?.5:0.)-(Hand?0.:.54));
-        const double Duty=Hand?.63:Trunk?FMath::Lerp(.56,.66,Across):.66;
+        const double Duty=Hand?.63:Trunk?FMath::Lerp(ChimpIndex==2?.56-.06*Down:.56,.66,Across):.66;
         const double U=FMath::Clamp((T-Duty)/(1.-Duty),0.,1.);
         const double Reach=FMath::Square(FMath::Sin(PI*U))*ClimbPower;
         H.Reach=Reach;
@@ -96,7 +96,7 @@ void APrimalPawn::ClimbContacts(double Dt)
             H.FromEnd=ClimbSign<0.;
             H.Locked=false;
             // No two reaches are quite alike.
-            H.Vary=FVector2D(Chance(++HoldCount)-.5,Chance(HoldCount+37)-.5)*(Trunk?1.-Across:0.);
+            H.Vary=FVector2D(Chance(++HoldCount)-.5,Chance(HoldCount+37)-.5)*(Trunk?(1.-Across)*(1.-.6*Down):0.);
         }
         // A limb that is between holds when the body arrives starts at the end
         // of its last hold. Going straight back down would otherwise lock it
@@ -106,7 +106,7 @@ void APrimalPawn::ClimbContacts(double Dt)
         // point outwards. The female reaches less far.
         const double Hug=Hand && Trunk?FMath::SmoothStep(45.,95.,Radius/BodyScale)*(1.-.8*Across):0.;
         const double Lane=Side*(Hand?25.+(ChimpIndex==1?22.:32.)*Hug:Trunk?18.:22.)*BodyScale+Lead*ClimbAxis.Y+11.*H.Vary.X*BodyScale;
-        const double Level=(Hand?146.-12.*Hug+13.*Down:Trunk?FMath::Lerp(18.,40.,Across):45.)*BodyScale+Lead*ClimbAxis.X+(Hand?17.:12.)*H.Vary.Y*BodyScale;
+        const double Level=(Hand?146.-12.*Hug+1.*Down:Trunk?FMath::Lerp(18.,40.,Across):45.)*BodyScale+Lead*ClimbAxis.X+(Hand?17.:12.)*H.Vary.Y*BodyScale;
         FVector Target,Normal;
         if (Trunk)
         {
@@ -631,7 +631,7 @@ void APrimalPawn::Animate(double Dt,double Travel)
             const double PlantLoad=1.-FMath::SmoothStep(.015,.65,Holds[I].Reach);
             if (Dist>Arm-2.) Correction+=ToHold*((Dist-Arm+2.)*PlantLoad/Dist);
         }
-        for (int Pass=0;Pass<12;++Pass)
+        for (int Pass=0;Pass<18;++Pass)
         {
             for (int I=0;I<4;++I)
             {
@@ -642,6 +642,8 @@ void APrimalPawn::Animate(double Dt,double Travel)
                 const double Dist=ToHold.Size();
                 if (Dist>Arm-2.) Correction+=ToHold*((Dist-Arm+2.)/Dist);
             }
+            // Slide along the trunk rather than press the chest into it.
+            if (Tree>=0 && !Swinging) Correction.X-=.12*FMath::Max(0.,1.-Pass/12.)*FMath::Max(0.,Correction.X-22.);
         }
         SupportShift=Correction.GetClampedToMaxSize(44.);
         Settle=FMath::Lerp(Settle,SupportShift,Swinging?1.:C);
@@ -683,6 +685,12 @@ void APrimalPawn::Animate(double Dt,double Travel)
         Pole=(Pole-Dir*(Pole|Dir)).GetSafeNormal(UE_SMALL_NUMBER,FVector::RightVector);
         double Mid=(AB.SizeSquared()-BC.SizeSquared()+Len*Len)/(2*Len);
         const double Out=FMath::Sqrt(FMath::Max(0.,AB.SizeSquared()-Mid*Mid));
+        // They swing over to a new side of the limb, never jump there.
+        if (C>.01 && Dt>0.)
+        {
+            if (!BendWay[I].IsZero()) Pole=FMath::Lerp(BendWay[I],Pole,1.-FMath::Exp(-Dt*15.));
+            Pole=(Pole-Dir*(Pole|Dir)).GetSafeNormal(UE_SMALL_NUMBER,FVector::RightVector);
+        }
         // Turn an elbow or a knee that would press into the trunk aside.
         for (int Pass=0;Pass<4 && C>.01 && Tree>=0 && Out>1.;++Pass)
         {
@@ -694,11 +702,12 @@ void APrimalPawn::Animate(double Dt,double Travel)
             Away-=Dir*(Away|Dir);
             Pole=(Pole+Away*(1.2*C*Short/Out)).GetSafeNormal(UE_SMALL_NUMBER,Pole);
         }
-        // They swing over to a new side of the limb, never jump there.
-        if (C>.01 && Dt>0.)
+        if (C>.01 && Dt>0. && !BendWay[I].IsZero())
         {
-            if (!BendWay[I].IsZero()) Pole=FMath::Lerp(BendWay[I],Pole,1.-FMath::Exp(-Dt*15.));
-            Pole=(Pole-Dir*(Pole|Dir)).GetSafeNormal(UE_SMALL_NUMBER,FVector::RightVector);
+            // Rather brush the bark for a moment than snap across.
+            const FVector Was=(BendWay[I]-Dir*(BendWay[I]|Dir)).GetSafeNormal(UE_SMALL_NUMBER,Pole);
+            const double Angle=FMath::Acos(FMath::Clamp(Was|Pole,-1.,1.)), Most=14.*Dt;
+            if (Angle>Most) Pole=FQuat(Dir,((Was^Pole)|Dir)<0.?-Most:Most).RotateVector(Was);
         }
         BendWay[I]=C>.01?Pole:FVector::ZeroVector;
         FVector Elbow=Root+Dir*Mid+Pole*Out;
