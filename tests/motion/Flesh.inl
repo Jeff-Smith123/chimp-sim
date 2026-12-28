@@ -127,7 +127,7 @@ static void Dress(FStudio& S,APrimalPawn* P,const std::string& View,bool Flesh)
         {
             FVector Q,M; for (int J=0;J<4;++J) if (const float W=C.W[4*I+J];W>0){ const int A=C.J[4*I+J]; Q+=P->Pose[A].TransformPosition(C.P[I]-P->Bind[A])*W; M+=P->Pose[A].Q.RotateVector(C.N[I])*W; }
             V[I]=P->Actor.TransformPosition(Q); N[I]=P->Actor.Q.RotateVector(M).GetSafeNormal();
-            if (Flesh){ const auto E=Displace(P->MuscleMap,C.P[I],N[I],K); static const double Ga=Env("GAIN",1),Ti=Env("TILT",1.5); V[I]+=E.Push*Ga; N[I]=(N[I]+E.Tilt*(Ga*Ti)).GetSafeNormal(); const FVector Sky=(FVector(0,0,1)+(S.Eye-V[I]).GetSafeNormal()*.6).GetSafeNormal(); Dark[I]=float(FMath::Clamp((1+.045*E.Crown*Ga)*std::exp2(1.15*Ga*(E.Tilt|Sky)),.82,1.55)); }
+            if (Flesh){ const auto E=Displace(P->MuscleMap,C.P[I],N[I],K); static const double Ga=Env("GAIN",1),Ti=Env("TILT",1.5); V[I]+=E.Push*Ga; N[I]=(N[I]+E.Tilt*(Ga*Ti)).GetSafeNormal(); const FVector Sky=(FVector(0,0,1)+(S.Eye-V[I]).GetSafeNormal()*.6).GetSafeNormal(); Dark[I]=float(FMath::Clamp((1+.045*E.Crown*Ga)*std::exp2(1.15*Ga*(E.Tilt|Sky)),.82,1.38)); }
         }
         for (size_t I=0;I<C.T.size();I+=3)
         {

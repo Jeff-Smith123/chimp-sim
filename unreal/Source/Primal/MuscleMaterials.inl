@@ -92,7 +92,7 @@ UMaterialExpression* MusclePush(UMaterial* M)
 // mainly by its sheen. Hair stretched over a tense muscle shines, and the flank
 // that turns away from the sky and the viewer goes dark. Keep this faint: much
 // more and the muscles look like pale pads instead of parts of one body.
-#define MUSCLE_SHEEN TEXT("clamp((1.+.045*Muscle.w)*exp2(1.15*dot(Muscle.xyz,normalize(float3(0,0,1)+.6*Parameters.CameraVector))),.82,1.55)")
+#define MUSCLE_SHEEN TEXT("clamp((1.+.045*Muscle.w)*exp2(1.15*dot(Muscle.xyz,normalize(float3(0,0,1)+.6*Parameters.CameraVector))),.82,1.38)")
 
 UMaterialExpressionVertexInterpolator* MuscleLight(UMaterial* M)
 {
