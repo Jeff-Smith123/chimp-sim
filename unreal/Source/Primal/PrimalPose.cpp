@@ -440,8 +440,28 @@ void APrimalPawn::Animate(double Dt,double Travel)
             Goal=SwimStroke(I,T,Origin(Joint(I,Front?TEXT("upper"):TEXT("thigh"))),Grip);
             Goal+=Grip.RotateVector(ContactPoint(I,OnGround));
             // Brush over the riverbed in the shallows instead of through it.
+            // A limb brushes over a low rock but stops short of a tall one.
             FVector World=Actor.TransformPosition(Goal);
-            World.Z=FMath::Max(World.Z,Footing(World)+3.*BodyScale);
+            const FVector Socket=Actor.TransformPosition(Origin(Joint(I,Front?TEXT("upper"):TEXT("thigh"))));
+            const double Highest=World.Z+12.*BodyScale;
+            auto Blocked=[&](FVector P)
+            {
+                return Valley->RockLift(P)>1. && Footing(P)+3.*BodyScale>Highest;
+            };
+            if (Blocked(World))
+            {
+                double Free=0., Stop=1.;
+                for (int Pass=0;Pass<7;++Pass)
+                {
+                    const double Half=(Free+Stop)*.5;
+                    (Blocked(FMath::Lerp(Socket,World,Half))?Stop:Free)=Half;
+                }
+                const FVector Short=FMath::Lerp(Socket,World,Free);
+                World.X=Short.X;
+                World.Y=Short.Y;
+            }
+            const double Bed=Valley->HeightAt(World);
+            World.Z=FMath::Max(World.Z,FMath::Max(Bed,FMath::Min(Footing(World),FMath::Max(Bed,Highest)))+3.*BodyScale);
             Goal=Actor.InverseTransformPosition(World);
         }
         else
