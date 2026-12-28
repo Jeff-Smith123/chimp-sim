@@ -230,6 +230,55 @@ void APrimalPawn::RunLimbChecks()
     Test(Mounted>=Climbs*.95 && Kept>=Mounted*.97,TEXT("climbing from a trunk onto its limbs"));
 }
 
+// Hang on a trunk near the start, three metres below one of its limbs.
+bool APrimalPawn::StartLimbRoute()
+{
+    int Pick=INDEX_NONE;
+    double Nearest=1.e9;
+    FVector Foot=FVector::ZeroVector, Away=FVector::ForwardVector;
+    for (int I=0;I<Valley->Limbs.Num();++I)
+    {
+        const auto& T=Valley->Trees[Valley->Limbs[I].Tree];
+        const auto On=Valley->OnLimb(I,Valley->Limbs[I].Instance.GetLocation());
+        const auto Root=Valley->OnLimb(I,T.Base+On.Along*(T.Radius+60.));
+        const double Up=Root.Top-T.Base.Z, Far=FVector::Dist2D(T.Base,Valley->Spawn);
+        if (Up<600. || Up>1300. || Up>T.Height-100. || Far>Nearest) continue;
+        Pick=I;
+        Nearest=Far;
+        Away=(Root.Middle-T.Base).GetSafeNormal2D();
+        Foot=T.Base+FVector(0,0,Up-320.);
+    }
+    if (Pick==INDEX_NONE) return false;
+    ResetPlayer();
+    Clock=0;
+    Tree=Valley->Limbs[Pick].Tree;
+    Outward=Away.RotateAngleAxis(FMath::RadiansToDegrees(35.*BodyScale/Valley->Trees[Tree].Radius),FVector::UpVector);
+    Mode=EPrimalMotion::Climb;
+    Pos=Foot+Outward*(Valley->Trees[Tree].Radius+35.*BodyScale);
+    Heading=Yaw=(-Outward).Rotation().Yaw;
+    Bucket=APrimalForest::Cell(Pos);
+    Valley->Query(Pos,Nearby);
+    Trips=0;
+    return true;
+}
+
+// Climb on, then follow each limb to its end and on to the next tree. The view
+// turns along the limb gently, the way a player would turn it.
+void APrimalPawn::StepLimbRoute()
+{
+    const int32 Before=LimbUnderfoot;
+    if (LimbUnderfoot!=INDEX_NONE)
+    {
+        // Onwards: out along the first limb, in along the one that it leapt to.
+        const FVector Along=Valley->OnLimb(LimbUnderfoot,Pos).Along;
+        const bool Inwards=Trips>1 && (Along|FRotator(0,Heading,0).Vector())<0.;
+        const double Veer=FMath::FindDeltaAngleDegrees(Yaw,(Inwards?-Along:Along).Rotation().Yaw);
+        Yaw+=FMath::Clamp(Veer,-2.2,2.2);
+    }
+    Advance(1./60,FVector::ForwardVector,false,false);
+    if (LimbUnderfoot!=INDEX_NONE && LimbUnderfoot!=Before) ++Trips;
+}
+
 void APrimalPawn::RunChecks()
 {
     using M=EPrimalMotion;
@@ -1163,6 +1212,57 @@ void APrimalPawn::CaptureReview()
         if (F>=0 && F<Length && F%2==0) Picture(FString::Printf(TEXT("OffGround%d_%04d.png"),OffGround,F/2),false,false);
         if (F==Length+1)
         {
+            UE_LOG(LogTemp,Display,TEXT("PRIMAL REVIEW failures=%d"),Failures);
+            FPlatformMisc::RequestExitWithStatus(false,Failures?1:0);
+        }
+        return;
+    }
+    // Up a trunk near the start, onto a limb and on from tree to tree, seen by
+    // the player's own camera or, with -SideView, from beside the limb.
+    // -LimbRoute=0, 1 or 2 picks the animal. With -LimbRun it takes no
+    // pictures and stores the frame times.
+    int LimbRoute=0;
+    if (FParse::Value(FCommandLine::Get(),TEXT("LimbRoute="),LimbRoute))
+    {
+        constexpr int Length=1200;
+        const bool Timed=FParse::Param(FCommandLine::Get(),TEXT("LimbRun"));
+        const int F=Frame-21;
+        if (Frame==1)
+        {
+            if (!SelectChimp(LimbRoute)) { FPlatformMisc::RequestExitWithStatus(false,1); return; }
+            if (!StartLimbRoute()) { FPlatformMisc::RequestExitWithStatus(false,1); return; }
+            RouteSamples.Reserve(Length+1);
+        }
+        if (Timed && F>=0 && F<=Length)
+            RouteSamples.Add({FPlatformTime::Seconds(),FPlatformTime::ToMilliseconds64(RHIGetGPUFrameCycles()),
+                FPlatformTime::ToMilliseconds64(GGameThreadTime),FPlatformTime::ToMilliseconds64(GRenderThreadTime)});
+        if (F>=0) StepLimbRoute();
+        Camera(1./60);
+        if (FParse::Param(FCommandLine::Get(),TEXT("SideView")))
+        {
+            if (F<=0) Focus=Pos;
+            const FVector Beside=FRotator(0,Heading+68.,0).Vector();
+            const FVector At=Focus+Beside*(460.*BodyScale)+FVector(0,0,95.*BodyScale);
+            View->SetWorldLocationAndRotation(At,(Focus-At).Rotation());
+            View->FieldOfView=55;
+        }
+        if (!Timed && F>=0 && F<Length && F%2==0) Picture(FString::Printf(TEXT("Limb%d_%04d.png"),LimbRoute,F/2),false,false);
+        if (F==Length+1)
+        {
+            if (Timed)
+            {
+                FString Text=TEXT("FrameTime,GPUTime,GameThreadTime,RenderThreadTime\n");
+                const FString Folder=FPaths::ProjectSavedDir()/TEXT("Profiling/Primal");
+                IFileManager::Get().MakeDirectory(*Folder,true);
+                for (int I=1;I<RouteSamples.Num();++I)
+                {
+                    const auto& R=RouteSamples[I];
+                    Text+=FString::Printf(TEXT("%.5f,%.4f,%.4f,%.4f\n"),(R.Tick-RouteSamples[I-1].Tick)*1000.,R.Gpu,R.Game,R.Render);
+                }
+                if (!FFileHelper::SaveStringToFile(Text,*(Folder/TEXT("Limbs.csv")),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)) ++Failures;
+            }
+            UE_LOG(LogTemp,Display,TEXT("PRIMAL limb route: limbs reached=%d, height %.1f m"),Trips,(Pos.Z-Valley->HeightAt(Pos))*.01);
+            if (!Trips) ++Failures;
             UE_LOG(LogTemp,Display,TEXT("PRIMAL REVIEW failures=%d"),Failures);
             FPlatformMisc::RequestExitWithStatus(false,Failures?1:0);
         }

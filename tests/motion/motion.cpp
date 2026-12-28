@@ -196,6 +196,23 @@ int main(int Argc,char** Argv)
     if (What=="measure"){ for (int I=0;I<3;++I) Measure(Spawn(I)); return 0; }
     if (What=="trace") return Trace(Spawn(atoi(Argv[3])),Argv[4]);
     int Failures=0;
+    if (What=="route")
+    {
+        // The filmed route through the canopy, twenty seconds of it.
+        for (int I=0;I<3;++I)
+        {
+            auto* P=Spawn(I);
+            check(P->StartLimbRoute());
+            for (int F=0;F<1200;++F)
+            {
+                const int Was=P->Trips;
+                P->StepLimbRoute(); P->Camera(1./60);
+                if (P->Trips!=Was || F%120==0) std::printf("PRIMAL route %d: frame %d mode %d tree %d limb %d, %.1f m up\n",I,F,int(P->Mode),P->Tree,P->LimbUnderfoot,(P->Pos.Z-P->Valley->HeightAt(P->Pos))*.01);
+            }
+            std::printf("PRIMAL route %d ends in mode %d, %.1f m up, %d limbs\n",I,int(P->Mode),(P->Pos.Z-P->Valley->HeightAt(P->Pos))*.01,P->Trips);
+        }
+        return 0;
+    }
     if (What=="limbs")
     {
         for (int I=0;I<3;++I){ auto* P=Spawn(I); P->RunLimbChecks(); Failures+=P->Failures; }

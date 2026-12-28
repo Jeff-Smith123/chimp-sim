@@ -172,19 +172,21 @@ void APrimalPawn::KeepBalance(FVector Wish,double Dt)
     // Near the end. Look for another limb within one bound, straight on or
     // to the side, and rather one that leads further.
     const FVector Way=Wish.GetSafeNormal2D();
+    // The young one leaps nearly as far as the adults.
+    const double Spring=FMath::Max(BodyScale,.88);
     double Best=1.e9;
     int32 Next=INDEX_NONE;
     FVector Target=FVector::ZeroVector;
-    Valley->LimbsNear(Pos,330.*BodyScale,Around);
+    Valley->LimbsNear(Pos,330.*Spring,Around);
     for (int32 I:Around)
     {
         if (I==LimbUnderfoot) continue;
         for (int K=0;K<4;++K)
         {
-            const auto To=Valley->OnLimb(I,Pos+Way*(40.+75.*K)*BodyScale);
+            const auto To=Valley->OnLimb(I,Pos+Way*(40.+75.*K)*Spring);
             const FVector Gap(To.Middle.X-Pos.X,To.Middle.Y-Pos.Y,To.Top-Pos.Z);
             const double Flat=Gap.Size2D();
-            if (To.Radius<4.5 || Flat<25. || Flat>300.*BodyScale || Gap.Z>85.*BodyScale || Gap.Z<-190.*BodyScale) continue;
+            if (To.Radius<4.5 || Flat<25. || Flat>300.*Spring || Gap.Z>85.*Spring || Gap.Z<-190.*Spring) continue;
             if ((Gap|Way)<.2*Flat || To.Length-To.Travel<30.) continue;
             const double Cost=Flat+1.2*FMath::Abs(Gap.Z)-90.*(Valley->Limbs[I].Tree!=Valley->Limbs[LimbUnderfoot].Tree);
             if (Cost<Best) { Best=Cost; Next=I; Target=FVector(To.Middle.X,To.Middle.Y,To.Top); }

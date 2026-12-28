@@ -203,6 +203,8 @@ private:
     FVector AlongLimb(FVector Wish,double Dt);
     void KeepBalance(FVector Wish,double Dt);
     void RunLimbChecks();
+    bool StartLimbRoute();
+    void StepLimbRoute();
     int32 LimbUnderfoot=INDEX_NONE, LeftLimb=INDEX_NONE, LeapFrom=INDEX_NONE, LeapGoal=INDEX_NONE;
     double EdgeTime=0;
     // The pull from a trunk up onto a limb, see Haul().
@@ -292,6 +294,7 @@ private:
     int32 Frame=0, Failures=0;
     struct FRouteSample { double Tick,Gpu,Game,Render; };
     TArray<FRouteSample> RouteSamples;
+    int Trips=0;
     int32 SwimFrames=0;
     double NoseClearance=0, PeakWet=0, CrownWet=0;
 };
