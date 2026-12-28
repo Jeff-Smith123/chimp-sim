@@ -3,15 +3,15 @@
 // describes the texture that the game fills each frame. The vertices are found
 // by their place in the bind pose, so the meshes need no extra data. Without
 // the game's texture the default one is empty and nothing moves.
-UMaterialExpressionCustom* MuscleField(UMaterial* M,bool Shading)
+UMaterialExpressionCustom* MuscleField(UMaterial* M,bool Shading,bool Before=false)
 {
     static UTexture2D* Blank=nullptr;
     if (!Blank)
     {
         Blank=Asset<UTexture2D>(TEXT("Character/Western/T_Muscles"));
         TArray<FLinearColor> Empty;
-        Empty.Init(FLinearColor(0,0,0,0),PrimalMuscle::Columns*PrimalMuscle::Count);
-        Blank->Source.Init(PrimalMuscle::Columns,PrimalMuscle::Count,1,1,TSF_RGBA32F,reinterpret_cast<const uint8*>(Empty.GetData()));
+        Empty.Init(FLinearColor(0,0,0,0),PrimalMuscle::Columns*PrimalMuscle::Rows);
+        Blank->Source.Init(PrimalMuscle::Columns,PrimalMuscle::Rows,1,1,TSF_RGBA32F,reinterpret_cast<const uint8*>(Empty.GetData()));
         Blank->SRGB=false;
         Blank->CompressionSettings=TC_HDR_F32;
         Blank->MipGenSettings=TMGS_NoMipmaps;
@@ -20,7 +20,7 @@ UMaterialExpressionCustom* MuscleField(UMaterial* M,bool Shading)
         Blank->PostEditChange();
         Save(Blank);
     }
-    const int Y=Shading?2050:2450;
+    const int Y=Shading?2050:Before?2850:2450;
     auto* Map=Node<UMaterialExpressionTextureObjectParameter>(M,-3300,Y);
     Map->ParameterName=TEXT("Muscles");
     Map->Texture=Blank;
@@ -38,15 +38,15 @@ UMaterialExpressionCustom* MuscleField(UMaterial* M,bool Shading)
     Pin("P",Node<UMaterialExpressionPreSkinnedPosition>(M,-3300,Y+130));
     if (Shading) Pin("N",Node<UMaterialExpressionVertexNormalWS>(M,-3300,Y+220));
     // The body is symmetrical, so only one side and the belly can be near.
-    FString Code=FString::Printf(TEXT("const int perSide=%d; const float groove=%.4f, fade=%.4f;\n"),
-        PrimalMuscle::PerSide,PrimalMuscle::Groove,PrimalMuscle::EdgeWidth);
+    FString Code=FString::Printf(TEXT("const int perSide=%d, start=%d; const float groove=%.4f, fade=%.4f;\n"),
+        PrimalMuscle::PerSide,Before?PrimalMuscle::Count:0,PrimalMuscle::Groove,PrimalMuscle::EdgeWidth);
     Code+=TEXT(R"(
         float3 move=0., tilt=0.;
         float hollow=0.;
         int first=P.y>=0. ? 0 : perSide;
         [loop] for (int i=0;i<=perSide;++i)
         {
-            int row=i<perSide ? first+i : 2*perSide;
+            int row=start+(i<perSide ? first+i : 2*perSide);
             float4 centre=Muscles.Load(int3(0,row,0)), axis=Muscles.Load(int3(1,row,0));
             float3 d=P-centre.xyz;
             float along=dot(d,axis.xyz), len=max(1e-6,dot(axis.xyz,axis.xyz)), fat=axis.w*axis.w;
@@ -71,6 +71,14 @@ UMaterialExpressionCustom* MuscleField(UMaterial* M,bool Shading)
     Code+=Shading?TEXT("} return float4(tilt,hollow);"):TEXT("} return move;");
     Field->Code=Code;
     return Field;
+}
+
+UMaterialExpression* MusclePush(UMaterial* M)
+{
+    auto* Frame=Node<UMaterialExpressionPreviousFrameSwitch>(M,-2300,2550);
+    Frame->CurrentFrame.Connect(0,MuscleField(M,false));
+    Frame->PreviousFrame.Connect(0,MuscleField(M,false,true));
+    return Frame;
 }
 
 UMaterialExpressionVertexInterpolator* MuscleLight(UMaterial* M)

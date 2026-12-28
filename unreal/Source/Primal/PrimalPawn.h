@@ -182,13 +182,14 @@ private:
         bool Known=false, Fresh=false;
     };
     FMuscle Muscles[PrimalMuscle::Count];
-    float MuscleMap[PrimalMuscle::Count*PrimalMuscle::Columns*4]={};
+    float MuscleMap[PrimalMuscle::Rows*PrimalMuscle::Columns*4]={};
     double MuscleBreath=0;
     void ResetMuscles();
     void MuscleWork(double (&Work)[PrimalMuscle::Count],double (&Slip)[2]) const;
     void UpdateMuscles(double Dt);
     // Hands the state of the muscles to the coat and skin materials.
     void ShowMuscles();
+    void KeepMuscles();
     void DressMuscles();
     UPROPERTY() TObjectPtr<class UTexture2D> MuscleTexture;
     void WaterTrail();

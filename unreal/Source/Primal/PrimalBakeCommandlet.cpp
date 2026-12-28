@@ -45,6 +45,9 @@ UPrimalBakeCommandlet::UPrimalBakeCommandlet()
 #include "Materials/MaterialExpressionVertexColor.h"
 #include "Materials/MaterialExpressionTextureSample.h"
 #include "Materials/MaterialExpressionTextureObject.h"
+#include "Materials/MaterialExpressionTextureObjectParameter.h"
+#include "Materials/MaterialExpressionPreSkinnedPosition.h"
+#include "Materials/MaterialExpressionPreviousFrameSwitch.h"
 #include "Materials/MaterialExpressionReflectionVectorWS.h"
 #include "Engine/Texture2D.h"
 #include "ImageUtils.h"
@@ -564,7 +567,7 @@ UMaterial* GuardHair(bool Western=false)
         Hook("WidthLength",Shape);
         Hook("Tangent",Node<UMaterialExpressionVertexTangentWS>(M,-1210,1220));
         Hook("Up",Node<UMaterialExpressionVertexNormalWS>(M,-1210,1330));
-        Hook("Muscle",MuscleField(M,false));
+        Hook("Muscle",MusclePush(M));
         Clump->OutputType=CMOT_Float3;
         Clump->Code=TEXT("return Muscle-Weight*(Tangent*WidthLength.x*.43+(Up*.14+float3(0,0,.085))*WidthLength.y);");
         D->WorldPositionOffset.Connect(0,Clump);

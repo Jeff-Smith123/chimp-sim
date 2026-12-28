@@ -304,7 +304,7 @@ UMaterial* WesternSurface(const FString& Variant,bool Eyes)
         In(Density,"Ear",Mask,4);
         In(Density,"Region",Mask);
         D->Opacity.Connect(0,Density);
-        D->WorldPositionOffset.Connect(0,MuscleField(M,false));
+        D->WorldPositionOffset.Connect(0,MusclePush(M));
     }
     M->PostEditChange();
     Save(M);
