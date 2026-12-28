@@ -236,6 +236,8 @@ private:
     // No two steps land quite alike.
     int StepCount=0;
     FVector2D Uneven[4]={};
+    // The compass direction in which each hand and foot was set down.
+    double PadYaw[4]={};
     static double Chance(int Seed);
     bool RestInReview=false;
     TArray<FVector> Bind;

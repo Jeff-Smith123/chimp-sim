@@ -325,7 +325,7 @@ void APrimalPawn::Animate(double Dt,double Travel)
     FVector Hips=Tilt.RotateVector(FVector(Bind[Pelvis].X+Run*(2+2*Gather)+.72*Transfer+.38*Shift,Sway,Height));
     // Rest the rump on the soil behind the heels.
     const FVector SeatAt(Bind[Pelvis].X-13.+.8*Shift,.5*Shift,(ChimpIndex==0?24.:23.)+.4*Breath);
-    Hips=FMath::Lerp(Hips+FVector(Ground*(3.*Surge)+9.*Tall,0,-2.*Tall-9.*Wading*Ground),Tilt.RotateVector(SeatAt),Seat);
+    Hips=FMath::Lerp(Hips+FVector(Ground*(3.*Surge)+9.*Tall,0,-6.*Tall-5.*Wading*Ground),Tilt.RotateVector(SeatAt),Seat);
     const FVector Perch=Mode==EPrimalMotion::Rock?FVector(-22,0,52):FVector(-7,0,61);
     Hips=FMath::Lerp(Hips,Perch+FVector(3.5*Pull-5.*Descend-9.*ClimbPower*(1.-.7*Descend)*(Tree>=0?1.:0.)-14.*Slide-13.*Coil-15.*Perched+.45*Jolt,12.5*Brace+4.*Search+Perched*(2.6*FMath::Sin(Clock*.8)+7.*FreeArm),
         -6.*ClimbAxis.X*Pull+(.62+.5*Perched)*Breath-6.*Perched-Descend*(3.+5.*FMath::Sin(4*PI*(ClimbPhase+.06)))-7.*Slide-10.*Coil+Slide*.8*FMath::Sin(Clock*47.)+Jolt),C);
@@ -364,9 +364,9 @@ void APrimalPawn::Animate(double Dt,double Travel)
     // Lift the neck and point the muzzle forwards to breathe during the
     // stroke. The juvenile has a shorter neck and a more projecting nose.
     const double SurfaceLook=(SwimBlend+.83*Wade*(1.-Wading))*(ChimpIndex==2?.26:.13);
-    Child(Index(TEXT("neck")),Twist(.42*Look)*Bend(Lean*.56-.56*Seat-.42*Tall-.85*C+.6*Nod+.30*Stroll+.07*Walk-SurfaceLook-.40*SwimBlend+
+    Child(Index(TEXT("neck")),Twist(.42*Look)*Bend(Lean*.56-.56*Seat-.42*Tall-.85*C+.6*Nod+.52*Stroll+.13*Walk-SurfaceLook-.40*SwimBlend+
         (Native?-.245*Ground+.117*Walk+.14*Run:.28*Ground+.55*Walk+.38*Run)-.32*PitchCycle));
-    FQuat Gaze=Twist(Look)*Bend(Lean*.29+C*(-.37+.74*Descend+.026*Pull)+Drop*.0065+Nod-.27*Yawn+.30*Stroll+.08*Walk-.79*SurfaceLook-.14*SwimBlend+
+    FQuat Gaze=Twist(Look)*Bend(Lean*.29+C*(-.37+.74*Descend+.026*Pull)+Drop*.0065+Nod-.27*Yawn+.36*Stroll+.10*Walk-.79*SurfaceLook-.14*SwimBlend+
         (Native?-.08*Ground+.09*Walk+.06*Run:.16*Ground+.24*Walk+.12*Run)-.28*PitchCycle);
     // A pause to listen follows the slow head turn. Keep the waterline
     // and climbing poses independent of this small lateral tilt.
@@ -480,6 +480,9 @@ void APrimalPawn::Animate(double Dt,double Travel)
                 Grip=Tilt*Twist(-Side*(Native?.02:.12))*Bend((Native?.01:.16)+ToeRoll+.32*LiftArc-.12*Touching[I]);
             }
         }
+        if (OnGround && !(Front && (Seat>0. || Tall>0.)))
+            Grip=Twist(FMath::DegreesToRadians(FMath::Clamp(FMath::FindDeltaAngleDegrees(Heading,PadYaw[I]),-55.,55.)))*Grip;
+        else PadYaw[I]=Heading;
         Shown[I]=Actor.TransformPosition(Goal);
         if (!Airborne()) AirPad[I]=Goal;
 

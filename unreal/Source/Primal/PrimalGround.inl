@@ -90,6 +90,7 @@ void APrimalPawn::PlantAll()
         Anchors[I]=GetActorTransform().TransformPosition(RestTrack(I,1,0));
         Anchors[I].Z=Valley->HeightAt(Anchors[I])+(Western()?-.32:1.2)*BodyScale;
         Planted[I]=true;
+        PadYaw[I]=Heading;
         Swing[I]=1.;
         Waiting[I]=true;
         Early[I]=false;
@@ -122,6 +123,8 @@ APrimalPawn::FStep APrimalPawn::StepLimb(int I,double Dt,const FStride& Gait,FVe
     // last two. Reading only the last one would drag it for a frame first.
     const double Strain=Overreach[I]+FMath::Max(0.,Overreach[I]-Reached[I]);
     Reached[I]=Overreach[I];
+    // A pad stays as it was set down while the body turns over it.
+    const double Twisted=FMath::Abs(FMath::FindDeltaAngleDegrees(PadYaw[I],Heading));
     if (Planted[I])
     {
         const FVector Held=Actor.InverseTransformPosition(Anchors[I]);
@@ -140,7 +143,7 @@ APrimalPawn::FStep APrimalPawn::StepLimb(int I,double Dt,const FStride& Gait,FVe
             const FVector Stray=Held-Track-Gait.Forward*Reach;
             const double Along=Stray|Gait.Forward;
             const double Beside=(Stray-Gait.Forward*Along).Size2D();
-            const bool Lost=Strain>0. || Beside>19. || FMath::Abs(Along)>42.;
+            const bool Lost=Strain>0. || Beside>19. || Twisted>32. || FMath::Abs(Along)>42.;
             if (!Leave && Lost && (Lifted<2 || Strain>2.)) Leave=Early[I]=true;
         }
         else if (!Seated)
@@ -149,7 +152,7 @@ APrimalPawn::FStep APrimalPawn::StepLimb(int I,double Dt,const FStride& Gait,FVe
             const double Stray=(Held-Track).Size2D();
             const int Diagonal=3-I;
             const bool Free=!Lifted || (Lifted==1 && !Planted[Diagonal]);
-            if (Overreach[I]>1.5 || (Free && Stray>(Lifted?5.5:7.5))) Leave=Early[I]=true;
+            if (Overreach[I]>1.5 || (Free && (Stray>(Lifted?5.5:7.5) || Twisted>14.))) Leave=Early[I]=true;
         }
         if (Leave)
         {
@@ -218,6 +221,7 @@ APrimalPawn::FStep APrimalPawn::StepLimb(int I,double Dt,const FStride& Gait,FVe
         }
     }
     if (Planted[I]) Out.Pad=Actor.InverseTransformPosition(Anchors[I]);
+    else PadYaw[I]+=FMath::FindDeltaAngleDegrees(PadYaw[I],Heading+4.*FMath::Clamp(TurnRate,-3.,3.))*FMath::SmoothStep(.1,.9,Swing[I]);
     LastCycle[I]=T;
 
     // Roll over the knuckles, flex the wrist in recovery and
