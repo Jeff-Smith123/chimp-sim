@@ -514,6 +514,8 @@ bool APrimalPawn::SelectChimp(int Choice)
     BodyScale=Choice==2?.60:Choice==1?.92:1.;
     UE_LOG(LogTemp,Display,TEXT("PRIMAL character %s"),*Selected->GetName());
     Body->SetSkinnedAssetAndUpdate(Selected);
+    FullMesh=Selected;
+    LightMesh=nullptr;
     Body->SetCustomPrimitiveDataFloat(PrimalCoat::LightScaleIndex,Scene.CoatBounce*FMath::Exp2(Valley->DaylightStops));
     SetActorScale3D(FVector(BodyScale));
     Id.Reset();
@@ -554,6 +556,28 @@ bool APrimalPawn::SelectChimp(int Choice)
     ResetMuscles();
     DressMuscles();
     return true;
+}
+
+void APrimalPawn::FindLight()
+{
+    const FString Path=FullMesh->GetPackage()->GetName()+TEXT("_light");
+    if (FPackageName::DoesPackageExist(Path))
+        LightMesh=LoadObject<USkeletalMesh>(nullptr,*(Path+TEXT(".")+FPackageName::GetShortName(Path)));
+    // A light mesh of an older export would twist the animal.
+    if (LightMesh && LightMesh->GetRefSkeleton().GetNum()!=FullMesh->GetRefSkeleton().GetNum()) LightMesh=nullptr;
+    UE_LOG(LogTemp,Display,TEXT("PRIMAL lighter mesh of %s: %s"),*FullMesh->GetName(),LightMesh?TEXT("yes"):TEXT("no"));
+}
+
+void APrimalPawn::DrawLight(bool Light)
+{
+    USkeletalMesh* Wanted=Light && LightMesh?LightMesh:FullMesh;
+    if (!Wanted || Body->GetSkinnedAsset()==Wanted) return;
+    // The materials with their muscles, and the wet patches, stay on the
+    // component. Only the pose has to be put back.
+    TArray<FTransform> Kept=Body->BoneSpaceTransforms;
+    Body->SetSkinnedAssetAndUpdate(Wanted);
+    if (Kept.Num()==Wanted->GetRefSkeleton().GetNum()) Body->BoneSpaceTransforms=MoveTemp(Kept);
+    Body->MarkRefreshTransformDirty();
 }
 
 void APrimalPawn::SetupPlayerInputComponent(UInputComponent* Input)
@@ -671,13 +695,16 @@ void APrimalPawn::SavePhoto()
 void APrimalPawn::Tick(float Dt)
 {
     Super::Tick(Dt);
+    if (Troop) Troop->Detail();
     if (Troop && Troop->ReviewTick(Dt)) return;
     KeepMuscles();
     if (Review)
     {
         CaptureReview();
         // -WithTroop, to film and to time the reviews with the others around.
-        if (Troop) Troop->Play(Dt);
+        // The speed study moves them itself, by the same step every frame.
+        static const bool Timing=FCString::Stristr(FCommandLine::Get(),TEXT("SpeedStudy="))!=nullptr;
+        if (Troop && !Timing) Troop->Play(Dt);
         return;
     }
     auto* PC=Cast<APlayerController>(Controller);

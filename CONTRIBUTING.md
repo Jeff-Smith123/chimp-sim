@@ -23,7 +23,7 @@ The Unreal assets live in unreal/Content/Primal/Character. The Blender files, ri
     .\unreal\Build.ps1 ReviewCharacters
     Select-String 'PRIMAL character|PRIMAL FAIL|PRIMAL REVIEW failures' unreal/Saved/Logs/Primal.log
 
-After installing NumPy, run python tools/western_check.py --dir tests/characters --blink --flex against the committed fixtures. For a new sculpt, use Blender 5.0 and run .\unreal\Build.ps1 Western in a backed-up working copy. This regenerates character assets. Check the new exports in unreal/Intermediate/Western and update tests/characters alongside intentional mesh changes. The Studio action then creates Blender preview scenes under build/RiverStudy/Characters. For the earlier adult only, use Node 22.12+ and run npm ci, npm run check:hips and .\unreal\Build.ps1 Character.
+After installing NumPy, run python tools/western_check.py --dir tests/characters --blink --flex against the committed fixtures. For a new sculpt, use Blender 5.0 and run .\unreal\Build.ps1 Western in a backed-up working copy. This regenerates character assets. Check the new exports in unreal/Intermediate/Western and update tests/characters alongside intentional mesh changes. Then run python tools/chimp_light.py --dir tests/characters (needs meshoptimizer) and .\unreal\Build.ps1 Light, which make the lighter meshes that the other chimps wear from a few metres away. The Studio action then creates Blender preview scenes under build/RiverStudy/Characters. For the earlier adult only, use Node 22.12+ and run npm ci, npm run check:hips and .\unreal\Build.ps1 Character.
 
 ## Current baseline and next milestones
 

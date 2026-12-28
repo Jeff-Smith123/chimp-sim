@@ -3,6 +3,9 @@ place walk 0 0 0
 place limb
 rounds 3
 trial troop_hidden    | shown troop 0
+# The lighter meshes against every hair, which is what the game had before.
+trial troop_full      | primal.TroopDetail=0
+trial troop_light     | primal.TroopDetail=2
 trial troop_shadeless | shadow troop 0
 trial troop_untraced  | traced troop 0
 trial hair_hidden     | hair shown 0
