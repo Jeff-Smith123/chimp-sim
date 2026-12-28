@@ -23,16 +23,16 @@ struct FMuscleShape
 const FMuscleShape MuscleShapes[]={
     {TEXT("upper"),TEXT("fore"),TEXT("upper"),.10,{-2.5,9.,0.},{0,0,0},17,13,{.05,.93,.30},5.2,17,.16,5.2,1.},
     {TEXT("upper"),TEXT("fore"),TEXT("upper"),.50,{-14.,3.,0.},{0,0,0},18,10,{-.90,.44,0},5.6,19,.18,4.8,2.},
-    {TEXT("upper"),TEXT("fore"),TEXT("upper"),.52,{9.,1.5,0.},{0,0,0},14,8.5,{.97,.22,0},5.2,19,.13,5.6,3.},
+    {TEXT("upper"),TEXT("fore"),TEXT("upper"),.52,{9.,1.5,0.},{0,0,0},18.5,9,{.97,.22,0},4.4,19,.13,5.6,1.5},
     {TEXT("fore"),TEXT("hand"),TEXT("fore"),.22,{3.5,5.5,3.5},{0,0,0},14,8,{.42,.80,.42},3.6,17,.07,7.,1.5},
     {TEXT("fore"),TEXT("hand"),TEXT("fore"),.30,{-4.5,1.5,-4.5},{0,0,0},14,8,{-.62,.48,-.62},3.8,17,.09,6.6,1.5},
     {TEXT("thorax"),nullptr,TEXT("thorax"),0,{16.,13.,-17.},{.1,.94,.33},14,10,{.38,.10,-.92},4.6,0,.30,4.4,0.},
     {TEXT("thorax"),nullptr,TEXT("thorax"),0,{-13.,23.,-9.},{-.88,-.12,-.46},21,13,{-.12,.93,.34},4.2,6,.25,4.6,0.},
-    {TEXT("thorax"),nullptr,TEXT("thorax"),0,{3.,15.,16.},{-.40,-.72,.56},19,10.5,{-.05,.28,.96},4.6,.5,.10,6.5,0.},
+    {TEXT("thorax"),nullptr,TEXT("thorax"),0,{-3.,13.5,16.5},{-.95,.26,-.14},21,9,{0,.25,.97},4.4,.5,.10,6.5,0.},
     {TEXT("neck"),nullptr,TEXT("thorax"),0,{-2.,8.,17.},{.95,-.25,0.},15,7.5,{.05,.45,.89},3.2,.5,.15,5.8,0.},
     {TEXT("lumbar"),nullptr,TEXT("lumbar"),0,{2.,7.,14.},{.96,0.,.26},21,7,{0,.22,.97},2.8,0,.15,5.8,0.},
-    {TEXT("hips"),nullptr,TEXT("hips"),0,{-8.,16.,-2.},{.35,.15,-.92},16,13.5,{-.72,.64,.26},5.4,2,.32,3.9,0.},
-    {TEXT("thigh"),TEXT("shank"),TEXT("thigh"),.50,{8.5,1.5,6.},{0,0,0},18,10,{.78,.28,.55},5.4,7,.19,4.4,2.},
+    {TEXT("hips"),nullptr,TEXT("hips"),0,{-8.,16.,-2.},{.35,.15,-.92},20,14.5,{-.72,.64,.26},4.6,2,.32,3.9,0.},
+    {TEXT("thigh"),TEXT("shank"),TEXT("thigh"),.50,{8.5,1.5,6.},{0,0,0},21,10.5,{.78,.28,.55},4.6,7,.19,4.4,2.},
     {TEXT("thigh"),TEXT("shank"),TEXT("thigh"),.42,{-.5,9.5,2.},{0,0,0},16,9,{.10,.98,.12},4.2,9,.17,4.6,1.5},
     {TEXT("thigh"),TEXT("shank"),TEXT("thigh"),.40,{-9.5,2.,-6.5},{0,0,0},15,9,{-.80,.30,-.52},5.2,7,.19,4.2,2.},
     {TEXT("shank"),TEXT("foot"),TEXT("shank"),.40,{-5.5,.5,4.},{0,0,0},12.5,7.5,{-.76,.24,.60},4.4,7,.10,5.4,2.},
@@ -178,16 +178,19 @@ void APrimalPawn::UpdateMuscles(double Dt)
         }
         const double Rest=Tissue?0.:.28;
         double Swell=Shape.Peak*(Tissue?Pant*Belch:Build*(Rest+(1.-Rest)*State.Tone));
-        FVector Centre=State.Centre-State.Axis*(Shape.Ride*State.Tone);
+        FVector Centre=State.Centre-State.Axis*(Shape.Ride*State.Tone), Axis=State.Axis;
         if (Kind==Scapula)
         {
             // The blade swings about the shoulder, its top edge moving back as
             // the arm reaches forward, and rises between the ribs and the skin
             // while the chest hangs from it.
-            Centre+=FVector(-6.5*Slip[M/PerSide],0,0);
+            const double Glide=Slip[M/PerSide];
+            Centre+=FVector(-6.5*Glide,0,0);
+            // Its lower corner swings out to the side under a raised arm.
+            Axis=(Axis+FVector(0,(M<PerSide?.45:-.45)*FMath::Max(0.,Glide),0)).GetSafeNormal();
         }
         const FVector Push=(Turn.RotateVector(State.Out)*Swell+State.Sway*(Tissue?Belch:1.))*BodyScale;
-        const FVector Axis=State.Axis/Shape.Half;
+        Axis/=Shape.Half;
         const FQuat Q=Turn.GetNormalized();
         const double Row[]={Centre.X,Centre.Y,Centre.Z,Shape.Edge, Axis.X,Axis.Y,Axis.Z,1./Shape.Radius,
                             Push.X,Push.Y,Push.Z,BodyScale, Q.X,Q.Y,Q.Z,Q.W};

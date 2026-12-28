@@ -104,6 +104,16 @@ static void Dress(FStudio& S,APrimalPawn* P,const std::string& View,bool Flesh)
     const FVector Up[]={FVector(0,0,1),FVector(0,0,1),FVector(0,0,1)}; const float None[6]={};
     for (int X=GX-8;X<GX+8;++X) for (int Y=GY-8;Y<GY+8;++Y)
     { const FVector Q[]={At(X,Y),At(X+1,Y),At(X+1,Y+1),At(X,Y),At(X+1,Y+1),At(X,Y+1)}; S.Tri(Q,Up,None,2); S.Tri(Q+3,Up,None,2); }
+    for (int I:P->Nearby)
+    {
+        const auto& T=P->Valley->Trees[I]; if (T.Radius>400) continue;
+        { FVector D=P->Pos-S.Eye; D.Z=0; FVector G=T.Base-S.Eye; G.Z=0; const double A=(G|D)/D.Size(); if (A>-T.Radius && A<D.Size()+T.Radius && std::abs((G^D).Z)/D.Size()<T.Radius+60) continue; }
+        for (int A=0;A<32;++A)
+        {
+            auto E=[&](int B,double H,FVector& M){ M=FRotator(0,B*11.25,0).Vector(); return T.Base+M*T.Radius+FVector(0,0,H); };
+            FVector M[6]; const FVector Q[]={E(A,-50,M[0]),E(A+1,-50,M[1]),E(A+1,900,M[2]),E(A,-50,M[3]),E(A+1,900,M[4]),E(A,900,M[5])}; const float Bark[]={2,1,2,1,2,1}; S.Tri(Q,M,Bark,0); S.Tri(Q+3,M+3,Bark,0);
+        }
+    }
     auto& B=Whole(P->ChimpIndex);
     for (int Layer=0;Layer<2;++Layer)
     {
