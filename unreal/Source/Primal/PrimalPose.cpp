@@ -149,6 +149,10 @@ void APrimalPawn::ClimbContacts(double Dt)
     }
 }
 
+// Extra height in cm of the second and third toe joint over the tip's pad.
+// Lower is flatter, too low pushes the skin of the thicker joints into the soil.
+static constexpr double ToeRest[]={.7,.25};
+
 void APrimalPawn::Animate(double Dt,double Travel)
 {
     Clock+=Dt;
@@ -697,7 +701,7 @@ void APrimalPawn::Animate(double Dt,double Travel)
                 const FVector Root=Pose[Base].GetLocation();
                 const FVector Axis=FVector::UpVector^Arm.GetSafeNormal2D();
                 const double Length=FMath::Max(4.,Arm.Size2D());
-                double LiftOff,Touch,Drop=.25;
+                double LiftOff,Touch,Dip=.25,Rest=0.;
                 if (Tree>=0)
                 {
                     LiftOff=12.*Holds[I].Reach;
@@ -714,7 +718,8 @@ void APrimalPawn::Animate(double Dt,double Travel)
                     const double Still=1.-FMath::SmoothStep(4.,38.,Speed.Size2D());
                     Touch=Ground*(1.-FMath::SmoothStep(.15+4.*Still,4.+5.*Still,LiftOff));
                     LiftOff*=1.-Still;
-                    Drop+=.45*Still;
+                    Dip+=.45*Still;
+                    Rest=Still;
                 }
                 if (Touch<=0.) continue;
                 double Flex=0.;
@@ -728,12 +733,39 @@ void APrimalPawn::Animate(double Dt,double Travel)
                         Gap=Relative.Size2D()-Valley->BarkRadius(Tree,Relative.GetSafeNormal2D(),Pt.Z);
                     }
                     else Gap=Pt.Z-Valley->HeightAt(Pt);
-                    Flex=FMath::Clamp(Flex+(Gap/BodyScale-LiftOff)/Length,-.25,Drop);
+                    Flex=FMath::Clamp(Flex+(Gap/BodyScale-LiftOff)/Length,-.25,Dip);
                 }
-                const FQuat Q=Sole*FQuat(Axis,Flex*Touch);
-                Child(Base,Q);
-                Child(Middle,Q);
-                Child(Tip,Q);
+                double Flexes[]={Flex,Flex,Flex};
+                if (Rest>0.)
+                {
+                    // One stiff toe only reaches the soil with its tip and
+                    // stays arched behind it. At rest, lay the joints down
+                    // one after another, about a toe's radius above the soil.
+                    const double Radius=FMath::Max(0.,-Pad.Value.Z);
+                    const FVector Arms[]={Bind[Middle]-Bind[Base],Bind[Tip]-Bind[Middle],Pad.Value};
+                    const double Above[]={Radius+ToeRest[0],Radius+ToeRest[1],0.};
+                    FVector From=Root;
+                    double Last=0.;
+                    for (int J=0;J<3;++J)
+                    {
+                        double Lay=Last;
+                        const double Reach=FMath::Max(1.,Arms[J].Size2D());
+                        for (int Pass=0;Pass<4;++Pass)
+                        {
+                            const FVector Pt=Actor.TransformPosition(From+(Sole*FQuat(Axis,Lay)).RotateVector(Arms[J]));
+                            Lay+=((Pt.Z-Valley->HeightAt(Pt))/BodyScale-Above[J])/Reach;
+                            // The joints behind the first only straighten or
+                            // curl as far as a real toe does.
+                            Lay=J?FMath::Clamp(Lay,Last-.75,Last+.35):FMath::Clamp(Lay,-.25,.85);
+                        }
+                        From+=(Sole*FQuat(Axis,Lay)).RotateVector(Arms[J]);
+                        Flexes[J]=FMath::Lerp(Flex,Lay,Rest);
+                        Last=Lay;
+                    }
+                }
+                Child(Base,Sole*FQuat(Axis,Flexes[0]*Touch));
+                Child(Middle,Sole*FQuat(Axis,Flexes[1]*Touch));
+                Child(Tip,Sole*FQuat(Axis,Flexes[2]*Touch));
             }
         }
     }
