@@ -39,9 +39,22 @@ bool IsTree(const FString& Name)
 }
 bool IsGroveLeaf(const FString& Name)
 {
-    for (auto* Plant:LeafNames)
-        if (FString(Plant).EndsWith(TEXT("_leaves")) && Name.StartsWith(Plant)) return true;
+    for (auto* Plant:LeafNames) if (Name.StartsWith(Plant)) return true;
     return false;
+}
+
+// How far off a low plant is drawn, in cm, by the name of its mesh or its
+// material. Its material fades it out over the last third of that, so that
+// nothing pops up out of the soil ahead of the player.
+float PlantReach(const FString& Name)
+{
+    static const TPair<const TCHAR*,float> Kinds[]={
+        {TEXT("Undergrowth"),2400.f},{TEXT("shoot"),2400.f},{TEXT("tuft"),2400.f},{TEXT("grass"),2400.f},
+        {TEXT("Litter"),2200.f},{TEXT("litter"),2200.f},{TEXT("duff"),2200.f},
+        {TEXT("fern_02"),4200.f},{TEXT("nettle_plant"),3400.f},{TEXT("periwinkle_plant"),3400.f},{TEXT("shrub_sorrel_01"),1900.f},
+        {TEXT("calathea_orbifolia_01_leaves"),4400.f},{TEXT("anthurium_botany_01_leaves"),4400.f},{TEXT("shrub_01_leaves"),6000.f}};
+    for (const auto& Kind:Kinds) if (Name.Equals(Kind.Key,ESearchCase::CaseSensitive)) return Kind.Value;
+    return 0.f;
 }
 
 UTexture2D* ValleyTexture(FString Name,bool Normal=false)
@@ -115,7 +128,8 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
     const bool Bark=Name==TEXT("Bark") || Branches || Buttress, Rock=Name==TEXT("Stone");
     const bool Tree=IsTree(Name), GroveLeaf=IsGroveLeaf(Name);
     const bool LeafScan=IsLeafScan(Name), SolidScan=IsSolidScan(Name);
-    const bool Leaves=LeafScan || Name==TEXT("Greenery") || Name==TEXT("Litter");
+    const bool Loose=Name==TEXT("Litter");
+    const bool Leaves=LeafScan || Name==TEXT("Greenery") || Name==TEXT("Undergrowth") || Loose;
     auto* M=Asset<UMaterial>(TEXT("Materials/M_")+Name);
     M->SetUsageByFlag(MATUSAGE_InstancedStaticMeshes,!Ground && !Water);
     // The commandlet runs without a viewport. Persist the shader usage
@@ -585,7 +599,7 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
         M->BlendMode=BLEND_Masked;
         M->OpacityMaskClipValue=.32f;
         Input(Color,"Blade",Atlas);
-        Color->Code=Name==TEXT("Litter")?TEXT("return Blade.g*Tint*float3(.96,.65,.39);"):
+        Color->Code=Loose?TEXT("return Blade.g*Tint*float3(.96,.65,.39);"):
             TEXT("float var=.73+.23*sin(dot(Point.xy,float2(.024,.035))+Point.z*.011);return Blade*Tint*float3(1.10,1.24,.62)*var;");
         D->Normal.Connect(0,Map(LeafScan?Name:FString(TEXT("BotanyNormals")),UV,true));
         if (LeafScan)
@@ -601,23 +615,28 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
         }
         // Feather the line of sight instead of carving a cylinder through every
         // spray. Keep the distant canopy mask and its shadow coverage intact.
-        auto* Clip=Code(-330,280,
+        auto* Clip=Code(-330,280,*(FString::Printf(TEXT("const float Far=%.0f;"),PlantReach(Name))+
+            TEXT("float2 pixel=floor(Parameters.SvPosition.xy)+View.StateFrameIndexMod8*5.588238;")
+            TEXT("float threshold=frac(52.982*frac(dot(pixel,float2(.06711056,.00583715))));")
+            TEXT("float3 d=Point.xyz-EyePos.xyz;")
+            // Each plant has its own distance, and shadows never fade: the
+            // cached ones would keep the holes when the player comes closer.
+            TEXT("float gone=Far>0.&&!GetShadowReplaceState()?smoothstep(Far*.62,Far*.92,length(d)+(Age-.5)*Far*.14):0.;float seen=gone>threshold?0.:Mask;")
             TEXT("float3 ray=ActorPos.xyz+float3(0,0,72)-EyePos.xyz;float len=max(1.,length(ray));")
-            TEXT("float3 d=Point.xyz-EyePos.xyz;float z=dot(d,ray/len);float lift=ActorPos.w;")
-            TEXT("if(len>=1150 || z<0 || z>len+65) return Mask;")
+            TEXT("float z=dot(d,ray/len);float lift=ActorPos.w;")
+            TEXT("if(len>=1150 || z<0 || z>len+65) return seen;")
             TEXT("float r=length(d-ray*z/len);float end=len-7+lift*40;")
             TEXT("float width=48+16*z/len+lift*38;")
             TEXT("float fade=(1.-smoothstep(width,width+44+lift*27,r))*(1.-smoothstep(end-19,end+28,z));")
             TEXT("fade=max(fade,1.-smoothstep(30.,116.,length(d)));")
-            TEXT("float2 pixel=floor(Parameters.SvPosition.xy)+View.StateFrameIndexMod8*5.588238;")
-            TEXT("float threshold=frac(52.982*frac(dot(pixel,float2(.06711056,.00583715))));")
-            TEXT("return fade>threshold?0.:Mask;"),CMOT_Float1);
+            TEXT("return fade>threshold?0.:seen;")),CMOT_Float1);
+        Input(Clip,"Age",Variation);
         Input(Clip,"Mask",Atlas,4);
         Input(Clip,"Point",Point);
         Input(Clip,"ActorPos",ActorPos);
         Input(Clip,"EyePos",Node<UMaterialExpressionCameraPositionWS>(M,-1350,920));
         D->OpacityMask.Connect(0,Clip);
-        if (Name!=TEXT("Litter"))
+        if (!Loose)
         {
             M->SetShadingModel(MSM_TwoSidedFoliage);
             // Leaves pass about as much yellow-green light as they reflect.
@@ -795,6 +814,8 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
             if (Wet) Input(Cover,"Wet",Wet);
             else Cover->Code=TEXT("const float Wet=0.;")+Cover->Code;
         }
+        else if (Loose)
+            Cover=Code(-560,3100,*(FString(Height)+TEXT("return float3(.20*inside,0.,lerp(1.,lerp(.72,1.,smoothstep(0.,4.,above)),inside));")));
         else if (Fallen)
             Cover=Code(-560,3100,*(FString(Height)+TEXT("return float3(.34*inside,0.,1.);")));
         else if (Plant)
@@ -830,15 +851,15 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
         }
         // Pull is the share of a common hue, Flat the loss of contrast
         // around one middle value.
-        const float Mid=Plant?.078f:.060f;
-        const float Pull=Form?.12f:Ground?.30f:Plant?.48f:Bark?.42f:.52f;
-        const float Flat=Form?.10f:Ground?.16f:Plant?.34f:Bark?.12f:SolidScan || Rock?.14f:.30f;
+        const float Mid=Plant && !Loose?.078f:.060f;
+        const float Pull=Form?.12f:Ground || Loose?.30f:Plant?.48f:Bark?.42f:.52f;
+        const float Flat=Form?.10f:Ground || Loose?.16f:Plant?.34f:Bark?.12f:SolidScan || Rock?.14f:.30f;
         FString Shared=FString::Printf(TEXT("const float Mid=%.3f,Pull=%.2f,Flat=%.2f;"),Mid,Pull,Flat);
         Shared+=TEXT("float3 c=max(Albedo,0.);float green=")+FString(Plant?TEXT("saturate(.4+5.*(c.g-c.r)/(c.g+c.r+.001))"):Solid?TEXT("Cover.g"):TEXT("0."))+TEXT(";");
-        if (Rain) Shared+=Solid?TEXT("c*=lerp(1.,.58,Rain);"):Fallen?TEXT("c*=lerp(1.,.62,Rain);"):TEXT("c*=lerp(1.,.88,Rain);");
+        if (Rain) Shared+=Solid?TEXT("c*=lerp(1.,.58,Rain);"):Fallen || Loose?TEXT("c*=lerp(1.,.62,Rain);"):TEXT("c*=lerp(1.,.88,Rain);");
         // Low leaves live in shade and are deep green. In a sun patch they
         // still have to stay short of white.
-        if (Plant) Shared+=Tree?TEXT("c*=.9;"):TEXT("c*=.72;");
+        if (Plant && !Loose) Shared+=Tree?TEXT("c*=.9;"):TEXT("c*=.72;");
         // Shoots and sticks are bare young bark, still darker than a leaf.
         if (Twig) Shared+=TEXT("c*=.66;");
         if (Solid) Shared+=TEXT("c=lerp(c,Cushion*float3(.35,.41,.22),Cover.g);");
@@ -849,6 +870,8 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
             TEXT("c*=lerp(float3(1.09,1.02,.90),float3(.77,.90,.79),Land.b);");
         // Damp humus is darker than the scans, most of all in a sun patch.
         if (Ground) Shared+=TEXT("c*=float3(.60,.57,.52)*(1.-.42*smoothstep(.2,.75,1.-saturate(Open)));");
+        // Dead leaves on top of the floor are a little drier than those in it.
+        if (Loose) Shared+=TEXT("c*=float3(.70,.65,.57);");
         Shared+=Cover?TEXT("return c*Cover.b;"):TEXT("return c;");
         auto* Seat=Code(-150,-330,*Shared);
         Input(Seat,"Albedo",Color);
@@ -868,7 +891,7 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
             auto* Matte=Code(-120,60,*((Old?FString():FString::Printf(TEXT("const float Under=%.3f;"),D->Roughness.Constant))+
                 TEXT("float dry=Under;")+
                 (Solid?TEXT("return lerp(lerp(dry,.33,Rain*.85),.86,max(Cover.r,Cover.g)*.9);"):
-                    Fallen?TEXT("return lerp(lerp(max(dry,.62),.50,Rain),.90,Cover.r);"):TEXT("return lerp(lerp(dry,.35,Rain),.86,Cover.r);"))),CMOT_Float1);
+                    Fallen || Loose?TEXT("return lerp(lerp(max(dry,.62),.50,Rain),.90,Cover.r);"):TEXT("return lerp(lerp(dry,.35,Rain),.86,Cover.r);"))),CMOT_Float1);
             if (Old) Input(Matte,"Under",Old,D->Roughness.OutputIndex);
             Input(Matte,"Rain",Rain);
             Input(Matte,"Cover",Cover);
@@ -876,7 +899,7 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
             D->Roughness.Connect(0,Matte);
             if (Film)
             {
-                auto* Gloss=Code(-120,240,Fallen?TEXT("return lerp(.05,.17,Rain);"):TEXT("return lerp(.20,.30,Rain);"),CMOT_Float1);
+                auto* Gloss=Code(-120,240,Fallen || Loose?TEXT("return lerp(.05,.17,Rain);"):TEXT("return lerp(.20,.30,Rain);"),CMOT_Float1);
                 Input(Gloss,"Rain",Rain);
                 D->Specular.UseConstant=false;
                 D->Specular.Connect(0,Gloss);

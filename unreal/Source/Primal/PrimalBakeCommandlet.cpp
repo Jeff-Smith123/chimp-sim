@@ -1030,6 +1030,7 @@ void Populate(UWorld* World)
     AddContactFields(Forest->Interaction);
     auto* Ground=ValleyMaterial(TEXT("ForestFloor"),Forest->Interaction);
     auto* Foliage=ValleyMaterial(TEXT("Greenery"),Forest->Interaction);
+    auto* Undergrowth=ValleyMaterial(TEXT("Undergrowth"),Forest->Interaction);
     auto* Limbs=ValleyMaterial(TEXT("Branches"),Forest->Interaction);
     auto* Litter=ValleyMaterial(TEXT("Litter"),Forest->Interaction);
     auto* Bark=ValleyMaterial(TEXT("Bark"),Forest->Interaction);
@@ -1074,7 +1075,8 @@ void Populate(UWorld* World)
         else if (Wood) Surface=Bark;
         else if (Kind==TEXT("limb") || Sapling) Surface=Limbs;
         else if (Kind==TEXT("stone") || Ridge) Surface=Stone;
-        else if (Kind==TEXT("litter")) Surface=Litter;
+        else if (Kind==TEXT("litter") || Kind==TEXT("duff")) Surface=Litter;
+        else if (Kind==TEXT("shoot") || Kind==TEXT("tuft") || Kind==TEXT("grass")) Surface=Undergrowth;
         UMaterial* Scan=Scans.FindRef(Kind);
         if (Scan) Surface=Scan;
         const bool PlantScan=IsLeafScan(Kind);
@@ -1085,27 +1087,25 @@ void Populate(UWorld* World)
         auto* C=NewObject<UHierarchicalInstancedStaticMeshComponent>(Forest,*Label,RF_Transactional);
         C->InstancingRandomSeed=Forest->Seed+I*7919;
         bool Tall=Kind==TEXT("trunk") || Kind==TEXT("limb");
-        bool Fine=Kind==TEXT("shoot") || Kind==TEXT("tuft") || Kind==TEXT("litter") || Kind==TEXT("grass");
+        bool Fine=Surface==Undergrowth || Surface==Litter;
         C->SetCastShadow(!Fine && !Ridge);
         const bool Blade=Kind==TEXT("figleaf");
         C->bAffectDistanceFieldLighting=Solid && !Blade && !GroveLeaf && !(Woody && Kind.EndsWith(TEXT("_branch"))) && Kind!=TEXT("figfall") &&
             Kind!=TEXT("figform") && Kind!=TEXT("figtwig");
-        if (Surface==Foliage || PlantScan || Blade)
+        if (Surface==Foliage || Surface==Undergrowth || PlantScan || Blade)
         {
             // A few cm of wind movement should not redraw the entire
             // shadow atlas. Keep close brush responsive to the player.
             C->SetWorldPositionOffsetDisableDistance(Woody?5600:2400);
             C->ShadowCacheInvalidationBehavior=EShadowCacheInvalidationBehavior::Rigid;
         }
-        int Range=Tall?21500:Fine?2100:3380;
+        int Range=Tall?21500:3380;
         if (Scan) Range=8500;
-        if (PlantScan) Range=Kind==TEXT("fern_02")?2650:Kind==TEXT("shrub_sorrel_01")?960:1630;
         if (Kind==TEXT("dry_branches_medium_01")) Range=2250;
-        if (GroveLeaf) Range=Kind==TEXT("shrub_01_leaves")?4950:3380;
         if (Kind.StartsWith(TEXT("pachira"))) Range=6200;
         // A crown never outlives the trunk that carries it.
         if (Woody || Kind==TEXT("trunk")) Range=62000;
-        if (Kind==TEXT("litter")) Range=1350;
+        if (const float Far=PlantReach(Kind)) Range=FMath::RoundToInt(Far);
         if (Sapling || Kind==TEXT("palm")) Range=6200;
         if (Ridge) Range=0;
         if (Kind.StartsWith(TEXT("fig"))) Range=Kind==TEXT("figwood")?9800:5300;
@@ -1245,7 +1245,7 @@ int32 UPrimalBakeCommandlet::Main(const FString& Params)
         if (!Fields) return 1;
         PrimalBake::AddContactFields(Fields);
         for (const TCHAR* Key:{TEXT("ForestFloor"),TEXT("River"),TEXT("Bark"),TEXT("Branches"),
-                               TEXT("Greenery"),TEXT("Stone"),TEXT("Litter")})
+                               TEXT("Greenery"),TEXT("Undergrowth"),TEXT("Stone"),TEXT("Litter")})
             PrimalBake::ValleyMaterial(Key,Fields);
         for (const TCHAR* Key:PrimalBake::ScanNames) PrimalBake::ValleyMaterial(Key,Fields);
         for (const TCHAR* Key:PrimalBake::LeafNames) PrimalBake::ValleyMaterial(Key,Fields);
