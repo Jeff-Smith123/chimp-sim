@@ -8,7 +8,8 @@ void APrimalPawn::ResetPlayer()
     Pos=Valley->Spawn;
     Focus=Pos+FVector(0,0,80*BodyScale);
     Heading=Yaw=Time=Phase=Lift=Cooldown=Recovery=Landing=BodyCompression=Gallop=Bank=PreviousSpeed=Braking=0;
-    Pitch=6.5;
+    // High enough to see the low-hung head over the shoulders while walking.
+    Pitch=13;
     Boom=Zoom=389;
     Energy=1;
     ClimbAxis=ClimbTravel=FVector2D::ZeroVector;
