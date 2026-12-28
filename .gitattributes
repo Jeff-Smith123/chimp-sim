@@ -5,3 +5,4 @@
 *.blend binary
 *.npz binary
 *.fbx binary
+*.bat -text
