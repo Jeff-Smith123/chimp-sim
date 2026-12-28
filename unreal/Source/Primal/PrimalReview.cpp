@@ -1559,6 +1559,8 @@ void APrimalPawn::CaptureReview()
             View->SetWorldLocationAndRotation(At,(Aim-At).Rotation());
             View->FieldOfView=45+6*T;
         }
+        // Camera() focused for the play view, not for this one.
+        FollowFocus();
         const bool Sample=F==50 || F==55 || F==80 || F==100 || F==190 || F==193 || F==223 || F==225;
         if (F>=0 && F<324 && (Sample || !FParse::Param(FCommandLine::Get(),TEXT("SampleGait"))))
             Picture(FString::Printf(TEXT("%s%04d.png"),Portrait?TEXT("Coat"):Rear?TEXT("Rear"):TEXT("Gait"),F),false,false);
