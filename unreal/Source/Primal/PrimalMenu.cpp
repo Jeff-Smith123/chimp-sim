@@ -1,6 +1,7 @@
 // The start screen, the menus and the display during play. The pawn holds the
 // state and handles input. The widget only draws, from the same row layout that
 // the mouse is tested against. There are no widget assets to bake.
+#include "PrimalMenu.h"
 #include "PrimalPawn.h"
 #include "PrimalForest.h"
 #include "Brushes/SlateColorBrush.h"
@@ -43,7 +44,7 @@ const FLinearColor White=Ink(255,255,255), Paper=Ink(241,244,238), Quiet=Ink(196
 // and shrinks on a narrow window so that a page always fits.
 double Unit(double Width,double Height)
 {
-    return FMath::Max(.05,FMath::Min(Height/1080.,Width/1500.));
+    return FMath::Max(.05,FMath::Min(Height/1080.,Width/1700.));
 }
 
 struct FKeyHint
@@ -173,13 +174,13 @@ private:
             X-=Wide*Align;
             for (const auto& Each:List) X+=Hint(Each,X,Y,Edge)+36;
         }
-        void Scrim(float Dark,float Reach) const
+        // Dark behind the text as far as Edge, a share of the width, then clear.
+        void Scrim(float Edge) const
         {
-            const TPair<float,float> Points[]={{0,1},{.32f,.82f},{.62f,.42f},{1,0}};
+            const TPair<float,float> Points[]={{0,.93f},{Edge,.78f},{Edge+.16f,.38f},{Edge+.38f,0},{FMath::Max(1.f,Edge+.4f),0}};
             TArray<FSlateGradientStop> Stops;
             for (const auto& Point:Points)
-                Stops.Emplace(FVector2D(Point.Key*Reach*W,0),Fade(Ink(7,11,8,Point.Value*Dark)));
-            if (Reach<1) Stops.Emplace(FVector2D(W,0),Fade(Ink(7,11,8,0)));
+                Stops.Emplace(FVector2D(Point.Key*W,0),Fade(Ink(7,11,8,Point.Value)));
             FSlateDrawElement::MakeGradient(Out,Layer,At(0,0,W,H),Stops,Orient_Vertical,ESlateDrawEffect::None);
         }
     };
@@ -188,7 +189,7 @@ private:
     {
         const auto& UI=P.UI;
         const bool Wide=UI.Page==EPage::Controls;
-        D.Scrim(Wide?.95f:.90f,Wide?1.25f:.68f);
+        D.Scrim(Wide?.92f:UI.Page==EPage::Settings?(Left+RowWidth)/D.W:.25f);
         ++D.Layer;
         D.A=FMath::SmoothStep(0.,.16,UI.PageAge);
         if (UI.Page==EPage::Title)
@@ -223,8 +224,8 @@ private:
             D.Text(Row.Label,X+24,Y,Medium,31,On?White:Quiet);
             const float Middle=X+Span.X-190;
             D.Text(Row.Value,Middle,Y,On?Bold:Medium,31,On?White:Paper,.5f);
-            D.Text(TEXT("\x25C0"),Middle-160,Y,Medium,22,On?Leaf:Quiet,.5f);
-            D.Text(TEXT("\x25B6"),Middle+160,Y,Medium,22,On?Leaf:Quiet,.5f);
+            D.Text(TEXT("\x25C0"),Middle-160,Y,Medium,38,On?Leaf:Quiet,.5f);
+            D.Text(TEXT("\x25B6"),Middle+160,Y,Medium,38,On?Leaf:Quiet,.5f);
         }
         if (UI.Page==EPage::Settings || UI.Page==EPage::Chimp)
         {
@@ -235,7 +236,7 @@ private:
         if (Wide) PaintControls(D);
         TArray<FKeyHint> Foot;
         if (UI.Page==EPage::Settings) Foot.Add({{TEXT("\x2190"),TEXT("\x2192")},TEXT("Change")});
-        else if (!Wide) Foot.Add({{TEXT("\x2191"),TEXT("\x2193")},TEXT("Choose")});
+        if (!Wide) Foot.Add({{TEXT("\x2191"),TEXT("\x2193")},TEXT("Choose")});
         if (UI.Page!=EPage::Settings && !Wide) Foot.Add({{TEXT("Enter")},TEXT("Select")});
         if (UI.Page!=EPage::Title) Foot.Add({{TEXT("Esc")},UI.Page==EPage::Pause?TEXT("Resume"):TEXT("Back")});
         D.Hints(Foot,Left+24,D.H-76,0,0);
@@ -244,7 +245,7 @@ private:
     static void PaintControls(FBrush& D)
     {
         struct FGroup { const TCHAR* Name; TArray<FKeyHint> Keys; };
-        static const TArray<FGroup> Columns[2]={
+        static const TArray<FGroup> Columns[3]={
             {
                 {TEXT("On the ground"),{{{TEXT("W"),TEXT("A"),TEXT("S"),TEXT("D")},TEXT("Move")},{{TEXT("Shift")},TEXT("Sprint")},
                     {{TEXT("Space")},TEXT("Jump")},{{TEXT("Mouse")},TEXT("Look around")},{{TEXT("Wheel")},TEXT("Closer or further")}}},
@@ -252,14 +253,16 @@ private:
                     {{TEXT("A"),TEXT("D")},TEXT("Around the trunk")},{{TEXT("Shift")},TEXT("Climb faster")},{{TEXT("Space")},TEXT("Push off")}}}
             },{
                 {TEXT("Any time"),{{{TEXT("T")},TEXT("Change the look")},{{TEXT("F6")},TEXT("Photo mode")},{{TEXT("F9")},TEXT("Fly over the forest")},
-                    {{TEXT("F11")},TEXT("Full screen")},{{TEXT("Esc")},TEXT("Menu")}}},
+                    {{TEXT("F11")},TEXT("Full screen")},{{TEXT("Esc")},TEXT("Menu")}}}
+            },{
                 {TEXT("Photo mode"),{{{TEXT("W"),TEXT("A"),TEXT("S"),TEXT("D")},TEXT("Move the camera")},{{TEXT("Q"),TEXT("E")},TEXT("Lower and raise")},
                     {{TEXT("Wheel")},TEXT("Zoom the lens")},{{TEXT("1"),TEXT("2"),TEXT("3")},TEXT("85, 135 or 200 mm lens")},
-                    {{TEXT("Right mouse")},TEXT("Aim")},{{TEXT("R")},TEXT("Centre again")}}}
+                    {{TEXT("Right mouse")},TEXT("Aim")},{{TEXT("R")},TEXT("Centre again")},{{TEXT("F")},TEXT("Focus on or off")},{{TEXT("V")},TEXT("Background blur")},
+                    {{TEXT("Z"),TEXT("X")},TEXT("Darker or brighter")},{{TEXT("H")},TEXT("Hide the display")},{{TEXT("F7")},TEXT("Take photo")}}}
             }};
-        for (int C=0;C<2;++C)
+        for (int C=0;C<3;++C)
         {
-            const float X=Left+C*680;
+            const float X=Left+C*FMath::Min(590.f,(D.W-160)/3);
             float Y=214;
             for (const auto& Group:Columns[C])
             {
@@ -636,7 +639,9 @@ void APrimalPawn::PortraitCamera(double Dt)
     FParse::Value(Args,TEXT("TitleRange="),Range);
     FParse::Value(Args,TEXT("TitleHeight="),Height);
     FParse::Value(Args,TEXT("TitleLens="),Zoomed);
-    const FVector Target=Pos+FVector(0,0,62*BodyScale);
+    // The young one stands taller for its scale. Give its head more room.
+    if (ChimpIndex==2) Range*=1.22f;
+    const FVector Target=Pos+FVector(0,0,(ChimpIndex==2?74:62)*BodyScale);
     // A slow drift, as from a camera on a slider.
     const double Turn=Heading+Angle+6.*FMath::Sin(UI.Clock*2.*UE_DOUBLE_PI/52.);
     FVector At=Pos+FRotator(0,Turn,0).Vector()*Range*BodyScale+FVector(0,0,Height*BodyScale);
@@ -763,6 +768,7 @@ void APrimalPawn::MenuStudy(double Dt)
         Test(Menu,TEXT("escape stays on the start screen"));
         break;
     case 1:
+        UI.Selected=1;
         MenuChoose(EItem::Chimp);
         MenuChoose(EItem::Female);
         Test(ChimpIndex==1 && UI.Page==EPage::Chimp,TEXT("choose the female"));
