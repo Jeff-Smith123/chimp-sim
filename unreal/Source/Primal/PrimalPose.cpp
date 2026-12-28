@@ -458,6 +458,8 @@ void APrimalPawn::Animate(double Dt,double Travel)
             if (!Front) Goal.X-=(ChimpIndex==2?9.:13.)*Walk+4.*Stroll;
             // Pass just inside the hand on the same side.
             Goal.Y+=Side*(Front?1.5:-3.)*FMath::SmoothStep(10.,60.,S)*(1.-Run);
+            // Straddle a sharp turn, so that the legs do not cross.
+            if (!Front) Goal.Y+=Side*9.*FMath::SmoothStep(1.2,3.2,FMath::Abs(TurnRate))*(1.-Run);
             Goal.X+=FMath::Sin(Lean)*32*Stance;
             Goal.Y-=FMath::Sin(Roll)*46*Stance;
             // Bring both feet well in front of the hips to sit down, so that the
@@ -654,7 +656,7 @@ void APrimalPawn::Animate(double Dt,double Travel)
             if (N==Spine1) Q=FQuat::Slerp(Q,Pose[Index(TEXT("lumbar"))].GetRotation(),.5);
             else if (N==Spine3) Q=FQuat::Slerp(Q,Chest,.5);
             else if (N==Neck2) Q=FQuat::Slerp(Q,Gaze,.5);
-            else if (N==Jaw) Q=Q*Bend(.46*Yawn+Effort*(.10+.05*FMath::Sin(Clock*8.2)));
+            else if (N==Jaw) Q=Q*Bend(-.05+.46*Yawn+Effort*(.10+.05*FMath::Sin(Clock*8.2)));
             else if (N==EyeL || N==EyeR) Q=Q*Fixation;
             else if (N==UpperL || N==UpperR) Q=Q*Bend(UpperArc*Blink+(.31*EyePitch+Relax+.55*UpperArc*Yawn)*(1.-Blink));
             else if (N==LowerL || N==LowerR) Q=Q*Bend(-LowerArc*Blink+(.16*EyePitch-.27*Relax)*(1.-Blink));
