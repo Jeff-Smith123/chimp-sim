@@ -28,6 +28,9 @@
 #include "Components/SkyAtmosphereComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/Texture2D.h"
+#include "TextureResource.h"
+#include "Misc/App.h"
 #include "Kismet/KismetMaterialLibrary.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -542,6 +545,8 @@ bool APrimalPawn::SelectChimp(int Choice)
             }
     }
     ResetCoat();
+    ResetMuscles();
+    DressMuscles();
     return true;
 }
 
@@ -660,6 +665,7 @@ void APrimalPawn::SavePhoto()
 void APrimalPawn::Tick(float Dt)
 {
     Super::Tick(Dt);
+    KeepMuscles();
     if (Review) { CaptureReview(); return; }
     auto* PC=Cast<APlayerController>(Controller);
     if (!PC) return;
@@ -755,6 +761,47 @@ void APrimalPawn::ResetCoat()
     Moisture.Init(0.f,CoatBones.Num());
     for (int I=0;I<PrimalCoat::Count/3;++I)
         Body->SetCustomPrimitiveDataVector3(4*I,FVector::ZeroVector);
+}
+
+void APrimalPawn::DressMuscles()
+{
+    // An earlier animal's materials would otherwise stay on this one.
+    Body->EmptyOverrideMaterials();
+    if (!Western() || !FApp::CanEverRender() || FParse::Param(FCommandLine::Get(),TEXT("NoMuscles"))) return;
+    if (!MuscleTexture)
+    {
+        MuscleTexture=UTexture2D::CreateTransient(PrimalMuscle::Columns,PrimalMuscle::Rows,PF_A32B32G32R32F);
+        MuscleTexture->SRGB=false;
+        MuscleTexture->Filter=TF_Nearest;
+        MuscleTexture->NeverStream=true;
+        auto& Mip=MuscleTexture->GetPlatformData()->Mips[0];
+        FMemory::Memzero(Mip.BulkData.Lock(LOCK_READ_WRITE),Mip.BulkData.GetBulkDataSize());
+        Mip.BulkData.Unlock();
+        MuscleTexture->UpdateResource();
+    }
+    for (int I=0;I<Body->GetNumMaterials();++I)
+        if (auto* Coat=Body->CreateDynamicMaterialInstance(I))
+            Coat->SetTextureParameterValue(TEXT("Muscles"),MuscleTexture);
+}
+
+void APrimalPawn::KeepMuscles()
+{
+    // Once a frame, before anything moves. In a pause both halves become equal.
+    constexpr int Half=UE_ARRAY_COUNT(MuscleMap)/2;
+    if (!FMemory::Memcmp(MuscleMap+Half,MuscleMap,Half*sizeof(float))) return;
+    FMemory::Memcpy(MuscleMap+Half,MuscleMap,Half*sizeof(float));
+    ShowMuscles();
+}
+
+void APrimalPawn::ShowMuscles()
+{
+    if (!MuscleTexture || !MuscleTexture->GetResource()) return;
+    // The render thread reads its own copy, a few kilobytes.
+    struct FUpload { FUpdateTextureRegion2D Region; float Map[UE_ARRAY_COUNT(MuscleMap)]; };
+    auto* Upload=new FUpload{FUpdateTextureRegion2D(0,0,0,0,PrimalMuscle::Columns,PrimalMuscle::Rows),{}};
+    FMemory::Memcpy(Upload->Map,MuscleMap,sizeof(MuscleMap));
+    MuscleTexture->UpdateTextureRegions(0,1,&Upload->Region,PrimalMuscle::Columns*4*sizeof(float),4*sizeof(float),
+        reinterpret_cast<uint8*>(Upload->Map),[Upload](uint8*,const FUpdateTextureRegion2D*){ delete Upload; });
 }
 
 void APrimalPawn::UpdateCoat(double Dt)

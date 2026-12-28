@@ -229,8 +229,11 @@ UMaterial* WesternSurface(const FString& Variant,bool Eyes)
             float water=saturate(Damp*(1.17-.45*Grain.r));
             // Bare skin anywhere else is as dark. Only the brightest gives way.
             skin/=1.+6.*dot(skin,float3(.2126,.7152,.0722));
-            return skin*(.32+.68*Cavity.r)*Region.b*(1.-water*lerp(.23,.48,Region.g));
+            return skin*(.32+.68*Cavity.r)*Region.b*(1.-water*lerp(.23,.48,Region.g))*MUSCLE_LIT;
         )"));
+        Color->Code.ReplaceInline(TEXT("MUSCLE_LIT"),MUSCLE_SHEEN,ESearchCase::CaseSensitive);
+        auto* Muscle=MuscleLight(M);
+        In(Color,"Muscle",Muscle);
         // The hands and feet of a grown chimpanzee are nearly as dark as its
         // face. The young one keeps its pale skin and pink ears.
         const bool Young=Variant==TEXT("juvenile");
@@ -267,8 +270,11 @@ UMaterial* WesternSurface(const FString& Variant,bool Eyes)
             float2 relief=float2(dot(bump,u)/max(length(u),.000001),dot(bump,v)/max(length(v),.000001));
             float bare=1.-Region.g;
             float2 slope=Macro.xy*(1.13-.38*Hand)+bare*(Pores.xy*.38+relief);
-            return normalize(float3(slope,max(.34,Macro.z)));
+            // The slope of the muscles below, turned into the tangent basis.
+            float3 under=mul(Parameters.TangentToWorld,Muscle.xyz)*1.5;
+            return normalize(float3(slope,max(.34,Macro.z))+under);
         )"));
+        In(Fine,"Muscle",Muscle);
         In(Fine,"UV",UV);
         In(Fine,"FaceUV",Detail);
         In(Fine,"Region",Mask);
@@ -301,6 +307,7 @@ UMaterial* WesternSurface(const FString& Variant,bool Eyes)
         In(Density,"Ear",Mask,4);
         In(Density,"Region",Mask);
         D->Opacity.Connect(0,Density);
+        D->WorldPositionOffset.Connect(0,MusclePush(M));
     }
     M->PostEditChange();
     Save(M);

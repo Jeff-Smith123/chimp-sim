@@ -5,6 +5,7 @@
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/HUD.h"
 #include "PrimalMenu.h"
+#include "PrimalMuscle.h"
 #include "PrimalPawn.generated.h"
 
 class APrimalForest;
@@ -173,6 +174,26 @@ private:
     bool WasSwimming=false, ShakeDue=false;
     FVector MountFeet[2], PushPoint[2];
     void Camera(double Dt);
+    // Muscles, shoulder blades and soft tissue. See PrimalMuscle.inl.
+    struct FMuscle
+    {
+        int Bone=0;
+        FVector Centre=FVector::ZeroVector, Axis=FVector::ForwardVector, Out=FVector::UpVector;
+        double Tone=0;
+        FVector Sway=FVector::ZeroVector, Rate=FVector::ZeroVector, Speed=FVector::ZeroVector, Last=FVector::ZeroVector;
+        bool Known=false, Fresh=false;
+    };
+    FMuscle Muscles[PrimalMuscle::Count];
+    float MuscleMap[PrimalMuscle::Rows*PrimalMuscle::Columns*4]={};
+    double MuscleBreath=0;
+    void ResetMuscles();
+    void MuscleWork(double (&Work)[PrimalMuscle::Count],double (&Slip)[2]) const;
+    void UpdateMuscles(double Dt);
+    // Hands the state of the muscles to the coat and skin materials.
+    void ShowMuscles();
+    void KeepMuscles();
+    void DressMuscles();
+    UPROPERTY() TObjectPtr<class UTexture2D> MuscleTexture;
     void WaterTrail();
     void ResetCoat();
     void UpdateCoat(double Dt);

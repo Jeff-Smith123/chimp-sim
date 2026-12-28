@@ -4,6 +4,8 @@
     python tests/motion/run.py limbs                    only the checks of walking on limbs
     python tests/motion/run.py measure                  sliding, sinking and jumps in the pose
     python tests/motion/run.py trace 0 walk             the state of every limb, frame by frame
+    python tests/motion/run.py muscles                  how far the flesh moves, and that hands and feet don't
+    python tests/motion/run.py flesh 0 walk side out.mp4 the fur without and with muscles, side by side
     python tests/motion/run.py film 0 walk side out.mp4 a plain preview film
     python tests/motion/run.py sheet 0 walk side out.png evenly spaced frames of it
     python tests/motion/run.py film 0 canopy lens out.mp4 the route through the limbs as the player sees it
@@ -69,13 +71,27 @@ def build():
 if __name__ == '__main__':
     args = sys.argv[1:] or ['checks']
     exe = build()
-    if args[0] in ('checks', 'measure', 'limbs', 'route'):
+    if args[0] in ('checks', 'measure', 'limbs', 'route', 'muscles'):
         sys.exit(subprocess.run([exe, root, args[0]]).returncode)
     if args[0] == 'trace':
         sys.exit(subprocess.run([exe, root, *args]).returncode)
     kind, chimp, scene, view, name = args
-    film = subprocess.Popen([exe, root, 'film', chimp, scene, view], stdout=subprocess.PIPE)
-    read = ['ffmpeg', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', '640x400', '-r', '30', '-i', '-']
-    how = ['-vf', 'select=not(mod(n\\,%s)),scale=480:-1,tile=4x4,format=rgb24' % os.environ.get('EVERY', '8'), '-frames:v', '1'] if kind == 'sheet' else \
+    flesh = kind.startswith('flesh')
+    if flesh:
+        # The strand atlas of the coat, as plain bytes.
+        atlas = out/'groom.png'
+        if not atlas.exists():
+            sys.path.insert(0, str(root/'tools'))
+            from chimp_groom import write_atlas
+            write_atlas(atlas)
+        subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', atlas, '-f', 'rawvideo', '-pix_fmt', 'rgb24', out/'groom.raw'], check=True)
+    film = subprocess.Popen([exe, root, 'flesh' if flesh else 'film', chimp, scene, view], stdout=subprocess.PIPE)
+    read = ['ffmpeg', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', '1920x880' if flesh else '640x400', '-r', '30', '-i', '-']
+    if flesh:
+        # EVERY, FROM and TO choose the frames; COLS lays them out on one picture.
+        size = 'scale=iw/2:-1:flags=area'
+        cols = os.environ.get('COLS')
+        how = ['-vf', f'{size},tile={cols},format=rgb24', '-frames:v', '1'] if cols else ['-vf', size, '-pix_fmt', 'yuv420p', '-crf', '18']
+    else: how = ['-vf', 'select=not(mod(n\\,%s)),scale=480:-1,tile=4x4,format=rgb24' % os.environ.get('EVERY', '8'), '-frames:v', '1'] if kind == 'sheet' else \
         ['-pix_fmt', 'yuv420p', '-crf', '20']
     subprocess.run([*read, *how, name], stdin=film.stdout, check=True)
