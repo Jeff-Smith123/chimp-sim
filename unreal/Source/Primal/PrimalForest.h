@@ -51,8 +51,19 @@ public:
     FVector BarkNormal(int32 Tree,FVector Outward,double WorldZ,double HalfWidth) const;
     FVector Gradient(FVector P) const;
     void IndexTrees();
+    // Height of the rocks above the soil, and the rocks that make it.
+    double RockLift(FVector P) const;
+    void IndexRocks();
+    void AddRocks(const TArray<FVector3f>& Points,const TArray<uint32>& Corners,const TArray<FTransform>& Instances);
     void Query(FVector P, TArray<int32>& Out) const;
     static FIntPoint Cell(FVector P);
 private:
     TMap<FIntPoint,TArray<int32>> Grid;
+    struct FRockShape { TArray<FVector3f> Points; TArray<uint32> Corners; };
+    struct FRock { int32 Shape; FTransform Instance; };
+    TArray<FRockShape> RockShapes;
+    TArray<FRock> Rocks;
+    // Rocks by patch of ground, and the heights of patches used so far.
+    TMap<FIntPoint,TArray<int32>> RockGrid;
+    mutable TMap<FIntPoint,TArray<float>> RockPatches;
 };

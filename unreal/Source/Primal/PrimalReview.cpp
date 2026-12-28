@@ -92,7 +92,7 @@ static void MeasureGripSkin(const APrimalForest& Valley,int Tree,const FTransfor
             }
             if (!Weight) continue;
             FVector World=Actor.TransformPosition(Point/Weight);
-            double Gap=World.Z-Valley.HeightAt(World);
+            double Gap=World.Z-Valley.HeightAt(World)-Valley.RockLift(World);
             if (Tree>=0)
             {
                 const FVector Radial=World-Valley.Trees[Tree].Base;
@@ -233,7 +233,7 @@ void APrimalPawn::RunChecks()
     Step(310,W);
     if (Western())
     {
-        double Miss=0,Slide=0,PeakSwing=0;
+        double Miss=0,Slid=0,PeakSwing=0;
         int Changes[4]={}, Samples=0, MinContacts=4;
         TArray<double> Fingers;
         double Deepest=0.,Farthest=0.;
@@ -262,7 +262,7 @@ void APrimalPawn::RunChecks()
                 if (!Holds[I].Locked) continue;
                 ++Count;
                 if (!Locked[I]) ++Changes[I];
-                else Slide=FMath::Max(Slide,Delta);
+                else Slid=FMath::Max(Slid,Delta);
                 const double Error=FVector::Distance(PadWorld(I),Holds[I].Point);
                 if (Error>Miss && Error>.5)
                     UE_LOG(LogTemp,Display,TEXT("PRIMAL reach frame=%d limb=%d error=%.2f"),K,I,Error);
@@ -301,13 +301,34 @@ void APrimalPawn::RunChecks()
             Test(FingerPads.Num()==10 && Fingers.Num()>1000 && Fingers[Fingers.Num()*95/100]<.25 &&
                 Deepest>-.9 && Farthest<1.5,TEXT("fingertips on bark"));
         UE_LOG(LogTemp,Display,TEXT("PRIMAL climb n=%d miss=%.2f slide=%.2f swing=%.2f min=%d changes=%d,%d,%d,%d"),
-            Samples,Miss,Slide,PeakSwing,MinContacts,Changes[0],Changes[1],Changes[2],Changes[3]);
+            Samples,Miss,Slid,PeakSwing,MinContacts,Changes[0],Changes[1],Changes[2],Changes[3]);
         Test(Tree>=0 && MinContacts>=2 && Changes[0]>=4 && Changes[1]>=4 && Changes[2]>=4 && Changes[3]>=4,TEXT("alternating trunk support"));
-        Test(Samples>400 && Slide<.5 && Miss<1.,TEXT("fixed climbing holds"));
+        Test(Samples>400 && Slid<.5 && Miss<1.,TEXT("fixed climbing holds"));
         Test(PeakSwing<16.*BodyScale,TEXT("continuous reach through reversals"));
         const double BeforeFast=Pos.Z;
         Step(36,W,true);
         Test(Tree>=0 && Pos.Z-BeforeFast>120.*BodyScale,TEXT("fast climb"));
+        // Leap onto the trunk. The body has to rise as it closes in, without
+        // a jump of any hand or foot from one frame to the next.
+        ResetPlayer();
+        for (int I=0;I<330 && Tree<0;++I) Step(1,W);
+        const double Foot=Pos.Z;
+        double Leap=0,Quickest=0;
+        for (int I=0;I<24;++I)
+        {
+            FVector Before[4];
+            for (int J=0;J<4;++J) Before[J]=PadWorld(J);
+            Step(1);
+            Leap=FMath::Max(Leap,Pos.Z-Foot);
+            for (int J=0;J<4;++J) Quickest=FMath::Max(Quickest,FVector::Distance(Before[J],PadWorld(J)));
+        }
+        UE_LOG(LogTemp,Display,TEXT("PRIMAL mount rise=%.1f quickest=%.1f scale=%.2f"),Leap,Quickest,BodyScale);
+        Test(Tree>=0 && Leap>22.*BodyScale && Quickest<28.,TEXT("leap onto a trunk"));
+        // Rest with one arm free, then climb on from the same holds.
+        Step(300);
+        const bool Rested=FreeArm>.95 && Holds[1-FreeHand].Locked;
+        Step(30,W);
+        Test(Tree>=0 && Rested && FreeArm==0.,TEXT("rest on a trunk"));
     }
     ResetPlayer();
     Step(45,W);
@@ -378,6 +399,24 @@ void APrimalPawn::RunChecks()
     Step(40);
     Test(Mode==M::Swim,TEXT("swim"));
     if (Western())
+    {
+        double Lowest=1.e6;
+        auto Breathe=[&](int N,FVector Input)
+        {
+            for (int I=0;I<N && Mode==M::Swim;++I)
+            {
+                Step(1,Input);
+                const FVector Tip=GetActorTransform().TransformPosition(Pose[Id.FindChecked(TEXT("l_nose"))].GetLocation());
+                Lowest=FMath::Min(Lowest,Tip.Z-Valley->River(Tip));
+            }
+        };
+        Breathe(90,FVector::ZeroVector);
+        Breathe(30,-W);
+        Breathe(30,W);
+        UE_LOG(LogTemp,Display,TEXT("PRIMAL swim nostrils=%.2f cm"),Lowest);
+        Test(Lowest>1.,TEXT("nostrils above the water"));
+    }
+    if (Western())
         Test(Moisture[0]>.5f || Moisture[3]>.5f || Moisture[6]>.5f || Moisture[9]>.5f,
             TEXT("limbs get wet in deep water"));
     for (int I=0;I<320 && (Mode==M::Swim || Valley->River(Pos)>Valley->HeightAt(Pos));++I) Step(1,W);
@@ -413,6 +452,35 @@ void APrimalPawn::RunChecks()
     Step(290,W);
     if (Tree>=0) { Pos.Z=Valley->Trees[Tree].Base.Z+Valley->Trees[Tree].Height-1; Step(1,W); }
     Test(Tree<0 && Lift==400,TEXT("treetop"));
+    // Full reversals at a walk and at a run, a running jump, and short taps
+    // on the stick. The contacts are part of the final check.
+    ResetPlayer();
+    Pos=FVector(8700,6750,0);
+    Pos.Z=Valley->HeightAt(Pos);
+    Step(30);
+    Step(90,W);
+    Step(70,-W);
+    Step(70,W,true);
+    Step(1,W,true,true);
+    Step(60,W,true);
+    Step(60,-W,true);
+    Step(40);
+    for (int I=0;I<4;++I) { Step(9,I%2?W:FVector::RightVector); Step(26); }
+    // The last taps leave a stance to settle, for which a second is enough.
+    Step(34);
+    Test(Planted[0] && Planted[1] && Planted[2] && Planted[3] && Speed.Size()<12,TEXT("all four limbs down after stops"));
+    if (Western())
+    {
+        RestInReview=true;
+        Step(620);
+        const double Rump=HipZ();
+        bool Level=Planted[2] && Planted[3];
+        UE_LOG(LogTemp,Display,TEXT("PRIMAL seated pelvis=%.1f scratch=%.2f"),Rump,Scratch);
+        Test(Sit>=1. && Level && Rump>14. && Rump<36.,TEXT("sit down to rest"));
+        Step(50,W);
+        Test(Mode==M::Walk && Sit<=0. && HipZ()>70.,TEXT("walk away from a rest"));
+        RestInReview=false;
+    }
     ResetPlayer();
     Fly=true;
     Time=24;
@@ -932,6 +1000,57 @@ void APrimalPawn::CaptureReview()
         }
         return;
     }
+    // Everything away from the ground in one take, at 30 frames a second:
+    // leap, climb, rest, circle, climb down, push off, then the river and the
+    // shake on the bank. -OffGround=0, 1 or 2 picks the animal.
+    int OffGround=0;
+    if (FParse::Value(FCommandLine::Get(),TEXT("OffGround="),OffGround))
+    {
+        constexpr int Climb=720, Length=1290;
+        const int F=Frame-21;
+        if (Frame==1)
+        {
+            if (!SelectChimp(OffGround)) { FPlatformMisc::RequestExitWithStatus(false,1); return; }
+            ResetPlayer();
+            Clock=0;
+            for (int J=0;J<215;++J) Advance(1./60,FVector::ForwardVector,false,false);
+        }
+        if (F==Climb)
+        {
+            // Where the river is deep enough to swim a few strokes.
+            ResetPlayer();
+            Pos+=FVector(-1330,975,0);
+            Pos.Z=Valley->HeightAt(Pos);
+            Heading=Yaw=FMath::RadiansToDegrees(3.53);
+            Bucket=APrimalForest::Cell(Pos);
+            Valley->Query(Pos,Nearby);
+            Advance(1./60,FVector::ZeroVector,false,false);
+        }
+        const int G=F-Climb;
+        FVector Stick=FVector::ZeroVector;
+        if (F>=0 && F<Climb)
+            Stick=F<200?FVector::ForwardVector:F<470?FVector::ZeroVector:F<540?FVector::RightVector:
+                F<600?-FVector::ForwardVector:FVector::ZeroVector;
+        else if (G>=0) Stick=FVector::ForwardVector*(G<20?0.:G<190?1.:G<250?0.:G<410?-1.:0.);
+        if (F>=0) Advance(1./60,Stick,false,F==615);
+        Camera(1./60);
+        // Side view on the trunk, close enough at first to stay inside the
+        // undergrowth, then from over the water, beside the swimmer.
+        const double Angle=G<0?FMath::DegreesToRadians(Heading+FMath::Lerp(105.,140.,FMath::SmoothStep(0.,300.,double(F)))):2.05;
+        const double Away=(G<0?FMath::Lerp(290.,430.,FMath::SmoothStep(20.,120.,double(F))):390.)*BodyScale;
+        if (F<=0 || G==0) Focus=Pos;
+        FVector At=Focus+FVector(Away*FMath::Cos(Angle),Away*FMath::Sin(Angle),(G<0?35.:125.)*BodyScale);
+        At.Z=FMath::Max(At.Z,FMath::Max(Valley->HeightAt(At),Valley->River(At))+25.);
+        View->SetWorldLocationAndRotation(At,(Focus-At).Rotation());
+        View->FieldOfView=55;
+        if (F>=0 && F<Length && F%2==0) Picture(FString::Printf(TEXT("OffGround%d_%04d.png"),OffGround,F/2),false,false);
+        if (F==Length+1)
+        {
+            UE_LOG(LogTemp,Display,TEXT("PRIMAL REVIEW failures=%d"),Failures);
+            FPlatformMisc::RequestExitWithStatus(false,Failures?1:0);
+        }
+        return;
+    }
     const bool WaterReel=FParse::Param(FCommandLine::Get(),TEXT("WaterReel"));
     if (WaterReel || FParse::Param(FCommandLine::Get(),TEXT("WaterStudy")))
     {
@@ -1081,7 +1200,7 @@ void APrimalPawn::CaptureReview()
         if (Frame==460 || Frame==700)
         {
             UE_LOG(LogTemp,Display,TEXT("PRIMAL river traversal frame=%d tree=%d height=%.0f"),Frame,Tree,Pos.Z-Valley->HeightAt(Pos));
-            if (Tree!=1617 || FMath::Abs((Pos.Z-Valley->HeightAt(Pos))-(Frame==460?205.:781.))>1.) ++Failures;
+            if (Tree!=1617 || FMath::Abs((Pos.Z-Valley->HeightAt(Pos))-(Frame==460?191.:746.))>1.) ++Failures;
         }
         if (Frame>=920)
         {
@@ -1368,6 +1487,57 @@ void APrimalPawn::CaptureReview()
     }
     // Optional fixed-step tracking shot across a clear patch of the valley.
     // Capture full cycles, including the change of gait and braking.
+    // Ground movement in one take, at 30 frames a second: stand, stroll, walk,
+    // canter, stop, turn back, gallop, jump, stop, then sit down to rest.
+    // -OnGround=0, 1 or 2 picks the animal; -FrontView films along the path,
+    // -PlayView keeps the camera of the game.
+    int OnGroundReel=0;
+    if (FParse::Value(FCommandLine::Get(),TEXT("OnGround="),OnGroundReel))
+    {
+        constexpr int Length=1290;
+        const int F=Frame-25;
+        if (Frame==1)
+        {
+            if (!SelectChimp(OnGroundReel)) { FPlatformMisc::RequestExitWithStatus(false,1); return; }
+            ResetPlayer();
+            Pos=FVector(8700,6750,0);
+            Pos.Z=Valley->HeightAt(Pos);
+            for (int J=0;J<60;++J) Advance(1./60,FVector::ZeroVector,false,false);
+            RestInReview=true;
+        }
+        const bool Out=F>=45 && F<375, Back=F>=435 && F<585;
+        // Always stand up for a look round before sitting, for the camera.
+        if (F>640) Curious=true;
+        const FVector Stick=Out?FVector::ForwardVector*(F<165?.4:F<255?1.:.2):Back?-FVector::ForwardVector:FVector::ZeroVector;
+        if (F>=0) Advance(1./60,Stick,(Out && F>=255) || (Back && F>=450),F==525);
+        Camera(1./60);
+        const bool FrontView=FParse::Param(FCommandLine::Get(),TEXT("FrontView"));
+        const bool PlayView=FParse::Param(FCommandLine::Get(),TEXT("PlayView"));
+        // Close enough to stay inside the line of trunks beside the path.
+        FVector At=Pos+(FrontView?FVector(330,60,70):FVector(20,235,60))*(1.+.3*Upright)*BodyScale;
+        FVector Target=Pos+FVector(0,0,50+38*Upright)*BodyScale;
+        if (Airborne())
+        {
+            // Hold the height so that the jump reads against the ground.
+            const double Height=Pos.Z-Valley->HeightAt(Pos);
+            At.Z-=Height;
+            Target.Z-=Height*.2;
+        }
+        At.Z=FMath::Max(At.Z,Valley->HeightAt(At)+25.);
+        if (!PlayView)
+        {
+            View->SetWorldLocationAndRotation(At,(Target-At).Rotation());
+            View->FieldOfView=FrontView?55:72;
+        }
+        if (F>=0 && F<Length && F%2==0)
+            Picture(FString::Printf(TEXT("OnGround%d%s_%04d.png"),OnGroundReel,PlayView?TEXT("Play"):FrontView?TEXT("Front"):TEXT("Side"),F/2),false,false);
+        if (F==Length+1)
+        {
+            UE_LOG(LogTemp,Display,TEXT("PRIMAL REVIEW failures=%d"),Failures);
+            FPlatformMisc::RequestExitWithStatus(false,Failures?1:0);
+        }
+        return;
+    }
     if (FParse::Param(FCommandLine::Get(),TEXT("GaitReel")))
     {
         if (Frame==1)
@@ -1404,6 +1574,8 @@ void APrimalPawn::CaptureReview()
             View->SetWorldLocationAndRotation(At,(Aim-At).Rotation());
             View->FieldOfView=45+6*T;
         }
+        // Camera() focused for the play view, not for this one.
+        FollowFocus();
         const bool Sample=F==50 || F==55 || F==80 || F==100 || F==190 || F==193 || F==223 || F==225;
         if (F>=0 && F<324 && (Sample || !FParse::Param(FCommandLine::Get(),TEXT("SampleGait"))))
             Picture(FString::Printf(TEXT("%s%04d.png"),Portrait?TEXT("Coat"):Rear?TEXT("Rear"):TEXT("Gait"),F),false,false);

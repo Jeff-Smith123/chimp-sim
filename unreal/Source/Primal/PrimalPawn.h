@@ -130,6 +130,22 @@ private:
     void Advance(double Dt,FVector Stick,bool Run,bool Jump);
     void Animate(double Dt,double Travel);
     void ClimbContacts(double Dt);
+    // Climbing, swimming and the changes between them. See PrimalOffGround.inl.
+    void UpdateOffGround(double Dt);
+    void Mount(bool Run);
+    void KeepEnds();
+    void BlendEnds(int Limb,FVector& Wrist,FQuat& Grip);
+    FVector SwimStroke(int Limb,double Cycle,FVector Root,FQuat& Grip) const;
+    double HoldHeight() const;
+    double BreathingLift() const;
+    double Shake(double Lag) const;
+    static constexpr double ShakeLength=1.35;
+    double MountLeft=0, MountTime=.3, MountRise=0, MountZ=0, MountGap=0, MountWind=0;
+    int FreeHand=1;
+    double Jolt=0, JoltSpeed=0, Cling=0, FreeArm=0, PushOff=0, Effort=0;
+    double Slide=0, SlideStep=0, CoilTime=1, Coil=0, Wading=0, SwimTransition=0, SwimDrive=0, Ashore=0, ShakeTime=ShakeLength, ShakePower=0;
+    bool WasSwimming=false, ShakeDue=false;
+    FVector MountFeet[2], PushPoint[2];
     void Camera(double Dt);
     void WaterTrail();
     void ResetCoat();
@@ -152,6 +168,10 @@ private:
     void RunChecks();
     void CaptureReview();
     void Release(double Speed);
+    // What hands and feet stand on, and how far rocks raise the body.
+    double Footing(FVector P) const;
+    void StandOnRocks(double Dt);
+    double Boulder=0, StepTo[4]={}, StepOver[4]={};
     FVector Pos, Speed, Outward, Focus;
     double Heading=0, Yaw=0, Pitch=18, Zoom=430, Boom=430, Delay=0, Time=0;
     double Lift=0, Cooldown=0, Landing=0, Recovery=0;
@@ -189,9 +209,42 @@ private:
         return Limb<2?FVector(1.2,0,-18):FVector(6.2,0,-8.8);
     }
     double BodyCompression=0, Gallop=0, Bank=0, PreviousSpeed=0, Braking=0;
-    double EarlyRelease[4]={}, LastCycle[4]={};
+    double LastCycle[4]={};
     bool Planted[4]={};
-    FVector Anchors[4], SwingDelta[4];
+    FVector Anchors[4];
+    // PrimalGround.inl. Limbs on the ground and in the air. Shown is where a
+    // pad was drawn last, Swing the share of a step that is done, and Waiting
+    // a pad that stays down until its next turn in the gait cycle.
+    struct FStride { double Cycle,Duty,Advance,Travel,Stance,Run; FVector Forward; bool Moving; };
+    struct FStep { FVector Pad=FVector::ZeroVector; double Arc=0; };
+    FVector RestTrack(int I,double Rest,double Run) const;
+    void GroundState(double Dt,bool OnGround);
+    void PlantAll();
+    void TouchDown();
+    FStep StepLimb(int I,double Dt,const FStride& Gait,FVector Track,double Pace,bool Seated);
+    void HangingHand(int I,double Tall,FVector& Pad,FQuat& Grip);
+    void WadingHand(int I,FVector& Pad,FQuat& Grip);
+    void SeatedHand(int I,double Seat,FVector& Pad,FQuat& Grip);
+    FVector AirLimb(int I,double Dt);
+    FVector LiftFrom[4], Bound[4], Shown[4], AirPad[4];
+    double Swing[4]={}, Overreach[4]={}, Reached[4]={}, RollOff[4]={}, Touching[4]={}, Late[4]={};
+    bool Waiting[4]={}, Early[4]={}, WasGrounded=false, Striding=false;
+    // Body response: acceleration, turning in rad/s and the give of the limbs.
+    double Surge=0, LastAlong=0, TurnRate=0, LastHeading=0, Dip=0, DipSpeed=0, AirTime=0, AirLift=0, AirPitch=0;
+    // A quiet moment, in seconds, and the resting behaviours it leads to.
+    double Still=0, Sit=0, Scratch=0, ChestScratch=0, Yawn=0, Upright=0;
+    bool Curious=false;
+    // How far a canter has opened into a gallop, which side leads it, and
+    // the slant of the body while walking, which passes one foot inside the
+    // hands and the other outside.
+    double Extended=0, LeadSide=0, Slant=0, SlantGoal=1;
+    // No two steps land quite alike.
+    int StepCount=0;
+    FVector2D Uneven[4]={};
+    // The compass direction in which each hand and foot was set down.
+    double PadYaw[4]={};
+    static double Chance(int Seed);
+    bool RestInReview=false;
     TArray<FVector> Bind;
     TArray<FTransform> Pose;
     TMap<FName,int32> Id;

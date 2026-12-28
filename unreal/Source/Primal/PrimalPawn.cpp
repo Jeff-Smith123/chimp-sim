@@ -60,7 +60,7 @@ FPrimalLook FPrimalLook::Preset(int Look)
     if (Look<=0 || Look>=Count) return L;
     // Documentary: a fast lens held on the animal, with the shutter, grain
     // and glow of a broadcast camera. The light in the forest is unchanged.
-    L.Stop=1.8f; L.Blur=.30f; L.Grain=.16f; L.Vignette=.34f; L.Bloom=.42f; L.Halo=.55f; L.Spray=1;
+    L.Stop=1.8f; L.Blur=.16f; L.Grain=.16f; L.Vignette=.34f; L.Bloom=.42f; L.Halo=.55f; L.Spray=1;
     L.Split=2.6f; L.Contrast=1.09f; L.Saturation=1.02f; L.Shadows=.82f;
     if (Look==1)
     {
@@ -70,7 +70,7 @@ FPrimalLook FPrimalLook::Preset(int Look)
     {
         // Film: wider open and denser. The deep shade goes dark, but the
         // black coat keeps its shape.
-        L.Stop=1.25f; L.Blur=.48f; L.Grain=.32f; L.Vignette=.46f; L.Bloom=.58f; L.Halo=.95f; L.Fringe=.16f;
+        L.Stop=1.25f; L.Blur=.28f; L.Grain=.32f; L.Vignette=.46f; L.Bloom=.58f; L.Halo=.95f; L.Fringe=.16f;
         L.Split=4.2f; L.Contrast=1.24f; L.Exposure=3.75f; L.Saturation=.86f; L.Toe=.50f; L.Shoulder=.32f; L.Highlights=.62f;
         L.Shadows=.74f; L.Lift=.002f;
     }
@@ -245,6 +245,7 @@ void APrimalPawn::BeginPlay()
         return;
     }
     Valley->IndexTrees();
+    Valley->IndexRocks();
     const float SunScale=FMath::Exp2(Valley->DaylightStops);
     const TCHAR* Args=FCommandLine::Get();
     Review=FParse::Param(Args,TEXT("PrimalReview"));
@@ -518,6 +519,7 @@ bool APrimalPawn::SelectChimp(int Choice)
     FingerPads.Reset();
     ToePads.Reset();
     BodyCompression=0;
+    WasGrounded=false;
     // A character switch changes both the reach and the local space of the holds.
     WasClimbing=false;
     ClimbTransition=0;
@@ -525,8 +527,6 @@ bool APrimalPawn::SelectChimp(int Choice)
     for (int I=0;I<4;++I)
     {
         Planted[I]=false;
-        EarlyRelease[I]=0;
-        SwingDelta[I]=FVector::ZeroVector;
     }
     const auto& Ref=Valley->Chimp->GetRefSkeleton();
     Pose.Init(FTransform::Identity,Ref.GetNum());

@@ -206,7 +206,7 @@ UMaterial* WesternSurface(const FString& Variant,bool Eyes)
             // Between the hairs of the trunk and limbs lies dense, short
             // underfur as dark as the coat, not the painted skin.
             float furred=(1.-Region.r)*(1.-Hand)*(1.-saturate(Ear*1.6));
-            under=lerp(under,min(under,float3(.0112,.0097,.0089)*(.5+.9*Grain.r)),max(.90*furred,.9*smoothstep(.07,.96,Region.g)));
+            under=lerp(under,min(under,float3(.0112,.0097,.0089)*(.5+.9*Grain.r)),max(.98*furred,.9*smoothstep(.07,.96,Region.g)));
             float3 dermis=lerp(float3(.083,.074,.071),float3(.183,.124,.092),Pattern.g);
             dermis*=.26+1.41*Pattern.r*Pattern.r;
             float3 variation=clamp(pow(max(.001,Base)/float3(.158,.098,.073),.36),.13,1.28);
@@ -224,11 +224,17 @@ UMaterial* WesternSurface(const FString& Variant,bool Eyes)
             float3 tint=clamp(pow(max(.002,Base)/float3(.090,.047,.032),.29),.47,1.49);
             pad*=tint*(.26+2.81*Digits.r*Digits.r);
             skin=lerp(skin,pad,Hand*.82);
+            // Take in the thin edge of the mask too, where the pale atlas shows.
+            skin*=lerp(1.,SHADE,smoothstep(.02,.4,Hand));
             float water=saturate(Damp*(1.17-.45*Grain.r));
             // Bare skin anywhere else is as dark. Only the brightest gives way.
             skin/=1.+6.*dot(skin,float3(.2126,.7152,.0722));
             return skin*(.32+.68*Cavity.r)*Region.b*(1.-water*lerp(.23,.48,Region.g));
         )"));
+        // The hands and feet of a grown chimpanzee are nearly as dark as its
+        // face. The young one keeps its pale skin and pink ears.
+        const bool Young=Variant==TEXT("juvenile");
+        Color->Code.ReplaceInline(TEXT("SHADE"),Young?TEXT(".72"):TEXT(".30"),ESearchCase::CaseSensitive);
         In(Color,"Base",Albedo);
         In(Color,"Region",Mask);
         In(Color,"Chart",Detail);
@@ -242,7 +248,7 @@ UMaterial* WesternSurface(const FString& Variant,bool Eyes)
         D->BaseColor.Connect(0,Color);
         auto* Roughness=Code(-232,TEXT("Lips, nose and coat roughness"),TEXT(R"(
             float body=clamp(.16+.64*Grain.r,.39,.76);
-            body=lerp(body,clamp(Digits.b,.26,.77),Hand*.93);
+            body=lerp(body,clamp(Digits.b+.12,.44,.84),Hand*.93);
             float dry=lerp(body,clamp(.84*Pattern.b+.12*Grain.r,.28,.72),Region.r*(1.-Region.g));
             return lerp(dry,.153+.18*dry+.06*Region.g,Damp);
         )"),CMOT_Float1);
@@ -272,7 +278,7 @@ UMaterial* WesternSurface(const FString& Variant,bool Eyes)
         In(Fine,"Hand",Hand);
         In(Fine,"Creases",Lines);
         D->Normal.Connect(0,Fine);
-        auto* Sheen=Code(330,TEXT("Low sheen beneath the coat"),TEXT("return lerp(.05,.27,saturate(Region.r*(1.-Region.g)+Hand+Ear));"),CMOT_Float1);
+        auto* Sheen=Code(330,TEXT("Low sheen beneath the coat"),TEXT("return lerp(.05,.27,saturate(Region.r*(1.-Region.g)+Hand*.1+Ear));"),CMOT_Float1);
         In(Sheen,"Region",Mask);
         In(Sheen,"Hand",Hand);
         In(Sheen,"Ear",Mask,4);
@@ -285,7 +291,8 @@ UMaterial* WesternSurface(const FString& Variant,bool Eyes)
         // Thin ear rims can transmit sunlight. Keep the coat and torso dense.
         M->SetShadingModel(MSM_Subsurface);
         auto* Scatter=Code(776,TEXT("Thin ear rims and warm cheek scatter"),
-            TEXT("return Skin*float3(.22,.074,.039)*(Ear*1.27+Region.r*.18)*(1.-Region.g);"));
+            Young?TEXT("return Skin*float3(.22,.074,.039)*(Ear*1.27+Region.r*.18)*(1.-Region.g);"):
+                TEXT("return Skin*float3(.15,.070,.043)*(Ear*.62+Region.r*.18)*(1.-Region.g);"));
         In(Scatter,"Skin",Color);
         In(Scatter,"Region",Mask);
         In(Scatter,"Ear",Mask,4);

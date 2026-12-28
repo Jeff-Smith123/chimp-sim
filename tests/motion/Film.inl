@@ -1,0 +1,139 @@
+// A plain software renderer: the skinned body over a chequered terrain (25 cm
+// squares, so a sliding foot is obvious). Raw RGB frames go to stdout.
+struct FScreen
+{
+    int W=640,H=400; std::vector<float> Z; std::vector<uint8> C;
+    FVector Eye,F,R,U; double Focal=0;
+    void Look(FVector At,FVector To,double Fov)
+    {
+        Eye=At; F=(To-At).GetSafeNormal(); R=(FVector::UpVector^F).GetSafeNormal(); U=F^R; Focal=W/2/std::tan(Fov*PI/360);
+        Z.assign(W*H,1e9f); C.assign(W*H*3,200);
+    }
+    void Tri(const FVector* P,const FVector& Col,bool Ground)
+    {
+        double X[3],Y[3],D[3];
+        for (int I=0;I<3;++I){ const FVector V=P[I]-Eye; D[I]=V|F; if (D[I]<5) return; X[I]=W/2.+Focal*(V|R)/D[I]; Y[I]=H/2.-Focal*(V|U)/D[I]; }
+        const double A=(X[1]-X[0])*(Y[2]-Y[0])-(X[2]-X[0])*(Y[1]-Y[0]); if (std::abs(A)<1e-9) return;
+        const FVector N=((P[1]-P[0])^(P[2]-P[0])).GetSafeNormal(); const FVector Sun=FVector(-.35,.5,.8).GetSafeNormal();
+        const double L=Ground?.95:.35+.65*std::abs(N|Sun);
+        for (int y=std::max(0,int(std::min({Y[0],Y[1],Y[2]})));y<=std::min(H-1.,std::max({Y[0],Y[1],Y[2]}));++y)
+        for (int x=std::max(0,int(std::min({X[0],X[1],X[2]})));x<=std::min(W-1.,std::max({X[0],X[1],X[2]}));++x)
+        {
+            const double px=x+.5,py=y+.5;
+            const double b=((px-X[0])*(Y[2]-Y[0])-(X[2]-X[0])*(py-Y[0]))/A, c=((X[1]-X[0])*(py-Y[0])-(px-X[0])*(Y[1]-Y[0]))/A, a=1-b-c;
+            if (a<0||b<0||c<0) continue;
+            const double q=a/D[0]+b/D[1]+c/D[2]; const float z=float(1/q); float& Old=Z[y*W+x]; if (z>=Old) continue; Old=z;
+            FVector K=Col;
+            if (Ground){ const FVector G=(P[0]*(a/D[0])+P[1]*(b/D[1])+P[2]*(c/D[2]))*(1/q); if ((int(std::floor(G.X/25))+int(std::floor(G.Y/25)))&1) K=K*.78; }
+            for (int I=0;I<3;++I) C[3*(y*W+x)+I]=uint8(FMath::Clamp((I==0?K.X:I==1?K.Y:K.Z)*L,0.,255.));
+        }
+    }
+};
+
+static void Draw(FScreen& S,APrimalPawn* P,const std::string& View)
+{
+    const FVector Fwd=FRotator(0,P->Heading,0).Vector(),Right=FVector::UpVector^Fwd;
+    const double K=P->BodyScale; const FVector Aim=P->Pos+FVector(0,0,(52+38*P->Upright)*K);
+    // A fixed compass direction shows turns. The others follow the animal.
+    S.Look(Aim+(View=="front"?Fwd*330+FVector(0,0,35):View=="back"?Fwd*-330+FVector(0,0,60):
+        View=="play"?Fwd*-390+FVector(0,0,182):View=="fixed"?FVector(-60,340,70):View=="feet"?Right*190+FVector(0,0,-20):Right*340+FVector(0,0,15))*K,
+        View=="feet"?Aim-FVector(0,0,30*K):Aim,46);
+    const int GX=int(P->Pos.X/50),GY=int(P->Pos.Y/50);
+    auto At=[&](int X,int Y){ FVector V(X*50.,Y*50.,0); V.Z=P->Valley->HeightAt(V); return V; };
+    for (int X=GX-16;X<GX+16;++X) for (int Y=GY-16;Y<GY+16;++Y)
+    { const FVector Q[]={At(X,Y),At(X+1,Y),At(X+1,Y+1),At(X,Y),At(X+1,Y+1),At(X,Y+1)}; S.Tri(Q,FVector(168,160,140),true); S.Tri(Q+3,FVector(168,160,140),true); }
+    for (int I:P->Nearby)
+    {
+        const auto& T=P->Valley->Trees[I]; if (T.Radius>400) continue;
+        // Leave out trunks between the camera and the animal.
+        { FVector D=P->Pos-S.Eye; D.Z=0; FVector G=T.Base-S.Eye; G.Z=0; const double A=(G|D)/D.Size(); if (A>-T.Radius && A<D.Size()+T.Radius && std::abs((G^D).Z)/D.Size()<T.Radius+130) continue; }
+        for (int A=0;A<16;++A)
+        {
+            auto E=[&](int B,double H){ return T.Base+FRotator(0,B*22.5,0).Vector()*T.Radius+FVector(0,0,H); };
+            const FVector Q[]={E(A,-50),E(A+1,-50),E(A+1,900),E(A,-50),E(A+1,900),E(A,900)}; S.Tri(Q,FVector(120,105,90),false); S.Tri(Q+3,FVector(120,105,90),false);
+        }
+    }
+    const char* Names[]={"male","female","juvenile"}; const auto& Skin=Meshes[Names[P->ChimpIndex]].second;
+    std::vector<FVector> V(Skin.P.size());
+    for (size_t I=0;I<V.size();++I)
+    {
+        FVector Q; for (int J=0;J<4;++J) if (const float W=Skin.W[4*I+J];W>0){ const int B=Skin.J[4*I+J]; Q+=P->Pose[B].TransformPosition(Skin.P[I]-P->Bind[B])*W; }
+        V[I]=P->Actor.TransformPosition(Q);
+    }
+    for (size_t I=0;I<Skin.T.size();I+=3)
+    { const FVector Q[]={V[Skin.T[I]],V[Skin.T[I+1]],V[Skin.T[I+2]]}; const int Part=Skin.Part[I/3]; S.Tri(Q,Part==0?FVector(92,78,70):FVector(190,150,120),false); }
+}
+
+struct FBeat { int N; FVector Stick; bool Run,Jump; };
+static const std::map<std::string,std::vector<FBeat>>& Scenes()
+{
+    const FVector O(0,0,0),W(1,0,0),D(0,1,0);
+    static const std::map<std::string,std::vector<FBeat>> All={
+        {"look",{{30,W,0,0},{420,O,0,0},{60,W,0,0}}}, {"idle",{{1500,O,0,0},{60,W,0,0},{60,O,0,0}}}, {"walk",{{40,O,0,0},{200,W,0,0},{100,O,0,0}}},
+        {"travel",{{20,O,0,0},{360,W*.55,0,0}}}, {"stroll",{{20,O,0,0},{300,W*.4,0,0},{60,O,0,0}}}, {"canter",{{20,O,0,0},{40,W,0,0},{220,W*.2,1,0},{60,O,0,0}}},
+        {"paces",{{20,O,0,0},{150,W*.4,0,0},{120,W,0,0},{120,W*.2,1,0},{150,W,1,0},{80,W*.2,1,0},{100,W,0,0},{100,W*.35,0,0},{60,O,0,0}}},
+        {"steps",{{40,O,0,0},{12,W,0,0},{50,O,0,0},{25,W,0,0},{50,O,0,0},{8,D,0,0},{60,O,0,0}}},
+        {"sprint",{{20,O,0,0},{60,W,0,0},{160,W,1,0},{100,O,0,0}}},
+        {"about",{{20,O,0,0},{60,W,0,0},{50,O,0,0},{130,W*-1,0,0},{40,O,0,0}}},
+        {"turn",{{20,O,0,0},{90,W,0,0},{90,D,0,0},{90,W*-1,0,0},{60,O,0,0}}},
+        {"runturn",{{20,O,0,0},{90,W,1,0},{60,D,1,0},{60,W*-1,1,0},{60,O,0,0}}},
+        {"jump",{{40,O,0,0},{1,O,0,1},{90,O,0,0},{70,W,1,0},{1,W,1,1},{90,W,1,0},{60,O,0,0}}},
+        {"drop",{{160,O,0,0}}}};
+    return All;
+}
+// Returns after each simulated frame of a scene, at 60 per second.
+static void Play(APrimalPawn* P,const std::string& Scene,const std::function<void(int)>& Each)
+{
+    P->RestInReview=true; P->ResetPlayer(); P->Clock=0;
+    P->Pos=FVector(8700,6750,0); P->Pos.Z=P->Valley->HeightAt(P->Pos); for (bool& B:P->Planted) B=false;
+    for (int I=0;I<30;++I) P->Advance(1./60,FVector(),false,false);
+    if (Scene=="drop"){ P->Pos.Z+=350; P->Mode=EPrimalMotion::Fall; }
+    int F=0;
+    for (auto& B:Scenes().at(Scene)) for (int I=0;I<B.N;++I)
+    { P->Curious|=Scene=="look"; P->Advance(1./60,B.Stick,B.Run,B.Jump&&I==0); P->Camera(1./60); Each(F++); }
+}
+static int Film(APrimalPawn* P,const std::string& Scene,const std::string& View)
+{
+    FScreen S;
+    Play(P,Scene,[&](int F){ if (F%2) return; Draw(S,P,View); fwrite(S.C.data(),1,S.C.size(),stdout); });
+    return 0;
+}
+
+// How far pads slide on the soil, how deep they sink, and the largest sudden
+// change in their path (cm per frame squared, at the adult's scale).
+static void Measure(APrimalPawn* P)
+{
+    const char* Names[]={"male","female","juvenile"}; const FName Ends[]={"handL","handR","toesL","toesR","head","hips"};
+    for (auto& [Scene,_]:Scenes())
+    {
+        FVector Old[6],Older[6]; double Slide=0,Worst=0,Sink=0,Pop=0,Body=0; int PopAt=0,PopLimb=0,SlideAt=0,BodyAt=0,N=0;
+        Play(P,Scene,[&](int F)
+        {
+            for (int I=0;I<6;++I)
+            {
+                FVector Off; if (I<2) Off=P->ContactPoint(I,true); else if (I<4) Off=P->ContactPoint(I,true)-(P->Bind[P->Id.FindChecked(Ends[I])]-P->Bind[P->Id.FindChecked(I==2?"footL":"footR")]);
+                const FVector Local=P->Pose[P->Id.FindChecked(Ends[I])].TransformPosition(Off), At=P->Actor.TransformPosition(Local);
+                const FVector Seen=I<4?At:Local; // body points relative to the animal
+                if (F>1)
+                {
+                    const double Jerk=(Seen-Old[I]*2+Older[I]).Size()/(I<4?P->BodyScale:1);
+                    if (I<4 && Jerk>Pop){ Pop=Jerk; PopAt=F; PopLimb=I; }
+                    if (I>=4 && Jerk>Body){ Body=Jerk; BodyAt=F; }
+                    const double Gap=At.Z-P->Valley->HeightAt(At);
+                    if (I<4 && Gap<.8*P->BodyScale){ const double D=(At-Old[I]).Size2D(); Slide+=D; if (D>Worst){ Worst=D; SlideAt=F; } Sink=std::min(Sink,Gap); ++N; }
+                }
+                Older[I]=Old[I]; Old[I]=Seen;
+            }
+        });
+        std::printf("%-9s %-8s slide=%6.1f worst=%5.2f@%-4d sink=%5.2f limbpop=%5.1f@%d/%d bodypop=%4.1f@%d\n",Names[P->ChimpIndex],Scene.c_str(),Slide,Worst,SlideAt,Sink,Pop,PopAt,PopLimb,Body,BodyAt);
+    }
+}
+
+static int Trace(APrimalPawn* P,const std::string& Scene)
+{
+    Play(P,Scene,[&](int F){
+        std::printf("%4d %s S=%5.1f ph=%.2f g=%.2f hipz=%5.1f comp=%4.1f dip=%4.1f surge=%5.2f |",F,(const char*[]){"idle","walk","run","jump","fall","climb","rock","swim"}[int(P->Mode)],P->Speed.Size(),P->Phase,P->Gallop,P->Pose[P->Id.FindChecked("hips")].P.Z,P->BodyCompression,P->Dip,P->Surge);
+        for (int I=0;I<4;++I){ const FVector L=P->Actor.InverseTransformPosition(P->Shown[I]); std::printf(" %c%c U=%.2f T=%.2f x=%5.1f o=%5.1f",P->Planted[I]?'P':'-',P->Waiting[I]?'w':P->Early[I]?'e':' ',P->Swing[I],P->LastCycle[I],L.X,P->Overreach[I]); }
+        std::printf("\n"); });
+    return 0;
+}
