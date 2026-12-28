@@ -669,7 +669,7 @@ void APrimalPawn::CaptureReview()
     }
     // Load well before each picture as well, so that the temporal history
     // settles on the sharp textures. The timed route has to run unaided.
-    if (Frame%4==0 && !FParse::Param(FCommandLine::Get(),TEXT("RiverRun"))) FinishLoading();
+    if (Frame%4==0 && !FParse::Param(FCommandLine::Get(),TEXT("RiverRun")) && !FParse::Param(FCommandLine::Get(),TEXT("LimbRun"))) FinishLoading();
     const float SunScale=FMath::Exp2(Valley->DaylightStops);
     if (Frame==1)
         for (TActorIterator<ADirectionalLight> It(GetWorld());It;++It)
