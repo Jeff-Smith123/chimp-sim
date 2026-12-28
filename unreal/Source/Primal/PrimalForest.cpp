@@ -58,6 +58,23 @@ APrimalForest::FPerch APrimalForest::OnLimb(int32 Limb,FVector P) const
     return Out;
 }
 
+APrimalForest::FPerch APrimalForest::LimbAt(int32 Limb,double Travel) const
+{
+    if (!Lines.IsValidIndex(Limb)) return FPerch();
+    const auto& Line=Lines[Limb];
+    double Left=FMath::Max(0.,Travel);
+    FVector P=FVector::ZeroVector;
+    for (int I=0;I+1<Line.Num();++I)
+    {
+        const FVector A(Line[I].X,Line[I].Y,Line[I].Z), B(Line[I+1].X,Line[I+1].Y,Line[I+1].Z);
+        const double Flat=(B-A).Size2D();
+        P=Left<Flat?FVector(FMath::Lerp(A,B,Left/Flat)):B;
+        if (Left<Flat) break;
+        Left-=Flat;
+    }
+    return OnLimb(Limb,P);
+}
+
 void APrimalForest::LimbsNear(FVector P,double Range,TArray<int32>& Out) const
 {
     Out.Reset();

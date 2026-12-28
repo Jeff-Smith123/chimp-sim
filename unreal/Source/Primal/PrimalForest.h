@@ -76,6 +76,8 @@ public:
         explicit operator bool() const { return Limb!=INDEX_NONE; }
     };
     FPerch OnLimb(int32 Limb,FVector P) const;
+    // The place that is this far from its start, measured level.
+    FPerch LimbAt(int32 Limb,double Travel) const;
     // The highest limb under a point, with its top between two heights.
     FPerch LimbUnder(FVector P,double Lowest,double Highest,double Margin=0) const;
     // Limbs with any part closer than Range, seen from above.

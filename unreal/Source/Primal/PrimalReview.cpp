@@ -281,6 +281,123 @@ void APrimalPawn::StepLimbRoute()
     if (LimbUnderfoot!=INDEX_NONE && LimbUnderfoot!=Before) ++Trips;
 }
 
+// Stand on a limb near the start, a third of the way out.
+bool APrimalPawn::StartSwingRoute(int32 Limb)
+{
+    if (Limb==INDEX_NONE)
+    {
+        if (!StartLimbRoute()) return false;
+        Limb=Valley->LimbUnder(Pos,-1.e9,1.e9).Limb;
+        double Nearest=1.e9;
+        for (int32 I=0;I<Valley->Limbs.Num();++I)
+        {
+            if (Valley->Limbs[I].Tree!=Tree) continue;
+            const double Far=FMath::Abs(Valley->LimbAt(I,120.).Top-Pos.Z-300.);
+            if (Far<Nearest) { Nearest=Far; Limb=I; }
+        }
+    }
+    ResetPlayer();
+    const double Length=Valley->LimbAt(Limb,0).Length;
+    const auto At=Valley->LimbAt(Limb,.36*Length);
+    Pos=FVector(At.Middle.X,At.Middle.Y,At.Top);
+    Heading=Yaw=At.Along.Rotation().Yaw;
+    LimbUnderfoot=Limb;
+    Mode=EPrimalMotion::Idle;
+    PreviousSpeed=0;
+    PlantAll();
+    for (int I=0;I<40;++I) { Advance(1./60,FVector::ZeroVector,false,false); Camera(1./60); }
+    Focus=Pos+FVector(0,0,80);
+    return true;
+}
+
+// Down below it, hand over hand to its end and on to the next ones.
+void APrimalPawn::StepSwingRoute(int F)
+{
+    if (Hanging() && HangTurn<=0)
+    {
+        const auto On=Valley->LimbAt(HangOn[HangHand],HangAt[HangHand]);
+        const FVector Way=On.Along*((On.Along|FRotator(0,Heading,0).Vector())<0.?-1.:1.);
+        Yaw+=FMath::Clamp(FMath::FindDeltaAngleDegrees(Yaw,Way.Rotation().Yaw),-1.6,1.6);
+    }
+    Advance(1./60,F<170?FVector::ZeroVector:FVector::ForwardVector,F>620,false,F==30,false);
+}
+
+void APrimalPawn::RunSwingChecks()
+{
+    using M=EPrimalMotion;
+    const int Count=Valley->Limbs.Num(), Tries=FMath::Min(Count,90);
+    if (!Count) return;
+    auto Test=[&](bool Ok,const TCHAR* Name)
+    {
+        UE_LOG(LogTemp,Display,TEXT("PRIMAL %s %s"),Ok?TEXT("PASS"):TEXT("FAIL"),Name);
+        if (!Ok) ++Failures;
+    };
+    int Hung=0, Up=0, Stuck=0, Flung=0, Caught=0, Lost=0, Trunks=0, Inside=0, Slipped=0, Frames=0, Again=0, Let=0;
+    double Worst=0, Sharpest=0, Gone=0, Took=0;
+    for (int N=0;N<Tries;++N)
+    {
+        const int I=int(int64(N)*Count/Tries);
+        if (!StartSwingRoute(I)) continue;
+        for (int K=0;K<150;++K) StepSwingRoute(K);
+        if (!Hanging()) continue;
+        ++Hung;
+        // Up on top again, and down a second time.
+        Advance(1./60,FVector::ZeroVector,false,false,true);
+        for (int K=0;K<90;++K) Advance(1./60,FVector::ZeroVector,false,false);
+        Up+=LimbUnderfoot!=INDEX_NONE && !Airborne() && !Hanging();
+        Advance(1./60,FVector::ZeroVector,false,false,true);
+        for (int K=0;K<90;++K) Advance(1./60,FVector::ZeroVector,false,false);
+        Again+=Hanging();
+        if (!Hanging()) continue;
+        const int Before=HangHolds;
+        FVector Last=Pos, Went=FVector::ZeroVector;
+        bool Flying=false;
+        for (int K=0;K<60*12 || (Flying && K<60*14);++K)
+        {
+            const bool Hung0=Hanging();
+            StepSwingRoute(N%2?300:700);
+            const FVector Go=(Pos-Last)*60.;
+            Last=Pos;
+            Gone+=Go.Size2D()/60.;
+            Took+=1./60;
+            if (Hanging())
+            {
+                if (Flying) ++Caught;
+                Flying=false;
+                ++Frames;
+                if (K && Hung0) Sharpest=FMath::Max(Sharpest,(Go-Went).Size()*60.);
+                const FName Hand=HangHand?TEXT("handR"):TEXT("handL");
+                const double Miss=(GetActorTransform().TransformPosition(Pose[Id.FindChecked(Hand)].TransformPosition(ContactPoint(HangHand,false)))-Holds[HangHand].Point).Size();
+                if (HangShift<=0 && FlingLeft<=0) { Worst=FMath::Max(Worst,Miss); Slipped+=Miss>3.; }
+                for (int J:Nearby)
+                {
+                    const auto& T=Valley->Trees[J];
+                    Inside+=HangBob.Z<T.Base.Z+T.Height && FVector::Dist2D(HangBob,T.Base)<T.Radius+14.*BodyScale;
+                }
+            }
+            else if (Hung0 && Airborne() && CatchGoal!=INDEX_NONE) { ++Flung; Flying=true; }
+            Went=Go;
+            // A trunk or the top of a limb in the way is a safe end as well.
+            const bool Safe=Mode==M::Climb || (!Airborne() && LimbUnderfoot!=INDEX_NONE);
+            if (Safe) { Caught+=Flying; ++Trunks; break; }
+            if (!Hanging() && !Airborne()) { ++Lost; break; }
+        }
+        Stuck+=HangHolds==Before && Mode!=M::Climb;
+        // Letting go drops it off the wood.
+        if (Hanging()) { Advance(1./60,FVector::ZeroVector,false,true); for (int K=0;K<14;++K) Advance(1./60,FVector::ZeroVector,false,false); Let+=!Hanging(); }
+        else ++Let;
+    }
+    UE_LOG(LogTemp,Display,TEXT("PRIMAL swing: hung %d, pulled up %d, down again %d, stuck %d, flung %d, caught %d, lost %d, up on wood %d, let go %d; inside a trunk %d and slipped %d of %d frames, worst %.1f cm, sharpest %.0f cm/s2, %.0f cm/s on average"),
+        Hung,Up,Again,Stuck,Flung,Caught,Lost,Trunks,Let,Inside,Slipped,Frames,Worst,Sharpest,Gone/FMath::Max(1.,Took));
+    Test(Hung>=Tries*9/10,TEXT("goes down to hang below a limb"));
+    Test(Up>=Hung*97/100 && Again==Hung,TEXT("pulls itself up on the limb again"));
+    Test(Stuck*20<=Hung,TEXT("swings along hand over hand"));
+    Test(Caught>=Flung*97/100,TEXT("catches the next limb after a fling"));
+    Test(Lost*20<=Hung && Let==Hung,TEXT("does not fall while it swings on"));
+    Test(Inside==0,TEXT("swings clear of the trunks"));
+    Test(Slipped*200<=Frames,TEXT("the bearing hand stays on the bark"));
+}
+
 void APrimalPawn::RunChecks()
 {
     using M=EPrimalMotion;
@@ -1660,6 +1777,8 @@ void APrimalPawn::CaptureReview()
             if (!SelectChimp(Which)) { ++Failures; return; }
             RunChecks();
             RunLimbChecks();
+            ResetPlayer();
+            RunSwingChecks();
             ResetPlayer();
             // Movement tests advance time. Keep the comparison photos at
             // the same point between blinks for all three characters.

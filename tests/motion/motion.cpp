@@ -246,13 +246,41 @@ int main(int Argc,char** Argv)
         }
         return 0;
     }
+    if (What=="swing")
+    {
+        // Frame by frame through a swing below the limbs, for one chimp.
+        auto* P=Spawn(Argc>3?atoi(Argv[3]):0);
+        check(P->StartSwingRoute(getenv("LIMB")?atoi(getenv("LIMB")):INDEX_NONE));
+        FVector Last=P->Pos, Was; int Seen=0,SeenMode=0,SharpAt=0; double WorstMiss=0,Sharp=0;
+        for (int F=0;F<1200;++F)
+        {
+            P->StepSwingRoute(F); P->Camera(1./60);
+            const FVector Go=(P->Pos-Last)*60; Last=P->Pos;
+            double Miss[2]={};
+            for (int I=0;I<2;++I)
+            {
+                const auto& Hand=P->Pose[P->Id.FindChecked(I?"handR":"handL")];
+                Miss[I]=(P->ActorPose.TransformPosition(Hand.TransformPosition(P->ContactPoint(I,false)))-P->Holds[I].Point).Size();
+            }
+            WorstMiss=std::max(WorstMiss,Miss[P->HangHand]*(P->Hanging() && P->HangShift==0)); if (const double J=(Go-Was).Size()*60;J>Sharp&&F>2){Sharp=J;SharpAt=F;} if (getenv("DETAIL")?F%6==0:P->HangHolds!=Seen||int(P->Mode)!=SeenMode||(Go-Was).Size()*60>6000) std::printf("%4d mode %d limb %d/%d at %4.0f/%4.0f hand %d%d%d reach %.2f rope %3.0f off %4.0f v %4.0f |acc| %5.0f miss %4.1f %4.1f shift %4.1f turn %.2f boom %3.0f under %d\n",F,int(P->Mode),P->HangOn[0],P->HangOn[1],P->HangAt[0],P->HangAt[1],P->HangHand,P->Holds[0].Locked,P->Holds[1].Locked,P->HangReach,P->HangRope,(P->HangBob-P->HangPivot).Size2D(),Go.Size(),(Go-Was).Size()*60,Miss[0],Miss[1],P->SupportShift.Size(),P->HangTurn,P->Boom,P->LimbUnderfoot);
+            Was=Go; Seen=P->HangHolds; SeenMode=int(P->Mode);
+        }
+        std::printf("holds %d, worst grip miss %.1f cm, sharpest change %.0f cm/s2 at %d\n",P->HangHolds,WorstMiss,Sharp,SharpAt);
+        return 0;
+    }
+    if (What=="swings")
+    {
+        for (int I=0;I<3;++I){ auto* P=Spawn(I); P->RunSwingChecks(); Failures+=P->Failures; }
+        std::printf("PRIMAL SWING failures=%d\n",Failures);
+        return Failures!=0;
+    }
     if (What=="limbs")
     {
         for (int I=0;I<3;++I){ auto* P=Spawn(I); P->RunLimbChecks(); Failures+=P->Failures; }
         std::printf("PRIMAL LIMB failures=%d\n",Failures);
         return Failures!=0;
     }
-    for (int I=0;I<3;++I){ auto* P=Spawn(I); P->RunChecks(); P->ResetPlayer(); P->RunLimbChecks(); Failures+=P->Failures; }
+    for (int I=0;I<3;++I){ auto* P=Spawn(I); P->RunChecks(); P->ResetPlayer(); P->RunLimbChecks(); P->ResetPlayer(); P->RunSwingChecks(); Failures+=P->Failures; }
     std::printf("PRIMAL REVIEW failures=%d\n",Failures);
     return Failures!=0;
 }

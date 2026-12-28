@@ -45,7 +45,7 @@ FVector APrimalPawn::Narrow(FVector P) const
 // Which limb, if any, carries the chimp or would catch it.
 void APrimalPawn::FindPerch()
 {
-    if (Valley->Limbs.IsEmpty() || Climbing() || Mode==EMove::Swim) { LimbUnderfoot=INDEX_NONE; return; }
+    if (Valley->Limbs.IsEmpty() || Climbing() || Hanging() || Mode==EMove::Swim) { LimbUnderfoot=INDEX_NONE; return; }
     if (Airborne())
     {
         if (Leaping)

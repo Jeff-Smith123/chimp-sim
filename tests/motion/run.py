@@ -44,7 +44,7 @@ def build():
     text = re.sub(r'USkeletalMesh\* Mesh=.*?;', 'USkeletalMesh* Mesh=LoadChimp(FString(Names[Choice]).substr(11));', text, flags=re.S)
     text = re.sub(r'const FString Path=.*?;', '', text)
     review = (src/'PrimalReview.cpp').read_text()
-    text += function('RunChecks', review)+function('RunLimbChecks', review)+function('StartLimbRoute', review)+function('StepLimbRoute', review)
+    text += function('RunChecks', review)+function('RunLimbChecks', review)+function('StartLimbRoute', review)+function('StepLimbRoute', review)+function('StartSwingRoute', review)+function('RunSwingChecks', review)+function('StepSwingRoute', review)
     (stubs/'Extracted.inl').write_text('USkeletalMesh* LoadChimp(const std::string& Name);\n'+text)
     # The forest's own constructor makes engine objects.
     forest = (src/'PrimalForest.cpp').read_text()
@@ -69,9 +69,9 @@ def build():
 if __name__ == '__main__':
     args = sys.argv[1:] or ['checks']
     exe = build()
-    if args[0] in ('checks', 'measure', 'limbs', 'route'):
+    if args[0] in ('checks', 'measure', 'limbs', 'route', 'swings'):
         sys.exit(subprocess.run([exe, root, args[0]]).returncode)
-    if args[0] == 'trace':
+    if args[0] in ('trace', 'swing'):
         sys.exit(subprocess.run([exe, root, *args]).returncode)
     kind, chimp, scene, view, name = args
     film = subprocess.Popen([exe, root, 'film', chimp, scene, view], stdout=subprocess.PIPE)

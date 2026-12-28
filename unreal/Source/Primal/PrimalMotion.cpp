@@ -4,6 +4,7 @@
 using EMove = EPrimalMotion;
 
 #include "PrimalLimbs.inl"
+#include "PrimalSwing.inl"
 #include "PrimalView.inl"
 
 void APrimalPawn::ResetPlayer()
@@ -26,6 +27,9 @@ void APrimalPawn::ResetPlayer()
     Fly=Tired=false;
     LimbUnderfoot=LeftLimb=INDEX_NONE;
     HaulLeft=Orbit=LookYaw=0;
+    HangTurn=FlingLeft=HangBlend=HangShift=HangTwist=HangDuck=HangReach=0;
+    CatchGoal=LetGoOf=INDEX_NONE;
+    HangHolds=0;
     ClimbRoom=1;
     ClimbStuck=ClimbSide=0;
     EdgeTime=0;
@@ -86,7 +90,7 @@ void APrimalPawn::Release(double Up)
     Speed=Outward*260;
 }
 
-void APrimalPawn::Advance(double Dt,FVector Stick,bool Run,bool Jump)
+void APrimalPawn::Advance(double Dt,FVector Stick,bool Run,bool Jump,bool Grab,bool Hold)
 {
     const FVector Start=Pos;
     if (Bucket!=APrimalForest::Cell(Pos))
@@ -102,7 +106,13 @@ void APrimalPawn::Advance(double Dt,FVector Stick,bool Run,bool Jump)
     Stick=Stick.GetClampedToMaxSize(1);
     FVector Wish=Stick.RotateAngleAxis(Yaw,FVector::UpVector);
     if (HaulLeft<=0) FindPerch();
-    if (LimbUnderfoot!=INDEX_NONE && !Airborne()) Wish=AlongLimb(Wish,Dt);
+    if (Airborne() && HaulLeft<=0 && !Valley->Limbs.IsEmpty())
+    {
+        CatchLeft-=Dt;
+        if (CatchLimb(Grab || Hold)) Jump=Grab=false;
+    }
+    else if (Grab && LimbUnderfoot!=INDEX_NONE && !Airborne()) { StartTurnover(false); Jump=Grab=false; }
+    if (LimbUnderfoot!=INDEX_NONE && !Airborne() && !Hanging()) Wish=AlongLimb(Wish,Dt);
     const FVector G=FootingSlope(Pos);
     const FVector Hill=G.GetSafeNormal();
     const double Slope=G.Size();
@@ -119,12 +129,12 @@ void APrimalPawn::Advance(double Dt,FVector Stick,bool Run,bool Jump)
     Landing=FMath::Max(0.,Landing-3.1*Dt);
     Cooldown=FMath::Max(0.,Cooldown-Dt);
     if (Recovery>0 && !Climbing()) Jump=false;
-    if (!Airborne() && Mode!=EMove::Climb)
+    if (!Airborne() && Mode!=EMove::Climb && !Hanging())
     {
         if (Level-H>(Mode==EMove::Swim?StandDepth:WadeLimit)) Mode=EMove::Swim;
         else if (Mode==EMove::Swim) { Mode=EMove::Idle; Pos.Z=H; Lift=0; }
     }
-    if (!Climbing() && Mode!=EMove::Swim && !Jump && Cooldown<=0 && !Wish.IsZero())
+    if (!Climbing() && !Hanging() && Mode!=EMove::Swim && !Jump && Cooldown<=0 && !Wish.IsZero())
     {
         double Best=1.e9;
         for (int I:Nearby)
@@ -142,7 +152,7 @@ void APrimalPawn::Advance(double Dt,FVector Stick,bool Run,bool Jump)
         if (Tree>=0) { LeftLimb=LimbUnderfoot; LimbUnderfoot=INDEX_NONE; Leaping=CarryOut=false; Mount(Run); Mode=EMove::Climb; Speed=FVector::ZeroVector; Lift=0; }
     }
     if (Mode==EMove::Rock && (Slope<.84 || Tired)) { Mode=EMove::Idle; Cooldown=.35; }
-    if (!Airborne() && Mode!=EMove::Swim && Tree<0 && Slope>1.19 &&
+    if (!Airborne() && !Hanging() && Mode!=EMove::Swim && Tree<0 && Slope>1.19 &&
         (Wish|Hill)>.55 && Cooldown<=0 && !Tired) Mode=EMove::Rock;
     // Around a limb overhead, or off the bark and onto one.
     double Edgeways=0;
@@ -195,6 +205,7 @@ void APrimalPawn::Advance(double Dt,FVector Stick,bool Run,bool Jump)
         else if (Up<0 && Pos.Z<=Floor+5) { Tree=-1; Cooldown=.3; Mode=EMove::Idle; Pos.Z=Floor; }
     }
     else if (HaulLeft>0) Haul(Dt);
+    else if (Hanging()) HangSwing(Dt,Wish,Run,Jump,Grab);
     else if (Mode==EMove::Rock)
     {
         Outward=-Hill;

@@ -30,7 +30,7 @@ public:
     virtual void DrawHUD() override;
 };
 
-enum class EPrimalMotion : uint8 { Idle, Walk, Sprint, Jump, Fall, Climb, Rock, Swim };
+enum class EPrimalMotion : uint8 { Idle, Walk, Sprint, Jump, Fall, Climb, Rock, Swim, Swing };
 
 // The light, air and exposure of the whole scene. One set of numbers drives
 // play, photo mode and the review shots. Any field can be overridden from
@@ -105,6 +105,7 @@ public:
 
     EPrimalMotion Mode=EPrimalMotion::Idle;
     bool Climbing() const { return Mode==EPrimalMotion::Climb || Mode==EPrimalMotion::Rock; }
+    bool Hanging() const { return Mode==EPrimalMotion::Swing; }
     bool Airborne() const { return Mode==EPrimalMotion::Jump || Mode==EPrimalMotion::Fall; }
     bool Menu=false, Fly=false, Review=false, Photo=false;
     double Energy=1;
@@ -153,7 +154,8 @@ private:
     UPROPERTY() TObjectPtr<class UStaticMeshComponent> Shower;
     FPrimalLook Scene;
     void ResetPlayer();
-    void Advance(double Dt,FVector Stick,bool Run,bool Jump);
+    // Grab is a press of the grab key, and Hold whether it is down.
+    void Advance(double Dt,FVector Stick,bool Run,bool Jump,bool Grab=false,bool Hold=false);
     void Animate(double Dt,double Travel);
     void ClimbContacts(double Dt);
     // Climbing, swimming and the changes between them. See PrimalOffGround.inl.
@@ -216,6 +218,39 @@ private:
     FVector HaulLimb(int I,FQuat& Grip);
     double HaulGrip(int I) const;
     double HaulLeft=0, HaulTime=1, HaulYaw=0, HaulTurn=0, HaulArc=0, HaulSide=1;
+    // Hanging below a limb and swinging along it. See PrimalSwing.inl. The
+    // hips are the weight of a pendulum that hangs from HangPivot. HangHand
+    // carries them while the other hand reaches for the next hold.
+    double Bulky(double Radius) const;
+    double ArmReach() const;
+    FVector HangHook(int32 Limb,double Travel,FVector Aside) const;
+    double HangLength(double Radius) const;
+    void HangHold(int I,double Over);
+    bool NextHold(int32& Limb,double& Travel,FVector Way,double Step) const;
+    void StartHang(int32 Limb,double Travel,int Hand);
+    void HangSwing(double Dt,FVector Wish,bool Run,bool Jump,bool Grab);
+    void Turnover(double Dt);
+    void StartTurnover(bool Up);
+    bool AimLeap(FVector Way,FVector Thrown);
+    void LetGo(FVector Way,bool Aimed);
+    void Fling(double Dt);
+    void OffTheWood();
+    bool GrabTrunk(FVector Way,bool Run);
+    bool CatchLimb(bool Reaching);
+    void HangLimbs(int I,FVector Root,FVector& Goal,FQuat& Grip) const;
+    double HangGrip(int I) const;
+    void RunSwingChecks();
+    bool StartSwingRoute(int32 Limb=INDEX_NONE);
+    void StepSwingRoute(int F);
+    int32 HangOn[2]={INDEX_NONE,INDEX_NONE}, CatchGoal=INDEX_NONE, LetGoOf=INDEX_NONE;
+    double HangAt[2]={}, HangRope=0, HangGive=0, HangReach=0, HangTurn=0, HangTime=1, HangSide=1, HangBlend=0, HangShift=0, HangTwist=0, HangDuck=0, CatchAt=0, CatchLeft=0;
+    int HangHand=0, HangHolds=0;
+    bool HangUp=false, HangSettled=false, HangDone=false;
+    FVector HangPivot=FVector::ZeroVector, HangBob=FVector::ZeroVector, HangSpeed=FVector::ZeroVector, HangFrom=FVector::ZeroVector, HangSlip=FVector::ZeroVector, HangPrior=FVector::ZeroVector, HangAside=FVector::RightVector;
+    FVector FlingFrom=FVector::ZeroVector, FlingTo=FVector::ZeroVector;
+    double FlingLeft=0, FlingTime=.13;
+    double HangPass=1, HangPassTime=.2;
+    FQuat HangGripFrom=FQuat::Identity;
     // How freely it can climb on below a limb, from 0 to 1.
     double ClimbRoom=1, ClimbStuck=0, ClimbSide=0;
     FVector HaulFrom, HaulTo, HaulHold[2], HaulRest[4];
@@ -263,7 +298,7 @@ private:
     {
         if (Western())
         {
-            if (Limb<2 && !OnGround && Climbing()) return FVector(-1,0,-20);
+            if (Limb<2 && !OnGround && (Climbing() || Hanging())) return FVector(-1,0,-20);
             const FName Pads[]={"knuckleL","knuckleR","soleL","soleR"};
             const FName Ends[]={"handL","handR","footL","footR"};
             return Bind[Id.FindChecked(Pads[Limb])]-Bind[Id.FindChecked(Ends[Limb])];

@@ -33,10 +33,10 @@ struct FScreen
 static void Draw(FScreen& S,APrimalPawn* P,const std::string& View)
 {
     const FVector Fwd=FRotator(0,P->Heading,0).Vector(),Right=FVector::UpVector^Fwd;
-    const double K=P->BodyScale; const FVector Aim=P->Pos+FVector(0,0,(52+38*P->Upright)*K);
+    const double K=P->BodyScale; const FVector Aim=P->Pos+FVector(0,0,(52+38*P->Upright+(P->Hanging()?52:0))*K);
     // A fixed compass direction shows turns. The others follow the animal.
     S.Look(Aim+(View=="front"?Fwd*330+FVector(0,0,35):View=="back"?Fwd*-330+FVector(0,0,60):
-        View=="play"?Fwd*-390+FVector(0,0,182):View=="fixed"?FVector(-60,340,70):View=="out"?FVector(P->Outward.X,P->Outward.Y,0).RotateAngleAxis(55,FVector::UpVector)*420+FVector(0,0,130):View=="feet"?Right*190+FVector(0,0,-20):Right*340+FVector(0,0,15))*K,
+        View=="under"?Right*330+Fwd*70+FVector(0,0,10):View=="play"?Fwd*-390+FVector(0,0,182):View=="fixed"?FVector(-60,340,70):View=="out"?FVector(P->Outward.X,P->Outward.Y,0).RotateAngleAxis(55,FVector::UpVector)*420+FVector(0,0,130):View=="feet"?Right*190+FVector(0,0,-20):Right*340+FVector(0,0,15))*K,
         View=="feet"?Aim-FVector(0,0,30*K):Aim,46);
     // Close to the hands, from outside the animal's left.
     if (View=="hands")
@@ -99,7 +99,7 @@ static const std::map<std::string,std::vector<FBeat>>& Scenes()
         {"turn",{{20,O,0,0},{90,W,0,0},{90,D,0,0},{90,W*-1,0,0},{60,O,0,0}}},
         {"runturn",{{20,O,0,0},{90,W,1,0},{60,D,1,0},{60,W*-1,1,0},{60,O,0,0}}},
         {"jump",{{40,O,0,0},{1,O,0,1},{90,O,0,0},{70,W,1,0},{1,W,1,1},{90,W,1,0},{60,O,0,0}}},
-        {"canopy",{{1200,W,0,0}}}, {"drop",{{160,O,0,0}}}, {"haul",{{220,W,0,0},{60,O,0,0}}}, {"haulfar",{{220,W,0,0},{60,O,0,0}}}};
+        {"canopy",{{1200,W,0,0}}}, {"swing",{{1200,W,0,0}}}, {"drop",{{160,O,0,0}}}, {"haul",{{220,W,0,0},{60,O,0,0}}}, {"haulfar",{{220,W,0,0},{60,O,0,0}}}};
     return All;
 }
 // Returns after each simulated frame of a scene, at 60 per second.
@@ -111,6 +111,13 @@ static void Play(APrimalPawn* P,const std::string& Scene,const std::function<voi
         // Only on a level with the canopy, see LEVEL.
         if (P->Valley->Limbs.Num()<9 || !P->StartLimbRoute()) return;
         for (int I=0;I<1200;++I) { P->StepLimbRoute(); P->Camera(1./60); Each(I); }
+        return;
+    }
+    if (Scene=="swing")
+    {
+        const char* Start=getenv("LIMB");
+        if (P->Valley->Limbs.Num()<9 || !P->StartSwingRoute(Start?atoi(Start):INDEX_NONE)) return;
+        for (int I=0;I<1200;++I) { P->StepSwingRoute(I); P->Camera(1./60); Each(I); }
         return;
     }
     P->Pos=FVector(8700,6750,0); P->Pos.Z=P->Valley->HeightAt(P->Pos); for (bool& B:P->Planted) B=false;
@@ -169,7 +176,7 @@ static void Measure(APrimalPawn* P)
 static int Trace(APrimalPawn* P,const std::string& Scene)
 {
     Play(P,Scene,[&](int F){
-        std::printf("%4d %s S=%5.1f ph=%.2f g=%.2f hipz=%5.1f comp=%4.1f dip=%4.1f surge=%5.2f |",F,(const char*[]){"idle","walk","run","jump","fall","climb","rock","swim"}[int(P->Mode)],P->Speed.Size(),P->Phase,P->Gallop,P->Pose[P->Id.FindChecked("hips")].P.Z,P->BodyCompression,P->Dip,P->Surge);
+        std::printf("%4d %s S=%5.1f ph=%.2f g=%.2f hipz=%5.1f comp=%4.1f dip=%4.1f surge=%5.2f |",F,(const char*[]){"idle","walk","run","jump","fall","climb","rock","swim","swing"}[int(P->Mode)],P->Speed.Size(),P->Phase,P->Gallop,P->Pose[P->Id.FindChecked("hips")].P.Z,P->BodyCompression,P->Dip,P->Surge);
         for (int I=0;I<4;++I){ const FVector L=P->ActorPose.InverseTransformPosition(P->Shown[I]); std::printf(" %c%c U=%.2f T=%.2f x=%5.1f o=%5.1f",P->Planted[I]?'P':'-',P->Waiting[I]?'w':P->Early[I]?'e':' ',P->Swing[I],P->LastCycle[I],L.X,P->Overreach[I]); }
         std::printf("\n"); });
     return 0;
