@@ -16,8 +16,8 @@
 //   traced KIND 0   rays for indirect light pass through it
 //   sway KIND CM    the distance at which it stops moving in the wind
 //   shown KIND 0    it isn't drawn at all, to see what it costs
-// The kind "chimp" is the animal itself, for the words shadow, traced and shown.
-// Only for the animal:
+// The kind "chimp" is every chimp in the level, for the words shadow, traced
+// and shown. Only for them:
 //   bounds chimp X    scales the box that says where it can be seen
 //   hair shown 0      leaves out the long guard hairs
 //   hair traced 0     rays pass through the guard hairs, but not the body
@@ -73,8 +73,11 @@ struct FStudy
 
     // False if a name matches nothing, so that a typo can't pass for a
     // setting without effect.
-    bool Apply(const FTrial& Trial,AActor* Forest,AActor* Animal)
+    bool Apply(const FTrial& Trial,AActor* Forest)
     {
+        TArray<UPoseableMeshComponent*> Chimps;
+        for (TActorIterator<APrimalPawn> It(Forest->GetWorld());It;++It)
+            if (auto* Body=It->FindComponentByClass<UPoseableMeshComponent>()) Chimps.Add(Body);
         for (const FString& Edit:Trial.Edits)
         {
             FString Key,Value;
@@ -94,46 +97,52 @@ struct FStudy
             const FString& What=Words[0];
             if (What==TEXT("hair"))
             {
-                auto* Body=Animal->FindComponentByClass<UPoseableMeshComponent>();
-                auto* Mesh=Body?Cast<USkeletalMesh>(Body->GetSkinnedAsset()):nullptr;
-                auto* Data=Mesh?Mesh->GetResourceForRendering():nullptr;
-                // The fourth part of the imported chimps. See Chimp() in the bake.
-                constexpr int Slot=3;
-                int Section=INDEX_NONE;
-                if (Data) Section=Data->LODRenderData[0].RenderSections.IndexOfByPredicate([](const auto& P){ return P.MaterialIndex==Slot; });
-                if (Section==INDEX_NONE) { UE_LOG(LogTemp,Error,TEXT("PRIMAL speed: this chimp has no guard hair")); return false; }
                 const bool On=FCString::Atof(*Words[2])>0;
-                if (Words[1]==TEXT("shown"))
+                // Two chimps can share a mesh, and with it the ray tracing switch.
+                TSet<FSkeletalMeshRenderData*> Seen;
+                for (auto* Body:Chimps)
                 {
-                    Body->ShowMaterialSection(Slot,Section,On,0);
-                    Undo.Add([Body,Section]{ Body->ShowMaterialSection(Slot,Section,true,0); });
-                }
-                else if (Words[1]==TEXT("traced"))
-                {
-                    auto Trace=[Body,Data,Section](bool Yes)
+                    auto* Mesh=Cast<USkeletalMesh>(Body->GetSkinnedAsset());
+                    auto* Data=Mesh?Mesh->GetResourceForRendering():nullptr;
+                    // The fourth part of the imported chimps. See Chimp() in the bake.
+                    constexpr int Slot=3;
+                    int Section=INDEX_NONE;
+                    if (Data) Section=Data->LODRenderData[0].RenderSections.IndexOfByPredicate([](const auto& P){ return P.MaterialIndex==Slot; });
+                    if (Section==INDEX_NONE) { UE_LOG(LogTemp,Error,TEXT("PRIMAL speed: this chimp has no guard hair")); return false; }
+                    if (Words[1]==TEXT("shown"))
                     {
-                        FlushRenderingCommands();
-                        Data->LODRenderData[0].RenderSections[Section].bVisibleInRayTracing=Yes;
-                        Body->MarkRenderStateDirty();
-                    };
-                    Trace(On);
-                    Undo.Add([Trace]{ Trace(true); });
+                        Body->ShowMaterialSection(Slot,Section,On,0);
+                        Undo.Add([Body,Section]{ Body->ShowMaterialSection(Slot,Section,true,0); });
+                    }
+                    else if (Words[1]==TEXT("traced"))
+                    {
+                        auto Trace=[Chimps,Data,Section](bool Yes)
+                        {
+                            FlushRenderingCommands();
+                            Data->LODRenderData[0].RenderSections[Section].bVisibleInRayTracing=Yes;
+                            for (auto* C:Chimps) C->MarkRenderStateDirty();
+                        };
+                        if (Seen.Contains(Data)) continue;
+                        Seen.Add(Data);
+                        Trace(On);
+                        Undo.Add([Trace]{ Trace(true); });
+                    }
+                    else { UE_LOG(LogTemp,Error,TEXT("PRIMAL speed: can't read \"%s\""),*Edit); return false; }
                 }
-                else { UE_LOG(LogTemp,Error,TEXT("PRIMAL speed: can't read \"%s\""),*Edit); return false; }
                 continue;
             }
             const float X=FCString::Atof(*Words[2]);
             int Found=0;
             const bool Chimp=Words[1]==TEXT("chimp");
             TArray<UMeshComponent*> Parts;
-            (Chimp?Animal:Forest)->GetComponents(Parts);
+            if (Chimp) for (auto* Body:Chimps) Parts.Add(Body);
+            else Forest->GetComponents(Parts);
             for (auto* C:Parts)
             {
                 // Components are called after their kind and a number.
                 int Cut;
                 const FString Name=C->GetName();
                 if (!Chimp && (!Name.FindLastChar(TEXT('_'),Cut) || Name.Left(Cut)!=Words[1])) continue;
-                if (Chimp && !C->IsA<UPoseableMeshComponent>()) continue;
                 ++Found;
                 auto* Plants=Cast<UInstancedStaticMeshComponent>(C);
                 if (What==TEXT("reach") && Plants)
@@ -219,7 +228,7 @@ void APrimalPawn::SpeedStudy(const FString& Path)
     if (F==0)
     {
         Study.Restore();
-        if (!Study.Apply(Study.Trials[Which],Valley,this)) { ++Failures; Study.Restore(); Quit(); return; }
+        if (!Study.Apply(Study.Trials[Which],Valley)) { ++Failures; Study.Restore(); Quit(); return; }
         RouteSamples.Reset();
         FMath::RandInit(1);
         if (Place.Limb)
