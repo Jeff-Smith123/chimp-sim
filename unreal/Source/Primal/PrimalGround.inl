@@ -243,15 +243,15 @@ FVector APrimalPawn::AirLimb(int I,double Dt)
 {
     const bool Front=I<2;
     const double Fast=FMath::SmoothStep(150.,450.,Speed.Size2D());
-    const double Tuck=FMath::SmoothStep(.07,.24,AirTime);
+    const double Tuck=FMath::SmoothStep(.12,.32,AirTime);
     const double Down=1.-FMath::SmoothStep(-330.,120.,Lift);
     const FVector Track=RestTrack(I,Front?.35:0.,Fast);
     FVector Goal=Track;
     if (Front)
-        Goal+=FMath::Lerp(FVector(23+15*Fast,-2.*(I%2?-1.:1.),31+7*Fast),FVector(11+13*Fast,0,3),Down);
+        Goal+=FMath::Lerp(FVector(28+21*Fast,-2.*(I%2?-1.:1.),33+9*Fast),FVector(11+13*Fast,0,3),Down);
     else
     {
-        const FVector Drive(-35-8*Fast,0,-5),Fold(15+4*Fast,0,29+4*Fast),Reach(3+9*Fast,0,9);
+        const FVector Drive(-42-17*Fast,0,-4),Fold(15+4*Fast,0,29+4*Fast),Reach(3+9*Fast,0,9);
         Goal+=FMath::Lerp(FMath::Lerp(Drive,Fold,Tuck),Reach,Down);
     }
     // Leave the last pose on the ground without a jump in the limb.

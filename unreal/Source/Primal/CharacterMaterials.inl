@@ -222,8 +222,10 @@ UMaterial* WesternSurface(const FString& Variant,bool Eyes)
             float3 skin=lerp(under,face,Region.r*(1.-Region.g*.86));
             float3 pad=lerp(float3(.052,.045,.043),float3(.036,.035,.034),Digits.g);
             float3 tint=clamp(pow(max(.002,Base)/float3(.090,.047,.032),.29),.47,1.49);
-            pad*=tint*(.26+2.81*Digits.r*Digits.r)*SHADE;
+            pad*=tint*(.26+2.81*Digits.r*Digits.r);
             skin=lerp(skin,pad,Hand*.82);
+            // Take in the thin edge of the mask too, where the pale atlas shows.
+            skin*=lerp(1.,SHADE,smoothstep(.02,.4,Hand));
             float water=saturate(Damp*(1.17-.45*Grain.r));
             // Bare skin anywhere else is as dark. Only the brightest gives way.
             skin/=1.+6.*dot(skin,float3(.2126,.7152,.0722));
@@ -232,7 +234,7 @@ UMaterial* WesternSurface(const FString& Variant,bool Eyes)
         // The hands and feet of a grown chimpanzee are nearly as dark as its
         // face. The young one keeps its pale skin and pink ears.
         const bool Young=Variant==TEXT("juvenile");
-        Color->Code.ReplaceInline(TEXT("SHADE"),Young?TEXT("1."):TEXT(".42"),ESearchCase::CaseSensitive);
+        Color->Code.ReplaceInline(TEXT("SHADE"),Young?TEXT(".72"):TEXT(".38"),ESearchCase::CaseSensitive);
         In(Color,"Base",Albedo);
         In(Color,"Region",Mask);
         In(Color,"Chart",Detail);
