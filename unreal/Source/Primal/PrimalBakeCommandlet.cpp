@@ -514,7 +514,7 @@ UMaterial* GuardHair(bool Western=false)
         D->BaseColor.Connect(0,Fiber(-350,CMOT_Float3,
             TEXT("float grey=saturate(floor(Coord.x)/15.); float3 dye=lerp(float3(.0165,.0142,.0131),float3(.17,.163,.147),grey*grey*grey); ")
             TEXT("float w=saturate(Damp*(.75+.54*Strand.g)); ")
-            TEXT("return dye*(.49+.85*Strand.g+.49*Strand.b)*(1.-.54*w);")));
+            TEXT("return dye*(.32+.52*Strand.g+.30*Strand.b)*(1.-.54*w);")));
         D->OpacityMask.Connect(0,Fiber(-80,CMOT_Float1,
             TEXT("return saturate(Strand.r*1.37-.014);"),false));
         auto* Rim=Fiber(180,CMOT_Float3,
