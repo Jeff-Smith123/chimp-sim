@@ -311,7 +311,7 @@ void APrimalPawn::Animate(double Dt,double Travel)
     const double Perched=C*(1.-ClimbPower)*(Tree>=0?1.:0.);
     const double Stroke=SwimBlend*FMath::Sin(2*PI*(Phase-.02));
     const double SideLean=C*(-.23*Brace-.13*Search+.035*Perched*FMath::Sin(Clock*.8)-.19*FreeArm)+Stroke*(.10-.06*SwimDrive)+.31*Shake(.05)+.085*Wading*Ground*Stance*FMath::Cos(2*PI*Phase);
-    FQuat Torso=FQuat(FVector::ForwardVector,SideLean)*Tilt*Bend((-BankPitch+.075*Pull+.036*Descend+.10*Perched+.30*Coil-.012*Jolt)*C+
+    FQuat Torso=FQuat(FVector::ForwardVector,SideLean)*Tilt*Bend((-BankPitch+.075*Pull+.036*Descend-.08*Perched+.30*Coil-.012*Jolt)*C+
         SwimBlend*(FMath::Lerp(-.66,-.20,SwimDrive)-.10*SwimDrive*FMath::Sin(2*PI*Phase))+AirPitch+PitchCycle-.01*Walk+
         // Rear up out of a start, sit back into a stop and nod into a landing.
         Ground*(-.075*FMath::Max(0.,Surge)+.20*FMath::Min(0.,Surge)+.011*Dip)-1.02*Seat-.80*Tall);
@@ -327,7 +327,7 @@ void APrimalPawn::Animate(double Dt,double Travel)
     const FVector SeatAt(Bind[Pelvis].X-13.+.8*Shift,.5*Shift,(ChimpIndex==0?24.:23.)+.4*Breath);
     Hips=FMath::Lerp(Hips+FVector(Ground*(3.*Surge)+9.*Tall,0,(ChimpIndex==2?0.:-6.)*Tall-5.*Wading*Ground),Tilt.RotateVector(SeatAt),Seat);
     const FVector Perch=Mode==EPrimalMotion::Rock?FVector(-22,0,52):FVector(-7,0,61);
-    Hips=FMath::Lerp(Hips,Perch+FVector(3.5*Pull-5.*Descend-9.*ClimbPower*(1.-.7*Descend)*(Tree>=0?1.:0.)-14.*Slide-13.*Coil-15.*Perched+.45*Jolt,12.5*Brace+4.*Search+Perched*(2.6*FMath::Sin(Clock*.8)+7.*FreeArm),
+    Hips=FMath::Lerp(Hips,Perch+FVector(3.5*Pull-5.*Descend-9.*ClimbPower*(1.-.7*Descend)*(Tree>=0?1.:0.)-14.*Slide-13.*Coil-7.*FMath::Abs(Search)-(ChimpIndex==2?13.:21.)*Perched+.45*Jolt,12.5*Brace+4.*Search+Perched*(2.6*FMath::Sin(Clock*.8)+7.*FreeArm),
         -6.*ClimbAxis.X*Pull+(.62+.5*Perched)*Breath-6.*Perched-Descend*(3.+5.*FMath::Sin(4*PI*(ClimbPhase+.06)))-7.*Slide-10.*Coil+Slide*.8*FMath::Sin(Clock*47.)+Jolt),C);
     // Only the head and the top of the shoulders stay above the water.
     Hips.Z+=SwimBlend*(FMath::Lerp(-46.,-34.,SwimDrive)+1.6*FMath::Sin(4*PI*Phase)+.8*Jolt);
@@ -577,7 +577,7 @@ void APrimalPawn::Animate(double Dt,double Travel)
         // Keep elbows below and outside a high grip, and let the knees
         // splay beside the trunk instead of intersecting the bark.
         FVector Pole=FMath::Lerp(FVector(Front?-1:1,Side*(Front?.18:.14),0),
-            Front?FVector(-1.12,Side*.39,-.81):FVector(.18,Side*.84,.94),C);
+            Front?FVector(-.9,Side*1.1,-.95):FVector(-.4,Side*1.2,.94),C);
         // In the water the elbows stay high and wide, and the knees open.
         Pole=FMath::Lerp(Pole,Front?FVector(-.6,Side*.9,-.12):FVector(.8,Side*.75,.1),SwimBlend);
         // Seated knees point up and out, whichever foot is further ahead,

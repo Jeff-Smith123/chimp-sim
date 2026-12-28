@@ -185,9 +185,9 @@ void APrimalPawn::WadingHand(int I,FVector& Pad,FQuat& Grip)
     const FVector Shoulder=Pose[Parent].TransformPosition(Bind[A]-Bind[Parent]);
     // Each arm dips as the weight goes over the leg on its side.
     const double Teeter=FMath::Sin(2*PI*Phase+(Left?0.:PI))*FMath::Min(1.,Speed.Size()/60.)+.4*FMath::Sin(Clock*1.7+2.*Side);
-    FVector Wrist=Shoulder+FVector(12.+4.*Teeter,Side*(40.+3.*Teeter),-24.+7.*Teeter);
+    FVector Wrist=Shoulder+FVector(12.+4.*Teeter,Side*(34.+3.*Teeter),-37.+7.*Teeter);
     const double Surface=(Valley->River(Pos)-Pos.Z)/BodyScale;
-    Wrist.Z=FMath::Max(Wrist.Z,Surface+9.);
+    Wrist.Z=FMath::Max(Wrist.Z,Surface+4.);
     const FQuat Loose=Twist(-Side*1.05)*Bend(-.35);
     const double Take=FMath::SmoothStep(.15,1.,Wading);
     Grip=FQuat::Slerp(Grip,Loose,Take);
