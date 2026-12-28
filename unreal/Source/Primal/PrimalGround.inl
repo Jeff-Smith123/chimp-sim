@@ -214,6 +214,18 @@ APrimalPawn::FStep APrimalPawn::StepLimb(int I,double Dt,const FStride& Gait,FVe
         // Step round with a turn: land where the body will be, not where it was.
         const double Round=FMath::Clamp(FMath::RadiansToDegrees(TurnRate)*(Left+.08),-40.,40.);
         FVector Next=Place(FRotator(0,Round,0).RotateVector(Track)+Gait.Forward*(Ahead+7.*Loose*Uneven[I].X)+FVector(0,3.4*Loose*Uneven[I].Y,0));
+        // On top of a tall rock, tuck a limb in to stand on the rock too when
+        // the soil beside it is out of reach.
+        if (Boulder>20.*BodyScale)
+        {
+            const FVector Wide=Actor.InverseTransformPosition(Next);
+            for (double In=1.;In>.3;In-=.17)
+            {
+                const FVector Closer=Place(FVector(Wide.X*In,Wide.Y*FMath::Max(In,.6),Wide.Z));
+                Next=Closer;
+                if (Footing(Closer)>Pos.Z-24.*BodyScale) break;
+            }
+        }
         // Steer a limb that is already on its way instead of redirecting it at once.
         if (Swing[I]>Rate*Dt+.0001)
             Next=Place(Actor.InverseTransformPosition(Bound[I]+(Next-Bound[I]).GetClampedToMaxSize((380.*BodyScale+.35*Pace)*Dt)));
