@@ -11,7 +11,9 @@ trial chimp_untraced | traced chimp 0
 trial chimp_box     | bounds chimp 0.6
 trial build_async   | r.RayTracing.AsyncBuild=1
 trial tsr_async     | r.TSR.AsyncCompute=3
-trial shadow_async  | r.Nanite.AsyncRasterization.ShadowDepths=1
+trial shadow_async  | r.Nanite.AsyncRasterization.ShadowDepths=1 | r.Lumen.AsyncCompute=0
 trial shadow_frozen | r.Shadow.Virtual.Cache.DebugSkipDynamicPageInvalidation=1
 trial light_half    | r.Lumen.ScreenProbeGather.IntegrateDownsampleFactor=2
-trial mirror_half   | r.Lumen.Reflections.DownsampleFactor=2
+# Only to see what they cost, because they do show.
+trial mirror_less   | r.Lumen.Reflections.MaxRoughnessToTrace=0.1
+trial thin_off      | r.TSR.ThinGeometryDetection=-1
