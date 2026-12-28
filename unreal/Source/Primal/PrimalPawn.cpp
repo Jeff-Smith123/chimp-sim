@@ -474,14 +474,14 @@ void APrimalPawn::ApplyRendering()
     Set(TEXT("r.Shadow.Virtual.SMRT.SamplesPerRayDirectional"),Cinematic?4:High?3:2);
     const float Fog=Set(TEXT("r.VolumetricFog.GridPixelSize"),Cinematic?10:High?12:16);
     // The follow camera blurs a distant forest without bright points in it, so
-    // the sprites and the second pass for lens shapes are only worth their
-    // time on Cinematic.
-    Set(TEXT("r.DOF.Gather.RingCount"),Cinematic?4:3);
+    // the sprites are only worth their time on Cinematic. With fewer rings or
+    // no recombine pass, bark gets speckles and plants get a halo.
+    Set(TEXT("r.DOF.Gather.RingCount"),4);
     Set(TEXT("r.DOF.Gather.AccumulatorQuality"),Cinematic?1:0);
     Set(TEXT("r.DOF.Gather.PostfilterMethod"),Cinematic?1:2);
     Set(TEXT("r.DOF.Scatter.ForegroundCompositing"),Cinematic?1:0);
     Set(TEXT("r.DOF.Scatter.BackgroundCompositing"),Cinematic?2:0);
-    Set(TEXT("r.DOF.Recombine.Quality"),Cinematic?1:0);
+    Set(TEXT("r.DOF.Recombine.Quality"),1);
     Set(TEXT("r.DOF.TemporalAAQuality"),Cinematic?1:0);
     // Limit history supersampling separately from the render resolution.
     Set(TEXT("r.TSR.History.ScreenPercentage"),Cinematic?125:100);
