@@ -136,7 +136,7 @@ void APrimalPawn::StartHang(int32 Limb,double Travel,int Hand)
     HangReach=0;
     CatchGoal=INDEX_NONE;
     HangDone=false;
-    HangWait=0;
+    HangWait=HangTight=0;
     ++HangHolds;
 }
 
@@ -206,7 +206,7 @@ void APrimalPawn::HangSwing(double Dt,FVector Wish,bool Run,bool Jump,bool Grab)
     const FVector Upwards=(HangPivot-HangBob).GetSafeNormal();
     Valley->LimbsNear(HangBob+Upwards*(60.*S),75.*S,Around);
     FVector Dodge=FVector::ZeroVector;
-    double Deepest=0;
+    double Deepest=0, Tight=0;
     for (int32 I:Around) for (double High:{26.,50.,78.})
     {
         const FVector Part=HangBob+Upwards*(High*S);
@@ -215,6 +215,7 @@ void APrimalPawn::HangSwing(double Dt,FVector Wish,bool Run,bool Jump,bool Grab)
         FVector Side(-On.Along.Y,On.Along.X,0);
         const FVector From=Part-On.Middle;
         const double Beside=From|Side, Deep=On.Radius+(High>70.?13.:17.)*S-FMath::Sqrt(Beside*Beside+FMath::Square(FMath::Min(0.,From.Z)));
+        if (I!=HangOn[K] && I!=HangOn[Other]) Tight=FMath::Max(Tight,Deep);
         if (Deep<=Deepest) continue;
         // Straight below or above it goes the way that it already hangs.
         if ((FMath::Abs(Beside)>5.*S?Beside:HangAside|Side)<0.) Side=-Side;
@@ -227,6 +228,8 @@ void APrimalPawn::HangSwing(double Dt,FVector Wish,bool Run,bool Jump,bool Grab)
         Dodge-=Way*FMath::Min(0.,Dodge|Way);
         HangSpeed+=Dodge*((60.*FMath::Min(Deepest,25.*S)-FMath::Min(0.,HangSpeed|Dodge)*9.)*Dt);
     }
+    // Squeezed against other wood it soon has enough and climbs up on top.
+    HangTight=FMath::Clamp(HangTight+(Tight>15.*S && HangSpeed.Size()<110.*S?Dt:-Dt),0.,.7);
     HangBob.X+=HangSpeed.X*Dt;
     HangBob.Y+=HangSpeed.Y*Dt;
     for (int I:Nearby)
@@ -349,7 +352,7 @@ void APrimalPawn::HangSwing(double Dt,FVector Wish,bool Run,bool Jump,bool Grab)
     if (Jump) LetGo(Push>.1?Wish.GetSafeNormal():Way,false);
     else if (Grab) StartTurnover(true);
     // Nothing left to reach: up on top, where it can walk on or leap.
-    else if ((Going && HangWait>(HangDone?.35:1.1)) || (Across && HangWait>.6)) StartTurnover(true);
+    else if ((Going && HangWait>(HangDone?.35:1.1)) || (Across && HangWait>.6) || (Push>.1 && HangTight>.4)) StartTurnover(true);
     // From the last hold over to the trunk that it swings at.
     else if (Going && !Led && V>0. && X>-10.*S && GrabTrunk(Way,Run)) return;
     // At the end of the wood it flings itself across to the next limb.

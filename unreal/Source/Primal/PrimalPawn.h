@@ -330,7 +330,7 @@ private:
     bool StartSwingRoute(int32 Limb=INDEX_NONE);
     void StepSwingRoute(int F);
     int32 HangOn[2]={INDEX_NONE,INDEX_NONE}, CatchGoal=INDEX_NONE, LetGoOf=INDEX_NONE;
-    double HangAt[2]={}, HangRope=0, HangGive=0, HangReach=0, HangTurn=0, HangTime=1, HangSide=1, HangBlend=0, HangShift=0, HangTwist=0, HangDuck=0, CatchAt=0, CatchLeft=0;
+    double HangAt[2]={}, HangRope=0, HangGive=0, HangReach=0, HangTurn=0, HangTime=1, HangTight=0, HangSide=1, HangBlend=0, HangShift=0, HangTwist=0, HangDuck=0, CatchAt=0, CatchLeft=0;
     int HangHand=0, HangHolds=0;
     bool HangUp=false, HangSettled=false, HangDone=false;
     // Height of the arc below the hold, and how fast the body follows it.
