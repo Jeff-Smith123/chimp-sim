@@ -278,7 +278,7 @@ void APrimalPawn::Animate(double Dt,double Travel)
         // Filmed at a stroll of about 55 cm/s, each limb is down for .72 to .78
         // of a stride (Sweetwaters, Kenya: Wikimedia Commons, CC BY 3.0).
         const double Support=FMath::Lerp(.63,.51,FMath::SmoothStep(100.,215.,S))+.12*(1.-FMath::SmoothStep(50.,125.,S));
-        double Track=I<2?75.:72.;
+        double Track=(I<2?75.:72.)+9.*(1.-Gallop);
         if (ChimpIndex==2) Track-=6+Gallop*3;
         Duty[I]=FMath::Min(Support,Track/Stride);
         // Smooth protraction and retraction at the girdles, timed to
@@ -299,7 +299,7 @@ void APrimalPawn::Animate(double Dt,double Travel)
     const double Extension=Native?Ground-.43*Run:0.;
     // Settle the pelvis over bent knees, fading out as the gallop takes over.
     // The smaller rigs already carry more knee flexion at rest.
-    const double Crouch=Native?(Resting+Walk)*(ChimpIndex==0?3.1:ChimpIndex==1?2.7:2.2)+1.7*Walk-1.6*Stroll:0.;
+    const double Crouch=Native?(Resting+Walk)*(ChimpIndex==0?3.1:ChimpIndex==1?2.7:2.2)-3.2*Walk:0.;
     FQuat Tilt=FQuat(FVector::ForwardVector,Roll)*Bend(Lean);
     const double Pull=ClimbPower*FMath::Sin(4*PI*(ClimbPhase-.075));
     const double Brace=ClimbPower*FMath::Sin(2*PI*(ClimbPhase-.065));
@@ -312,7 +312,7 @@ void APrimalPawn::Animate(double Dt,double Travel)
     const double Stroke=SwimBlend*FMath::Sin(2*PI*(Phase-.02));
     const double SideLean=C*(-.23*Brace-.13*Search+.035*Perched*FMath::Sin(Clock*.8)-.19*FreeArm)+Stroke*(.10-.06*SwimDrive)+.31*Shake(.05);
     FQuat Torso=FQuat(FVector::ForwardVector,SideLean)*Tilt*Bend((-BankPitch+.075*Pull+.036*Descend+.10*Perched-.012*Jolt)*C+
-        SwimBlend*(FMath::Lerp(-.66,-.20,SwimDrive)-.10*SwimDrive*FMath::Sin(2*PI*Phase))+AirPitch+PitchCycle+
+        SwimBlend*(FMath::Lerp(-.66,-.20,SwimDrive)-.10*SwimDrive*FMath::Sin(2*PI*Phase))+AirPitch+PitchCycle-.01*Walk+
         // Rear up out of a start, sit back into a stop and nod into a landing.
         Ground*(-.075*FMath::Max(0.,Surge)+.20*FMath::Min(0.,Surge)+.011*Dip)-1.02*Seat-.80*Tall);
     double Bob=(.9-1.6*FMath::Cos(2*ArmPhase))*Walk+Run*((ChimpIndex==2?3.8:6.4)*LaunchWave-4.)
@@ -446,10 +446,12 @@ void APrimalPawn::Animate(double Dt,double Travel)
             // and hip tracks as the animal steps out. Keep the support
             // tracks below the torso when climbing a bank.
             Goal=Tilt.RotateVector(RestTrack(I,1-Stance,Run));
-            if (Front) Goal.X-=(ChimpIndex==2?3.:7.)*Walk;
+            if (Front) Goal.X-=(ChimpIndex==2?1.:3.)*Walk;
             Goal.Y+=(Front?3.:-4.5)*Slant;
-            // At a stroll the hind foot stops just behind the hand.
-            if (!Front) Goal.X-=5.*Stroll;
+            // Wild chimps on a road (Gruber and Zuberbuehler 2013, PLOS ONE,
+            // video S1) land the hind foot behind the hand and push off with
+            // the leg stretched far behind the rump.
+            if (!Front) Goal.X-=(ChimpIndex==2?9.:13.)*Walk;
             Goal.X+=FMath::Sin(Lean)*32*Stance;
             Goal.Y-=FMath::Sin(Roll)*46*Stance;
             const FStride Gait={T,Contact,AdvancePhase,Stride*FMath::Lerp(.55,1.,Stance)*(1-.38*Braking),Stance,Run,Forward,Moving};
@@ -473,7 +475,7 @@ void APrimalPawn::Animate(double Dt,double Travel)
             }
             else
             {
-                ToeRoll=(.39+.27*Run)*RollOff[I];
+                ToeRoll=(.39+.27*Run+.26*Walk)*RollOff[I];
                 Grip=Tilt*Twist(-Side*(Native?.02:.12))*Bend((Native?.01:.16)+ToeRoll+.32*LiftArc-.12*Touching[I]);
             }
         }
