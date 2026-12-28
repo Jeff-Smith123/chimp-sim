@@ -5,7 +5,8 @@
     python tests/motion/run.py measure                  sliding, sinking and jumps in the pose
     python tests/motion/run.py trace 0 walk             the state of every limb, frame by frame
     python tests/motion/run.py muscles                  how far the flesh moves, and that hands and feet don't
-    python tests/motion/run.py flesh 0 walk side out.mp4 the fur without and with muscles, side by side
+    python tests/motion/run.py flesh 0 walk side out.mp4 the fur without and with muscles, side by side;
+                                                        SUN=3 adds the low sun of the game and its shadows
     python tests/motion/run.py film 0 walk side out.mp4 a plain preview film
     python tests/motion/run.py sheet 0 walk side out.png evenly spaced frames of it
     python tests/motion/run.py film 0 canopy lens out.mp4 the route through the limbs as the player sees it
