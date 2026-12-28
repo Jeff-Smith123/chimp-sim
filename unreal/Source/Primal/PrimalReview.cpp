@@ -92,7 +92,7 @@ static void MeasureGripSkin(const APrimalForest& Valley,int Tree,const FTransfor
             }
             if (!Weight) continue;
             FVector World=Actor.TransformPosition(Point/Weight);
-            double Gap=World.Z-Valley.HeightAt(World);
+            double Gap=World.Z-Valley.HeightAt(World)-Valley.RockLift(World);
             if (Tree>=0)
             {
                 const FVector Radial=World-Valley.Trees[Tree].Base;
@@ -1200,7 +1200,7 @@ void APrimalPawn::CaptureReview()
         if (Frame==460 || Frame==700)
         {
             UE_LOG(LogTemp,Display,TEXT("PRIMAL river traversal frame=%d tree=%d height=%.0f"),Frame,Tree,Pos.Z-Valley->HeightAt(Pos));
-            if (Tree!=1617 || FMath::Abs((Pos.Z-Valley->HeightAt(Pos))-(Frame==460?205.:781.))>1.) ++Failures;
+            if (Tree!=1617 || FMath::Abs((Pos.Z-Valley->HeightAt(Pos))-(Frame==460?191.:746.))>1.) ++Failures;
         }
         if (Frame>=920)
         {

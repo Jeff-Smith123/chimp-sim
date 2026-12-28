@@ -206,7 +206,7 @@ UMaterial* WesternSurface(const FString& Variant,bool Eyes)
             // Between the hairs of the trunk and limbs lies dense, short
             // underfur as dark as the coat, not the painted skin.
             float furred=(1.-Region.r)*(1.-Hand)*(1.-saturate(Ear*1.6));
-            under=lerp(under,min(under,float3(.0112,.0097,.0089)*(.5+.9*Grain.r)),max(.90*furred,.9*smoothstep(.07,.96,Region.g)));
+            under=lerp(under,min(under,float3(.0112,.0097,.0089)*(.5+.9*Grain.r)),max(.98*furred,.9*smoothstep(.07,.96,Region.g)));
             float3 dermis=lerp(float3(.083,.074,.071),float3(.183,.124,.092),Pattern.g);
             dermis*=.26+1.41*Pattern.r*Pattern.r;
             float3 variation=clamp(pow(max(.001,Base)/float3(.158,.098,.073),.36),.13,1.28);
@@ -237,7 +237,7 @@ UMaterial* WesternSurface(const FString& Variant,bool Eyes)
         // The hands and feet of a grown chimpanzee are nearly as dark as its
         // face. The young one keeps its pale skin and pink ears.
         const bool Young=Variant==TEXT("juvenile");
-        Color->Code.ReplaceInline(TEXT("SHADE"),Young?TEXT(".72"):TEXT(".38"),ESearchCase::CaseSensitive);
+        Color->Code.ReplaceInline(TEXT("SHADE"),Young?TEXT(".72"):TEXT(".30"),ESearchCase::CaseSensitive);
         In(Color,"Base",Albedo);
         In(Color,"Region",Mask);
         In(Color,"Chart",Detail);

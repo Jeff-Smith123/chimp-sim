@@ -116,11 +116,11 @@ void APrimalPawn::ClimbContacts(double Dt)
             Target=Pos+Along*Lane+(Along^Normal)*Level;
             Target.Z=Valley->HeightAt(Target);
         }
-        // Palms face the trunk. The feet turn out with the knees, so the soles
-        // hold the sides of the trunk and the ankles do not fold flat.
+        // Palms face the trunk. The toes point up and a little outwards, and
+        // the ankle bends far, as in filmed climbs (DeSilva 2009).
         // Rotate about the length of each wrist so the row of knuckles
         // faces the same patch of bark. The fingers flex independently.
-        const FQuat Contact=FQuat(FVector::ForwardVector,Side*(Hand?.30:1.05))
+        const FQuat Contact=FQuat(FVector::ForwardVector,Side*(Hand?.30:-.30))
             *Bend(Hand?(FitHands?-2.963:Western()?-2.72:-PI*.5):-1.36)
             *Twist(Hand && FitHands?Side*.524:0.);
         auto Orient=[&](FVector Radial,double Height){
@@ -441,8 +441,28 @@ void APrimalPawn::Animate(double Dt,double Travel)
             Goal=SwimStroke(I,T,Origin(Joint(I,Front?TEXT("upper"):TEXT("thigh"))),Grip);
             Goal+=Grip.RotateVector(ContactPoint(I,OnGround));
             // Brush over the riverbed in the shallows instead of through it.
+            // A limb brushes over a low rock but stops short of a tall one.
             FVector World=Actor.TransformPosition(Goal);
-            World.Z=FMath::Max(World.Z,Valley->HeightAt(World)+3.*BodyScale);
+            const FVector Socket=Actor.TransformPosition(Origin(Joint(I,Front?TEXT("upper"):TEXT("thigh"))));
+            const double Highest=World.Z+12.*BodyScale;
+            auto Blocked=[&](FVector P)
+            {
+                return Valley->RockLift(P)>1. && Footing(P)+3.*BodyScale>Highest;
+            };
+            if (Blocked(World))
+            {
+                double Free=0., Stop=1.;
+                for (int Pass=0;Pass<7;++Pass)
+                {
+                    const double Half=(Free+Stop)*.5;
+                    (Blocked(FMath::Lerp(Socket,World,Half))?Stop:Free)=Half;
+                }
+                const FVector Short=FMath::Lerp(Socket,World,Free);
+                World.X=Short.X;
+                World.Y=Short.Y;
+            }
+            const double Bed=Valley->HeightAt(World);
+            World.Z=FMath::Max(World.Z,FMath::Max(Bed,FMath::Min(Footing(World),FMath::Max(Bed,Highest)))+3.*BodyScale);
             Goal=Actor.InverseTransformPosition(World);
         }
         else
@@ -459,6 +479,8 @@ void APrimalPawn::Animate(double Dt,double Travel)
             if (!Front) Goal.X-=(ChimpIndex==2?9.:13.)*Walk+4.*Stroll;
             // Pass just inside the hand on the same side.
             Goal.Y+=Side*(Front?1.5:-3.)*FMath::SmoothStep(10.,60.,S)*(1.-Run);
+            // Straddle a sharp turn, so that the legs do not cross.
+            if (!Front) Goal.Y+=Side*9.*FMath::SmoothStep(1.2,3.2,FMath::Abs(TurnRate))*(1.-Run);
             Goal.X+=FMath::Sin(Lean)*32*Stance;
             Goal.Y-=FMath::Sin(Roll)*46*Stance;
             // Bring both feet well in front of the hips to sit down, so that the
@@ -655,7 +677,7 @@ void APrimalPawn::Animate(double Dt,double Travel)
             if (N==Spine1) Q=FQuat::Slerp(Q,Pose[Index(TEXT("lumbar"))].GetRotation(),.5);
             else if (N==Spine3) Q=FQuat::Slerp(Q,Chest,.5);
             else if (N==Neck2) Q=FQuat::Slerp(Q,Gaze,.5);
-            else if (N==Jaw) Q=Q*Bend(.46*Yawn+Effort*(.10+.05*FMath::Sin(Clock*8.2)));
+            else if (N==Jaw) Q=Q*Bend(-.05+.46*Yawn+Effort*(.10+.05*FMath::Sin(Clock*8.2)));
             else if (N==EyeL || N==EyeR) Q=Q*Fixation;
             else if (N==UpperL || N==UpperR) Q=Q*Bend(UpperArc*Blink+(.31*EyePitch+Relax+.55*UpperArc*Yawn)*(1.-Blink));
             else if (N==LowerL || N==LowerR) Q=Q*Bend(-LowerArc*Blink+(.16*EyePitch-.27*Relax)*(1.-Blink));
@@ -686,9 +708,10 @@ void APrimalPawn::Animate(double Dt,double Travel)
             const FVector* Pad=FingerPads.Find(Tip);
             if ((Tree>=0 || (!Climbing() && ClimbTransition>0.)) && C>0. && Pad)
             {
-                const double Proximal=Thumb?0.:(-1.03-.12*Reach)*C;
-                const double Medial=Thumb?0.:(-2.78-.14*Reach)*C;
-                const double Distal=Thumb?0.:(-3.22-.19*Reach)*C+Curl;
+                // Hook the fingers: the knuckles stand off and the tips press in.
+                const double Proximal=Thumb?0.:(-1.35-.12*Reach)*C;
+                const double Medial=Thumb?0.:(-2.60-.14*Reach)*C;
+                const double Distal=Thumb?0.:(-2.85-.19*Reach)*C+Curl;
                 // The socket lies on the skin of the terminal pad. Rotate
                 // the entire finger about its base, retaining its joint
                 // angles. Keep a soft limit on wrapping around sharp flutes.
@@ -696,6 +719,8 @@ void APrimalPawn::Animate(double Dt,double Travel)
                     Bend(Medial).RotateVector(Bind[Tip]-Bind[Middle])+Bend(Distal).RotateVector(*Pad);
                 const FVector Root=Origin(Base);
                 const double Touch=FMath::SmoothStep(.79,.998,C)*(1.-FMath::SmoothStep(0.,.62,Reach));
+                // Spread the fingers a little over the bark.
+                const FQuat Fan=Palm*FQuat((Arm^FVector::RightVector).GetSafeNormal(),Thumb?0.:(D%2?-1.:1.)*.085*(D/2-1.5)*C);
                 double Flex=0.;
                 if (Tree>=0 && Touch>0.)
                 {
@@ -703,16 +728,16 @@ void APrimalPawn::Animate(double Dt,double Travel)
                     const double Length=FMath::Max(5.,FMath::Abs(Arm.Z)*.90);
                     for (int Pass=0;Pass<3;++Pass)
                     {
-                        const FVector Pt=Actor.TransformPosition(Root+(Palm*Bend(Flex)).RotateVector(Arm));
+                        const FVector Pt=Actor.TransformPosition(Root+(Fan*Bend(Flex)).RotateVector(Arm));
                         const FVector Relative=Pt-Centre;
                         const double R=Valley->BarkRadius(Tree,Relative.GetSafeNormal2D(),Pt.Z);
                         const double Free=(Relative.Size2D()-R)/BodyScale-16.*Reach;
                         Flex=FMath::Clamp(Flex+Free/Length,-.28,.31);
                     }
                 }
-                Child(Base,Palm*Bend(Proximal+Flex*Touch));
-                Child(Middle,Palm*Bend(Medial+Flex*Touch));
-                Child(Tip,Palm*Bend(Distal+Flex*Touch));
+                Child(Base,Fan*Bend(Proximal+Flex*Touch));
+                Child(Middle,Fan*Bend(Medial+Flex*Touch));
+                Child(Tip,Fan*Bend(Distal+Flex*Touch));
             }
             else if (!Thumb)
             {
@@ -748,7 +773,7 @@ void APrimalPawn::Animate(double Dt,double Travel)
                     const int Ball=Joint(I,TEXT("toes"));
                     const FVector Offset=Bind[Joint(I,TEXT("sole"))]-Bind[Ball];
                     const FVector Centre=Actor.TransformPosition(Pose[Ball].TransformPosition(Offset));
-                    LiftOff=FMath::Max(0.,(Centre.Z-Valley->HeightAt(Centre))/BodyScale);
+                    LiftOff=FMath::Max(0.,(Centre.Z-Footing(Centre))/BodyScale);
                     // A standing chimp rests every toe on the soil, also where
                     // the ground falls away under the ball of the foot.
                     const double Settled=1.-FMath::SmoothStep(4.,38.,Speed.Size2D());
@@ -768,7 +793,7 @@ void APrimalPawn::Animate(double Dt,double Travel)
                         const FVector Relative=Pt-Valley->Trees[Tree].Base;
                         Gap=Relative.Size2D()-Valley->BarkRadius(Tree,Relative.GetSafeNormal2D(),Pt.Z);
                     }
-                    else Gap=Pt.Z-Valley->HeightAt(Pt);
+                    else Gap=Pt.Z-Footing(Pt);
                     Flex=FMath::Clamp(Flex+(Gap/BodyScale-LiftOff)/Length,-.25,Droop);
                 }
                 double Flexes[]={Flex,Flex,Flex};
@@ -789,7 +814,7 @@ void APrimalPawn::Animate(double Dt,double Travel)
                         for (int Pass=0;Pass<4;++Pass)
                         {
                             const FVector Pt=Actor.TransformPosition(From+(Sole*FQuat(Axis,Lay)).RotateVector(Arms[J]));
-                            Lay+=((Pt.Z-Valley->HeightAt(Pt))/BodyScale-Above[J])/Reach;
+                            Lay+=((Pt.Z-Footing(Pt))/BodyScale-Above[J])/Reach;
                             // The joints behind the first only straighten or
                             // curl as far as a real toe does.
                             Lay=J?FMath::Clamp(Lay,Last-.75,Last+.35):FMath::Clamp(Lay,-.25,.85);

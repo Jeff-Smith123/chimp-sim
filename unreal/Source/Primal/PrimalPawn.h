@@ -214,6 +214,10 @@ private:
     void RunChecks();
     void CaptureReview();
     void Release(double Speed);
+    // What hands and feet stand on, and how far rocks raise the body.
+    double Footing(FVector P) const;
+    void StandOnRocks(double Dt);
+    double Boulder=0, StepTo[4]={}, StepOver[4]={};
     FVector Pos, Speed, Outward, Focus;
     double Heading=0, Yaw=0, Pitch=18, Zoom=430, Boom=430, Delay=0, Time=0;
     double Lift=0, Cooldown=0, Landing=0, Recovery=0;
