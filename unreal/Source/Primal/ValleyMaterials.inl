@@ -150,6 +150,11 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
         return P;
     };
     auto* ActorPos=Param(TEXT("Chimp"));
+    // Rings where drops strike standing water. Adds to a slope named r.
+    const FString Rings=TEXT("[unroll] for(int k=0;k<2;++k){float size=11.+6.*k;float2 g=Point.xy/size+k*4.3,id=floor(g);")
+        TEXT("float3 h=frac(sin(float3(dot(id,float2(127.1,311.7)),dot(id,float2(269.5,183.3)),dot(id,float2(419.2,371.9))))*43758.547);")
+        TEXT("float age=frac(TimeSec*(.9+.5*h.x)+h.y);float2 d=(frac(g)-.36-.28*h.yz)*size;float l=length(d);float t=l-age*4.6;")
+        TEXT("r+=d/max(l,.1)*sin(t*2.6)*smoothstep(1.4,0.,abs(t))*(1.-age)*(1.-age)*.34;}");
     auto Code=[&](int X,int Row,const TCHAR* HLSL,ECustomMaterialOutputType Type=CMOT_Float3){
         auto* C=Node<UMaterialExpressionCustom>(M,X,Row);
         C->Description=Name;
@@ -186,6 +191,7 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
     D->Roughness.Constant=.78f;
     UMaterialExpressionTextureSample* Shore=nullptr;
     UMaterialExpressionCustom* Wet=nullptr;
+    UMaterialExpressionCustom* Pool=nullptr;
     // Light through a leaf. Takes the seated colour at the end.
     UMaterialExpressionCustom* Through=nullptr;
     if (Ground || Water || SolidScan || Rock || (Bark && !Branches))
@@ -200,7 +206,26 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
             Wet=Code(-660,1620,
                 TEXT("float h=dot(MapRG.xy,float2(6528.,25.5))-3200.;float2 p=Point.xy;")
                 TEXT("float edge=sin(p.x*.13+sin(p.y*.09))+sin(p.y*.21-p.x*.04)+.53*sin(p.y*.8+p.x*.63);")
-                TEXT("return MapRG.b*(1.-smoothstep(2.,26.,Point.z-h+edge*3.4));"),CMOT_Float1);
+                *(FString(TEXT("float bank=MapRG.b*(1.-smoothstep(2.,26.,Point.z-h+edge*3.4));"))+
+                // Loose litter drains, so rain leaves it damp and not glossy.
+                (Ground?TEXT("return max(bank,max(.62*Storm.x,Pool.z));"):TEXT("return max(bank,.30*Storm.x);"))),CMOT_Float1);
+            auto* Storm=Param(TEXT("Storm"));
+            Input(Wet,"Storm",Storm);
+            if (Ground)
+            {
+                // Water stands in the low, level parts of the floor in rain,
+                // most of all where the trail has been trodden down.
+                Pool=Code(-900,1620,*(FString(TEXT("float3 o=0.;[branch] if(Storm.x>.01){float2 p=Point.xy*.01;"))+
+                    TEXT("const float3 wide[6]={float3(0.83,0.31,0.4),float3(-0.52,0.94,2.2),float3(1.21,-0.77,4.1),float3(0.29,1.63,5.3),float3(-1.72,0.45,1.1),float3(1.05,1.87,3.6)};const float3 edge[4]={float3(5.3,2.1,0.8),float3(-3.7,6.1,2.9),float3(6.9,-4.8,4.6),float3(-8.7,-3.9,1.7)};")
+                    TEXT("float low=.7*Path.r;[unroll] for(int i=0;i<6;++i) low+=sin(dot(p,wide[i].xy)+wide[i].z);[unroll] for(int j=0;j<4;++j) low+=.22*sin(dot(p,edge[j].xy)+edge[j].z);")
+                    TEXT("float pool=Storm.x*smoothstep(2.,2.45,low)*smoothstep(.95,.99,N.z);float2 r=0.;")+Rings+
+                    TEXT("o=float3(r*Storm.x,pool);}return o;")));
+                Input(Pool,"Point",Point);
+                Input(Pool,"TimeSec",Clock);
+                Input(Pool,"Storm",Storm);
+                Input(Pool,"N",Node<UMaterialExpressionVertexNormalWS>(M,-1400,1760));
+                Input(Wet,"Pool",Pool);
+            }
             Input(Wet,"Point",Point);
             Input(Wet,"MapRG",Shore);
             Input(Color,"Wet",Wet);
@@ -257,6 +282,8 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
         // texture's black borders clamp to zero outside the study.
         auto* Plot=Coords(TEXT("return (float2(-UV.y,UV.x)+float2(3.,8.))*.05;"));
         auto* Trail=Map(TEXT("FigFloor"),Plot);
+        Input(Pool,"Path",Trail);
+        Input(Color,"Pool",Pool);
         auto* Track=Coords(TEXT("return UV*.47;"));
         auto* Soil=Map(TEXT("red_dirt_mud_01"),Track);
         Input(Color,"Path",Trail);
@@ -279,13 +306,14 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
             TEXT("base*=(1.-saturate(Press.r*(.51+.30*Press.b)))*(1.-.58*Press.g);")
             TEXT("base=lerp(dot(base,float3(.33,.45,.22)).xxx,base,.62)*float3(.60,.57,.53);")
             TEXT("base*=lerp(1.,2.*Crumb.g/(Crumb.g+Clay.g+.02),.62);")
-            TEXT("return base*shade*Tint.b*Contacts.r*lerp(1.,.57,Wet);");
+            TEXT("return base*shade*Tint.b*Contacts.r*lerp(1.,.57,Wet)*(1.-.45*Pool.z);");
         auto* Normal=Code(-320,400,
             TEXT("float3 old=float3(B.x*.927-B.y*.375,B.x*.375+B.y*.927,B.z);")
             TEXT("float3 dry=float3(D.x*.897+D.y*.443,D.y*.897-D.x*.443,D.z);")
             TEXT("float3 under=lerp(lerp(A,lerp(old,dry,Deposit),max(W.x,Path.b*.78)),C,W.y);")
             TEXT("float3 n=lerp(under*float3(1,1,.89),Clay*float3(1.05,1.05,1),Path.r);n.xy+=float2(Fine.x*.949+Fine.y*.316,Fine.y*.949-Fine.x*.316)*lerp(.6,1.05,Path.r);")
-            TEXT("return normalize(n);"));
+            TEXT("return normalize(lerp(n,float3(Pool.xy,1.),Pool.z));"));
+        Input(Normal,"Pool",Pool);
         Input(Normal,"Path",Trail);
         Input(Normal,"Fine",Map(TEXT("red_dirt_mud_01"),Close,true));
         Input(Normal,"Clay",Map(TEXT("red_dirt_mud_01"),Track,true));
@@ -297,7 +325,8 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
         Input(Normal,"C",Map(TEXT("river_small_rocks"),C,true));
         D->Normal.Connect(0,Normal);
         D->Roughness.UseConstant=false;
-        auto* R=Code(-330,100,TEXT("float dry=.51+.16*W.x+.15*saturate(Soil.r*4.)-.10*W.y;float mud=smoothstep(.08,.42,Path.g+.35*Path.r-.7*Soil.r);return lerp(lerp(dry,.66,Path.r),.26+.18*Soil.r,max(Wet,mud*.62));"),CMOT_Float1);
+        auto* R=Code(-330,100,TEXT("float dry=.51+.16*W.x+.15*saturate(Soil.r*4.)-.10*W.y;float mud=smoothstep(.08,.42,Path.g+.35*Path.r-.7*Soil.r);return lerp(lerp(lerp(dry,.66,Path.r),.26+.18*Soil.r,max(Wet,mud*.62)),.055,Pool.z);"),CMOT_Float1);
+        Input(R,"Pool",Pool);
         Input(R,"Path",Trail);
         Input(R,"Wet",Wet);
         Input(R,"W",Factor);
@@ -306,8 +335,9 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
         // Loose litter hides the sky from itself. With the sheen of a solid
         // sheet, a sun patch seen against the light turns white. Even .20 was
         // too much for dry soil. Wet soil keeps its shine.
-        auto* Shine=Code(-330,240,TEXT("return lerp(.03,.30,saturate(Wet));"),CMOT_Float1);
+        auto* Shine=Code(-330,240,TEXT("return lerp(lerp(.03,.30,saturate(Wet)),.42,Pool.z);"),CMOT_Float1);
         Input(Shine,"Wet",Wet);
+        Input(Shine,"Pool",Pool);
         D->Specular.UseConstant=false;
         D->Specular.Connect(0,Shine);
     }
@@ -648,13 +678,14 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
         auto* A=Current(TEXT("return (UV-Flow*(frac(TimeSec*.23)-.5)*(.69+.26*Wake))*.19;"));
         auto* B=Current(TEXT("return (UV-Flow*(frac(TimeSec*.23+.5)-.5)*(.69+.26*Wake))*.19+.43;"));
         auto* C=Map(TEXT("Ripples"),Coords(TEXT("return UV.yx*.49+TimeSec*float2(-.039,.022);")),true);
-        auto* Waves=Code(-540,460,
+        auto* Waves=Code(-540,460,*(FString(
             TEXT("float w=abs(frac(TimeSec*.23)*2.-1.); float2 r=lerp(A.xy,B.xy,w)*(.235+.24*Eddy)+C.yx*(.071+.081*Eddy);")
             TEXT("float4 rings[4]={Wake0,Wake1,Wake2,Wake3}; float spray=0.;")
             TEXT("[unroll] for(int j=0;j<4;j++){float4 q=rings[j];float age=TimeSec-q.z;float2 d=Point.xy-q.xy;")
             TEXT("float l=length(d);float t=l-age*95.;float m=q.w*saturate(age*12.)*saturate(1.-age*.62)*saturate(1.-abs(t+8.)/27.);")
             TEXT("r+=d/max(l,1.)*(m*sin(t*.33)*.163);spray+=m*m;}")
-            TEXT("return float3(r,saturate(spray));"));
+            TEXT("[branch] if(Storm.x>.01){"))+Rings+TEXT("}return float3(r,saturate(spray));")));
+        Input(Waves,"Storm",Param(TEXT("Storm")));
         Input(Waves,"TimeSec",Clock);
         Input(Waves,"Point",Point);
         Input(Waves,"A",A);
@@ -786,10 +817,11 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
                 TEXT("float3 p=Point.xyz*.01;float run=sin(UV.x*6.7+1.4*sin(p.z*.83+p.x)+Age*9.)+.55*sin(UV.x*17.3-1.1*sin(p.z*1.7));")
                 TEXT("float wall=Stem*smoothstep(.15,1.15,run);")
                 TEXT("float pool=smoothstep(.45,.95,N.z)*smoothstep(-.2,.7,sin(p.x*2.3+sin(p.y*3.1))+.5*sin(p.y*5.7-p.x*4.4));")
-                TEXT("return saturate(max(wall,pool)*lerp(.38,1.,Land.b));")):
+                TEXT("return saturate(max(max(wall,pool)*lerp(.38,1.,Land.b),Storm.x*(.34+.50*saturate(N.z)+.22*wall)));")):
                 TEXT("float3 p=Point.xyz*.01;float blot=sin(p.x*3.1+1.7*sin(p.y*2.7)+Age*11.)*sin(p.y*3.7+p.z*2.9);")
                 TEXT("float beads=sin(p.x*61.+p.z*47.)*sin(p.y*57.-p.z*39.);")
-                TEXT("return smoothstep(-.45,.6,blot+.5*beads)*(.3+.7*abs(N.z))*lerp(.5,1.,Land.b);"),CMOT_Float1);
+                TEXT("return max(smoothstep(-.45,.6,blot+.5*beads)*(.3+.7*abs(N.z))*lerp(.5,1.,Land.b),Storm.x*(.55+.40*abs(N.z)));"),CMOT_Float1);
+            Input(Rain,"Storm",Param(TEXT("Storm")));
             Input(Rain,"Point",Point);
             Input(Rain,"Land",Land);
             Input(Rain,"Age",Variation);

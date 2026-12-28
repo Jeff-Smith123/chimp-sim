@@ -102,58 +102,66 @@ UMaterial* AirMaterial(bool Leaf)
     return M;
 }
 
+// One flat shape per cell of a grid. Shape places a point of it, from the
+// distance along the shape, 0 to 1, and the side, -1 to 1.
+static UStaticMesh* Swarm(const TCHAR* Name,UMaterial* Surface,int Rows,int Columns,double Cell,int Along,int Across,
+    TFunctionRef<FVector(double,double)> Shape)
+{
+    auto* S=Asset<UStaticMesh>(Name);
+    S->GetStaticMaterials().Emplace(Surface,TEXT("Surface"),TEXT("Surface"));
+    auto& Info=S->AddSourceModel().BuildSettings;
+    Info.bGenerateLightmapUVs=false;
+    Info.bRecomputeNormals=false;
+    Info.bRecomputeTangents=false;
+    Info.bRemoveDegenerates=false;
+    Info.DistanceFieldResolutionScale=0;
+    S->GetNaniteSettings().bEnabled=false;
+    auto* Data=S->CreateMeshDescription(0);
+    FStaticMeshAttributes(*Data).Register();
+    FMeshDescriptionBuilder B;
+    B.SetMeshDescription(Data);
+    B.SetNumUVLayers(1);
+    const FPolygonGroupID Group=B.AppendPolygonGroup(TEXT("Surface"));
+    for (int I=0;I<Rows;++I) for (int J=0;J<Columns;++J)
+    {
+        const FVector Centre((I+.5)*Cell,(J+.5)*Cell,0.);
+        TArray<FVertexInstanceID> Ids;
+        for (int K=0;K<=Along;++K) for (int N=0;N<=Across;++N)
+        {
+            const double T=double(K)/Along, Side=2.*N/Across-1.;
+            const FVertexInstanceID Id=B.AppendInstance(B.AppendVertex(Centre+Shape(T,Side)));
+            B.SetInstanceTangentSpace(Id,FVector::UpVector,FVector::ForwardVector,1);
+            B.SetInstanceUV(Id,FVector2D(T,.5+.5*Side));
+            B.SetInstanceColor(Id,FVector4f(1,1,1,1));
+            Ids.Add(Id);
+        }
+        for (int K=0;K<Along;++K) for (int N=0;N<Across;++N)
+        {
+            const int A=K*(Across+1)+N, C=A+Across+1;
+            B.AppendTriangle(Ids[A],Ids[C],Ids[A+1],Group);
+            B.AppendTriangle(Ids[A+1],Ids[C],Ids[C+1],Group);
+        }
+    }
+    S->CommitMeshDescription(0);
+    S->Build(false);
+    Save(S);
+    return S;
+}
+
 static void Airborne(APrimalForest* Forest)
 {
     for (const bool Leaf:{false,true})
     {
-        auto* S=Asset<UStaticMesh>(Leaf?TEXT("Environment/SM_AirLeaf"):TEXT("Environment/SM_Dust"));
-        S->GetStaticMaterials().Emplace(AirMaterial(Leaf),TEXT("Surface"),TEXT("Surface"));
-        auto& Info=S->AddSourceModel().BuildSettings;
-        Info.bGenerateLightmapUVs=false;
-        Info.bRecomputeNormals=false;
-        Info.bRecomputeTangents=false;
-        Info.bRemoveDegenerates=false;
-        Info.DistanceFieldResolutionScale=0;
-        S->GetNaniteSettings().bEnabled=false;
-        auto* Data=S->CreateMeshDescription(0);
-        FStaticMeshAttributes(*Data).Register();
-        FMeshDescriptionBuilder B;
-        B.SetMeshDescription(Data);
-        B.SetNumUVLayers(1);
-        const FPolygonGroupID Group=B.AppendPolygonGroup(TEXT("Surface"));
         // A square for each mote, or a pointed and slightly folded blade.
-        const int Along=Leaf?12:1, Across=Leaf?4:1;
-        const int Rows=Leaf?DriftLeaves:DustRows, Columns=Leaf?1:DustColumns;
-        const double Cell=Leaf?DriftCell:DustCell;
-        for (int I=0;I<Rows;++I) for (int J=0;J<Columns;++J)
-        {
-            const FVector Centre((I+.5)*Cell,(J+.5)*Cell,0.);
-            TArray<FVertexInstanceID> Ids;
-            for (int K=0;K<=Along;++K) for (int N=0;N<=Across;++N)
+        auto* S=Leaf?Swarm(TEXT("Environment/SM_AirLeaf"),AirMaterial(true),DriftLeaves,1,DriftCell,12,4,[](double T,double Side)
             {
-                const double T=double(K)/Along, Side=2.*N/Across-1.;
-                FVector P(2.*T-1.,Side,0.);
-                if (Leaf)
-                {
-                    const double Half=2.1*FMath::Pow(FMath::Clamp(FMath::Sin(UE_DOUBLE_PI*T),0.,1.),.75)*(1.2-.45*T)+.035;
-                    P=FVector(9.*(T-.5),Half*Side,.35*Half*FMath::Abs(Side)+1.5*T*(1.-T));
-                }
-                const FVertexInstanceID Id=B.AppendInstance(B.AppendVertex(Centre+P));
-                B.SetInstanceTangentSpace(Id,FVector::UpVector,FVector::ForwardVector,1);
-                B.SetInstanceUV(Id,FVector2D(T,.5+.5*Side));
-                B.SetInstanceColor(Id,FVector4f(1,1,1,1));
-                Ids.Add(Id);
-            }
-            for (int K=0;K<Along;++K) for (int N=0;N<Across;++N)
+                const double Half=2.1*FMath::Pow(FMath::Clamp(FMath::Sin(UE_DOUBLE_PI*T),0.,1.),.75)*(1.2-.45*T)+.035;
+                return FVector(9.*(T-.5),Half*Side,.35*Half*FMath::Abs(Side)+1.5*T*(1.-T));
+            }):
+            Swarm(TEXT("Environment/SM_Dust"),AirMaterial(false),DustRows,DustColumns,DustCell,1,1,[](double T,double Side)
             {
-                const int A=K*(Across+1)+N, C=A+Across+1;
-                B.AppendTriangle(Ids[A],Ids[C],Ids[A+1],Group);
-                B.AppendTriangle(Ids[A+1],Ids[C],Ids[C+1],Group);
-            }
-        }
-        S->CommitMeshDescription(0);
-        S->Build(false);
-        Save(S);
+                return FVector(2.*T-1.,Side,0.);
+            });
         auto* C=NewObject<UStaticMeshComponent>(Forest,Leaf?TEXT("Falling leaves"):TEXT("Dust and gnats"),RF_Transactional);
         C->SetMobility(EComponentMobility::Static);
         C->SetupAttachment(Forest->GetRootComponent());

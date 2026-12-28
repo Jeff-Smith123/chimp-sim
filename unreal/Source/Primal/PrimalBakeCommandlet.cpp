@@ -156,6 +156,13 @@ void AddContactFields(UMaterialParameterCollection* Fields)
         Parameter.ParameterName=Name;
         Parameter.DefaultValue=FLinearColor(0,0,-100000,1);
     }
+    // How hard it rains, 0 to 1, in the first channel. Wets every surface.
+    if (!Fields->GetParameterId(TEXT("Storm")).IsValid())
+    {
+        auto& Parameter=Fields->VectorParameters.AddDefaulted_GetRef();
+        Parameter.ParameterName=TEXT("Storm");
+        Parameter.DefaultValue=FLinearColor(0,0,0,0);
+    }
     Fields->PostEditChange();
     Save(Fields);
 }
@@ -1248,12 +1255,14 @@ int32 UPrimalBakeCommandlet::Main(const FString& Params)
         PrimalBake::MistMaterial();
         PrimalBake::SwayMaterial();
         PrimalBake::LensMaterial();
+        PrimalBake::RainStreaks();
         return 0;
     }
     if (FParse::Param(*Params,TEXT("CameraOnly")))
     {
         PrimalBake::SwayMaterial();
         PrimalBake::LensMaterial();
+        PrimalBake::RainStreaks();
         return 0;
     }
     if (FParse::Param(*Params,TEXT("ContactOnly")))
@@ -1288,6 +1297,7 @@ int32 UPrimalBakeCommandlet::Main(const FString& Params)
     PrimalBake::Populate(World);
     PrimalBake::SwayMaterial();
     PrimalBake::LensMaterial();
+    PrimalBake::RainStreaks();
     return UEditorLoadingAndSavingUtils::SaveMap(World,TEXT("/Game/Primal/RiverValley")) ? 0 : 1;
 #else
     return 1;

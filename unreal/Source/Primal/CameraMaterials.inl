@@ -111,3 +111,46 @@ UMaterial* LensMaterial()
     Save(M);
     return M;
 }
+
+// A shower around the viewer, drawn like the dust in Airborne.inl: the shader
+// places every streak, and walking moves the viewer through them.
+UStaticMesh* RainStreaks()
+{
+    constexpr int Side=64;
+    constexpr double Cell=10.;
+    auto* M=Asset<UMaterial>(TEXT("Camera/M_Rain"));
+    M->TwoSided=true;
+    M->BlendMode=BLEND_Translucent;
+    M->TranslucencyLightingMode=TLM_VolumetricNonDirectional;
+    M->TranslucencyPass=MTP_BeforeDOF;
+    M->bEnableResponsiveAA=true;
+    auto* Point=Node<UMaterialExpressionWorldPosition>(M,-900,0);
+    Point->WorldPositionShaderOffset=WPT_ExcludeAllShaderOffsets;
+    auto* Here=Node<UMaterialExpressionWorldPosition>(M,-900,200);
+    auto* Eye=Node<UMaterialExpressionCameraPositionWS>(M,-900,400);
+    auto* Clock=Node<UMaterialExpressionTime>(M,-900,600);
+    const FString Id=TEXT("float2 cell=floor(Point.xy/10.);float2 q=(Point.xy-(cell+.5)*10.);")
+        TEXT("float3 h=frac(sin(float3(dot(cell,float2(127.1,311.7)),dot(cell,float2(269.5,183.3)),dot(cell,float2(419.2,371.9))))*43758.547);");
+    auto* D=M->GetEditorOnlyData();
+    D->WorldPositionOffset.Connect(0,Shade(M,{-400,500},TEXT("Rain"),CMOT_Float3,Id+
+        // Eight metres a second, leaning with the wind, and as long as the
+        // distance a drop falls while the shutter is open.
+        TEXT("const float3 Box=float3(1500.,1500.,900.);float3 fall=float3(.10+.04*h.x,.06+.04*h.y,-1.);")
+        TEXT("float3 want=h*Box+fall*(760.+160.*h.z)*TimeSec;float3 rel=want-Eye.xyz;rel-=Box*floor(rel/Box+.5);")
+        TEXT("float away=length(rel);float3 a=normalize(fall);float3 r=normalize(cross(a,rel/max(away,1.))+float3(1e-4,0,0));")
+        TEXT("float wide=max(.05+.05*h.x,away*.00055);return Eye.xyz+rel+r*q.x*wide+a*q.y*(6.5+3.*h.y)-Point.xyz;"),
+        {{TEXT("Point"),Point},{TEXT("Eye"),Eye},{TEXT("TimeSec"),Clock}}));
+    D->BaseColor.UseConstant=true;
+    D->BaseColor.Constant=FColor(206,214,216);
+    D->Opacity.Connect(0,Shade(M,{-400,100},TEXT("Rain"),CMOT_Float1,Id+
+        TEXT("float away=length(Here.xyz-Eye.xyz);float real=.05+.05*h.x;float shown=real/max(real,away*.00055);")
+        TEXT("return .42*shown*(1.-abs(q.x))*smoothstep(1.,.35,abs(q.y))*smoothstep(45.,130.,away)*(1.-smoothstep(520.,740.,away));"),
+        {{TEXT("Point"),Point},{TEXT("Here"),Here},{TEXT("Eye"),Eye}}));
+    D->Roughness.UseConstant=true;
+    D->Roughness.Constant=1.f;
+    D->Specular.UseConstant=true;
+    D->Specular.Constant=0.f;
+    M->PostEditChange();
+    Save(M);
+    return Swarm(TEXT("Camera/SM_Rain"),M,Side,Side,Cell,1,1,[](double T,double Edge) { return FVector(Edge,2.*T-1.,0.); });
+}

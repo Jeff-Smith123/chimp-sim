@@ -67,8 +67,16 @@ struct FPrimalLook
     // Sway moves the sun flecks with the wind overhead. Spray lets the river
     // leave drops on the lens.
     float Sway=1,Spray=0;
+    // Rain wets every surface, fills the hollows and falls around the camera.
+    float Rain=0;
+    // Brightness of the sky dome for each colour. It follows the sun, so a
+    // cloudy sky with little sun needs more, and less blue.
+    float DomeR=1,DomeG=1,DomeB=1;
+    // Below 1, Shadows opens the dark side of the animal without touching the
+    // black of deep shade. Lift is the faint veil that film has over black.
+    float Shadows=1,Lift=0;
     // Looks the player can switch between. The bake and the review use the first.
-    static constexpr int Count=4;
+    static constexpr int Count=5;
     static const TCHAR* Name(int Look);
     static FPrimalLook Preset(int Look);
     void Parse(const TCHAR* Text);
@@ -116,6 +124,7 @@ private:
     void WetLens(double Dt);
     UPROPERTY() TObjectPtr<class UMaterialInterface> SwayPattern;
     double LensDrops=0, LensUnder=0;
+    UPROPERTY() TObjectPtr<class UStaticMeshComponent> Shower;
     FPrimalLook Scene;
     void ResetPlayer();
     void Advance(double Dt,FVector Stick,bool Run,bool Jump);
