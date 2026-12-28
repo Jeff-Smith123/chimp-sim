@@ -81,7 +81,7 @@ static void Draw(FScreen& S,APrimalPawn* P,const std::string& View)
         const double Laid=P->Valley->NestDone[N];
         for (int B=0;B<P->Valley->NestBranches;++B)
         {
-            const auto Path=P->Valley->Branch(N,B,FMath::SmoothStep(.28,.86,Laid-B)); FVector Old=Path.At(0);
+            const auto Path=P->Valley->Branch(N,B,APrimalForest::Bent(Laid-B)); FVector Old=Path.At(0);
             const FVector Tone=B==P->NestStep && P->NestAt==N?FVector(190,120,50):FVector(120,95,65);
             for (int M=1;M<=24;++M)
             {

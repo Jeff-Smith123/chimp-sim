@@ -119,6 +119,45 @@ def check_limbs(clusters, lines, tree, shape, frames):
     assert clear.min() > 3., 'Limb in the ground'
 
 
+def check_nests(number, blob, array, mesh):
+    """Living branches of tools/nests.py: whole, and joined from foot to tip."""
+    def part():
+        p, n, c, f = mesh()
+        assert len(array(2)) == len(p)
+        return p
+
+    long = []
+    for _ in range(number()):
+        blob()
+        for _ in range(number()):
+            long.append(array(1)[0,0])
+            for _ in range(3):
+                for _ in range(2): part()
+    groups = number()
+    for _ in range(groups):
+        blob()
+        for _ in range(5):
+            for _ in range(2): part()
+        kinds = array(1,'<i4')[:,0]
+        grown, woven = array(3).reshape(-1,4,2,3), array(3).reshape(-1,4,2,3)
+        assert len(kinds) == len(grown) == len(woven) == 14 and kinds.max() < len(long)
+        # A branch turns, but it does not stretch or come off the limb.
+        assert np.abs(grown[:,0,0]-woven[:,0,0]).max() < 1e-4, 'A branch leaves its foot'
+        t = np.linspace(0,1,17)[:,None]
+        def length(k):
+            a, u, b, v = (x[:,:,None] for x in (k[:,:-1,0],k[:,:-1,1],k[:,1:,0],k[:,1:,1]))
+            curve = (2*t**3-3*t**2+1)*a+(t**3-2*t**2+t)*u+(3*t**2-2*t**3)*b+(t**3-t**2)*v
+            return np.linalg.norm(np.diff(curve,axis=2),axis=3).sum((1,2))
+        stretch = length(woven)/length(grown)
+        print('nest branches keep %.2f to %.2f of their length' % (stretch.min(),stretch.max()))
+        assert (np.abs(stretch-1) < .30).all(), 'A branch stretches'
+    kind, limb, frame = array(1,'<i4')[:,0], array(1,'<i4')[:,0], array(12)
+    assert len(kind) == len(limb) == len(frame) > 40 and set(kind) == set(range(groups))
+    apart = cKDTree(frame[:,[3,7,11]]).query(frame[:,[3,7,11]],k=2)[0][:,1].min()
+    assert apart > 10, 'Nest places too close together'
+    print(len(kind),'places for nests, at least %.0f m apart' % apart)
+
+
 def read_bake(path, validate_plot=False):
     raw = path.read_bytes()
     data = zlib.decompress(raw[4:])
@@ -184,6 +223,7 @@ def read_bake(path, validate_plot=False):
         tris[name] += len(f)
     assert blob() == valley.flight
     if 'bough' in counts: check_limbs(clusters,[array(4) for _ in range(number())],array(1,'<i4')[:,0],array(1,'<i4')[:,0],array(12))
+    if 'bough' in counts: check_nests(number,blob,array,mesh)
     assert not stream.read()
     assert counts['trunk'] == len(valley.trees)
     if validate_plot:

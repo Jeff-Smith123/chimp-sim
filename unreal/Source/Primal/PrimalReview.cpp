@@ -476,6 +476,20 @@ void APrimalPawn::RunRoamChecks(bool Steers)
     if (!Good) ++Failures;
 }
 
+// On the limb, a few steps from a place for a nest.
+bool APrimalPawn::StartNestRoute(int32 Nest)
+{
+    if (!Valley->Nests.IsValidIndex(Nest)) return false;
+    const auto& Site=Valley->Nests[Nest];
+    const auto On=Valley->LimbAt(Site.Limb,Valley->OnLimb(Site.Limb,Site.Frame.GetLocation()).Travel-190.);
+    ResetPlayer();
+    Pos=FVector(On.Middle.X,On.Middle.Y,On.Top+20.);
+    Heading=Yaw=On.Along.Rotation().Yaw;
+    Mode=EPrimalMotion::Fall;
+    for (int F=0;F<30;++F) { Advance(1./60,FVector::ZeroVector,false,false); Camera(1./60); }
+    return LimbUnderfoot!=INDEX_NONE;
+}
+
 // Builds one nest of every kind, gets up again halfway through another one and
 // checks that the hands hold on to the branches that they draw in.
 void APrimalPawn::RunNestChecks()
@@ -532,6 +546,36 @@ void APrimalPawn::RunNestChecks()
         Built,Tried,Longest/60.,Sum/FMath::Max(1,Gripped),Worst,WorstNest,WorstStep,Off,Gripped,Bob);
     Test(Built==Tried && Longest<60*30,TEXT("weaves living branches into a nest"));
     Test(Off*12<Gripped,TEXT("holds on to the branches it draws in"));
+    // The leaves turn with the branches and never flip over. This follows
+    // the sides of a branch the way that a spline mesh draws them.
+    double Twist=0, Flip=0;
+    for (int32 Nest=0;Nest<FMath::Min(8,Valley->Nests.Num());++Nest)
+        for (int I=0;I<Valley->NestBranches;++I) for (int K=0;K<3;++K)
+        {
+            FVector Last[7];
+            for (int J=0;J<=50;++J)
+            {
+                FVector Up;
+                double From, To;
+                const auto Path=Valley->Branch(Nest,I,J/50.);
+                Path.Span(K,Up,From,To);
+                FVector Along, Side;
+                for (int N=0;N<=6;++N)
+                {
+                    const FVector Now=Path.Ahead(K,N/6.);
+                    const FVector X=FVector::CrossProduct(Up,Now).GetSafeNormal(), Y=FVector::CrossProduct(Now,X);
+                    const double Spun=FMath::Lerp(From,To,N/6.);
+                    const FVector Turned=X*FMath::Cos(Spun)-Y*FMath::Sin(Spun);
+                    if (N) Twist=FMath::Max(Twist,FMath::Acos(FMath::Clamp(FQuat::FindBetweenNormals(Along,Now).RotateVector(Side)|Turned,-1.,1.)));
+                    if (J) Flip=FMath::Max(Flip,FMath::Acos(FMath::Clamp(Last[N]|Turned,-1.,1.)));
+                    Along=Now;
+                    Side=Last[N]=Turned;
+                }
+            }
+        }
+    UE_LOG(LogTemp,Display,TEXT("PRIMAL nest branches twist %.0f degrees in a sixth of a span at most, and turn %.0f from one picture to the next"),
+        FMath::RadiansToDegrees(Twist),FMath::RadiansToDegrees(Flip));
+    Test(Twist<.5 && Flip<.6,TEXT("bends branches without spinning them"));
     // It leaves when the player walks on, and an unfinished branch springs back.
     Valley->NestDone[0]=0;
     Approach(0,-1.);
@@ -1492,6 +1536,38 @@ void APrimalPawn::CaptureReview()
     // -LimbRoute=0, 1 or 2 picks the animal. With -LimbRun it takes no
     // pictures and stores the frame times. -SwingRoute= goes below a limb and
     // swings along instead.
+    // -NestRoute=0, 1 or 2: one of the animals builds a nest and rests in it.
+    // -Place= picks the nest.
+    int NestRoute=0;
+    if (FParse::Value(FCommandLine::Get(),TEXT("NestRoute="),NestRoute))
+    {
+        constexpr int Length=1680;
+        const int F=Frame-21;
+        if (Frame==1)
+        {
+            int Place=NestRoute;
+            FParse::Value(FCommandLine::Get(),TEXT("Place="),Place);
+            if (!SelectChimp(NestRoute) || !StartNestRoute(Place)) { FPlatformMisc::RequestExitWithStatus(false,1); return; }
+        }
+        if (F>=0)
+        {
+            RestInReview=true;
+            NestPress=F==70;
+            Advance(1./60,F<60 || F>1560?FVector(.6,0,0):FVector::ZeroVector,false,false);
+        }
+        Camera(1./60);
+        if (FParse::Param(FCommandLine::Get(),TEXT("SideView")))
+        {
+            const FVector Beside=Valley->OnLimb(LimbUnderfoot,Pos).Along.RotateAngleAxis(62.,FVector::UpVector);
+            if (F<=0) Focus=Pos+FVector(0,0,45.*BodyScale);
+            const FVector At=Focus+Beside*(330.*BodyScale)+FVector(0,0,85.*BodyScale);
+            View->SetWorldLocationAndRotation(At,(Focus-At).Rotation());
+            View->FieldOfView=52;
+        }
+        if (F>=0 && F<Length && F%2==0) Picture(FString::Printf(TEXT("Nest%d_%04d.png"),NestRoute,F/2),false,false);
+        if (F==Length+1) FPlatformMisc::RequestExitWithStatus(false,0);
+        return;
+    }
     int LimbRoute=0;
     const bool Swung=FParse::Value(FCommandLine::Get(),TEXT("SwingRoute="),LimbRoute);
     if (Swung || FParse::Value(FCommandLine::Get(),TEXT("LimbRoute="),LimbRoute))

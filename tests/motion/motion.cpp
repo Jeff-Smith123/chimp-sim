@@ -154,7 +154,6 @@ static APrimalForest* LoadForest(const std::string& Path)
     }
     else GrowPair(F);
     F->IndexTrees();
-    F->NestDone.Init(0.,F->Nests.Num()); F->NestSize.Init(1.,F->Nests.Num());
     check(R.C==R.B.size());
     return F;
 }

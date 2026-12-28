@@ -114,10 +114,19 @@ public:
     {
         FVector Knot[4], Way[4];
         double Slim[4];
+        // Which way the top of the branch faces at each knot.
+        FVector Side[4];
         FVector At(double T) const;
+        // Which way span K points, U of the way along it.
+        FVector Ahead(int K,double U) const;
+        // How a spline mesh follows one of the three spans without spinning.
+        void Span(int K,FVector& Up,double& From,double& To) const;
     };
     // A branch in the world, from as it grew (0) to woven (1).
-    FBend Branch(int32 Nest,int I,double Bent) const;
+    FBend Branch(int32 Nest,int I,double Pulled) const;
+    // How far a branch is bent at each moment of its step: first the hand
+    // reaches for it, and it lets go at the end.
+    static double Bent(double Share) { return FMath::SmoothStep(.28,.86,Share); }
     // Shows a nest as it is now. Without an engine there is nothing to show.
     void ShowNest(int32 Nest);
     // The nearest place on the middle of a limb, seen from above.

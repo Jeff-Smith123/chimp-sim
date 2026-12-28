@@ -256,7 +256,7 @@ class Group:
             self.grown.append(knots(g))
             self.woven.append(knots(c))
             for part in ('wood', 'leaf'):
-                put(getattr(self, part), getattr(stock[kind], part), stock[kind].long, *self.grown[-1], slims['grown'])
+                put(getattr(self, part), getattr(stock[kind], part), stock[kind].long, *self.grown[-1], slims['grown'], beside(self.grown[-1][0]))
         # Loose leafy twigs on top.
         self.lining = [(Model(), Model()) for _ in range(4)]
         for i in range(linings):
@@ -268,10 +268,16 @@ class Group:
                 put(model, part, twig.long, *knots(smooth([m-h+[0, .05, 0], m, m+h+[0, .05, 0]])), slims['lining'])
 
 
-def put(model, part, long, p, m, slim):
+def beside(p):
+    """Normal of the upright plane that a grown branch lies in. The game starts
+    from the same one, see APrimalForest::Branch."""
+    return unit(np.cross([0, 1, 0], p[3]-p[0]))
+
+
+def put(model, part, long, p, m, slim, upward=(0, 1, 0)):
     """Add a bent copy of a straight part to a model."""
     q, n, c, f, uv = part.arrays()
-    q, n = bend(q, long, p, m, n, slim)
+    q, n = bend(q, long, p, m, n, slim, upward)
     start = len(model.p)
     model.p.extend(q)
     model.n.extend(n)

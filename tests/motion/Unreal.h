@@ -68,6 +68,7 @@ struct FMath
     static double RadiansToDegrees(double x){ return x*180/PI; }
     static double DegreesToRadians(double x){ return x*PI/180; }
     static double UnwindDegrees(double x){ while (x>180) x-=360; while (x<-180) x+=360; return x; }
+    static double UnwindRadians(double x){ while (x>M_PI) x-=2*M_PI; while (x<-M_PI) x+=2*M_PI; return x; }
     static double FindDeltaAngleDegrees(double a,double b){ return UnwindDegrees(b-a); }
     static double SmoothStep(double a,double b,double x)
     {

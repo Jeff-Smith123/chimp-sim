@@ -21,6 +21,12 @@ int32 APrimalPawn::NestNear() const
     return Best;
 }
 
+bool APrimalPawn::NestReady() const
+{
+    const int32 Near=NestNear();
+    return Near!=INDEX_NONE && Valley->NestDone[Near]>=Valley->NestSteps;
+}
+
 void APrimalPawn::LeaveNest()
 {
     if (NestAt==INDEX_NONE) return;
@@ -196,8 +202,8 @@ void APrimalPawn::NestHand(int I,FVector Root,FVector& Pad,FQuat& Grip)
     FVector To;
     if (NestStep<Valley->NestBranches) 
     {
-        const double Bent=FMath::SmoothStep(.28,.86,U);
-        To=Valley->Branch(NestAt,NestStep,Bent).At(NestTake[I]+NestSlip*Bent);
+        const double Drawn=Valley->Bent(U);
+        To=Valley->Branch(NestAt,NestStep,Drawn).At(NestTake[I]+NestSlip*Drawn);
     }
     else
     {

@@ -138,6 +138,8 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields,bool
     // before saving, since editor auto-detection happens after this bake.
     M->SetUsageByFlag(MATUSAGE_Nanite,Ground || Rock || (Bark && !Branches) || SolidScan || CutLeaf || Twig || GroveLeaf || Name==TEXT("figform"));
     if (CutLeaf || Twig || GroveLeaf || Name==TEXT("Bark")) M->SetUsageByFlag(MATUSAGE_Voxels,true);
+    // Branches of these two bend into nests.
+    if (Tree && !Young) M->SetUsageByFlag(MATUSAGE_SplineMesh,true);
     // Wood is closed all round. Where the lens cuts into it, its hollow
     // inside stays out of the picture.
     M->TwoSided=Name!=TEXT("Bark");
