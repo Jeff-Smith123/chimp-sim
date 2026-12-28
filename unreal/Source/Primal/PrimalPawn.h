@@ -115,6 +115,7 @@ public:
     bool Western() const { return ChimpIndex>=0; }
     // State of the menus and the display. See PrimalMenu.cpp.
     FPrimalInterface UI;
+    FPrimalPad Gamepad;
     void MenuRows(TArray<FPrimalRow>& Rows) const;
     FString MenuNote(EPrimalItem Item) const;
     FString PhotoSettings() const;
@@ -134,6 +135,10 @@ private:
     void TickInterface(class APlayerController* PC,double Dt);
     void TickMenu(class APlayerController* PC,double Dt);
     EPrimalHint CurrentHint() const;
+    // Controller and scripted input. See PrimalInput.cpp.
+    void ReadPad(class APlayerController* PC);
+    FIntPoint MenuStep(class APlayerController* PC,double Dt);
+    void InputStudy(class APlayerController* PC);
     void LoadSettings();
     void SaveSettings() const;
     EPrimalGraphics Graphics=EPrimalGraphics::Balanced;

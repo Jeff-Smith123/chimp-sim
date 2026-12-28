@@ -665,53 +665,60 @@ void APrimalPawn::Tick(float Dt)
     if (!PC) return;
     auto Press=[PC](FKey Key){ return PC->WasInputKeyJustPressed(Key); };
     auto Down=[PC](FKey Key){ return PC->IsInputKeyDown(Key); };
+    static const bool Script=FParse::Param(FCommandLine::Get(),TEXT("InputStudy"));
+    if (Script) InputStudy(PC);
+    ReadPad(PC);
+    if (Press(EKeys::Gamepad_Special_Right)) ToggleMenu();
     TickInterface(PC,Dt);
     static const bool Study=FParse::Param(FCommandLine::Get(),TEXT("MenuStudy"));
     if (Study) { MenuStudy(Dt); return; }
     if (Menu) { TickMenu(PC,Dt); return; }
-    if (Press(EKeys::T)) { SetLook((LookIndex+1)%FPrimalLook::Count); SaveSettings(); }
+    if (Press(EKeys::T) || Press(EKeys::Gamepad_FaceButton_Top) && !Photo || Press(EKeys::Gamepad_RightShoulder) && Photo) { SetLook((LookIndex+1)%FPrimalLook::Count); SaveSettings(); }
     const double Turn=.01*UI.MouseSpeed, Rise=UI.InvertMouse?-Turn:Turn;
-    if (Press(EKeys::F6)) { TogglePhoto(); return; }
+    // Fine near the centre and quick at the edge, in degrees for this frame.
+    const FVector2D Glide=Gamepad.Look*Gamepad.Look.Size()*(.01*UI.StickSpeed*FMath::Min(.1f,Dt))*FVector2D(190,UI.InvertMouse?-120:120);
+    if (Press(EKeys::F6) || Press(EKeys::Gamepad_Special_Left) || Photo && Press(EKeys::Gamepad_FaceButton_Right)) { TogglePhoto(); return; }
     if (Photo)
     {
         float X,Y;
         PC->GetInputMouseDelta(X,Y);
         const double Scale=PhotoLens/68.;
-        if (Down(EKeys::RightMouseButton))
+        if (Down(EKeys::RightMouseButton) || Down(EKeys::Gamepad_LeftShoulder))
         {
-            PhotoYaw=FRotator::NormalizeAxis(PhotoYaw+X*.17*Scale*Turn);
-            PhotoTilt=FMath::Clamp(PhotoTilt+Y*.17*Scale*Rise,-130.,130.);
+            PhotoYaw=FRotator::NormalizeAxis(PhotoYaw+(X*.17*Turn+.5*Glide.X)*Scale);
+            PhotoTilt=FMath::Clamp(PhotoTilt+(Y*.17*Rise+.5*Glide.Y)*Scale,-130.,130.);
         }
         else
         {
-            PhotoOrbit.Yaw+=X*.16*Scale*Turn;
-            PhotoOrbit.Pitch=FMath::Clamp(PhotoOrbit.Pitch+Y*.16*Scale*Rise,-84.,85.);
+            PhotoOrbit.Yaw+=(X*.16*Turn+.6*Glide.X)*Scale;
+            PhotoOrbit.Pitch=FMath::Clamp(PhotoOrbit.Pitch+(Y*.16*Rise+.6*Glide.Y)*Scale,-84.,85.);
         }
-        PhotoExposureSteps=FMath::Clamp(PhotoExposureSteps+int(Press(EKeys::X))-int(Press(EKeys::Z)),-9,9);
-        if (Press(EKeys::R)) { PhotoYaw=PhotoTilt=PhotoPan=PhotoHeight=0; PhotoExposureSteps=0; }
+        PhotoExposureSteps=FMath::Clamp(PhotoExposureSteps+int(Press(EKeys::X)||Press(EKeys::Gamepad_DPad_Right))-int(Press(EKeys::Z)||Press(EKeys::Gamepad_DPad_Left)),-9,9);
+        if (Press(EKeys::R) || Press(EKeys::Gamepad_RightThumbstick)) { PhotoYaw=PhotoTilt=PhotoPan=PhotoHeight=0; PhotoExposureSteps=0; }
         auto LensAngle=[](double Mm){ return FMath::RadiansToDegrees(2.*FMath::Atan(18./Mm)); };
-        const int Scroll=int(Press(EKeys::MouseScrollDown))-int(Press(EKeys::MouseScrollUp));
+        const double Scroll=int(Press(EKeys::MouseScrollDown))-int(Press(EKeys::MouseScrollUp))+
+            12.*FMath::Min(.06f,Dt)*(int(Down(EKeys::Gamepad_DPad_Down))-int(Down(EKeys::Gamepad_DPad_Up)));
         PhotoLens=FMath::Clamp(PhotoLens+FMath::Min(3.,.066*PhotoLens)*Scroll,LensAngle(200.),94.);
         if (Press(EKeys::One)) PhotoLens=LensAngle(85.);
         if (Press(EKeys::Two)) PhotoLens=LensAngle(135.);
         if (Press(EKeys::Three)) PhotoLens=LensAngle(200.);
-        if (Press(EKeys::V))
+        if (Press(EKeys::V) || Press(EKeys::Gamepad_FaceButton_Top))
         {
             const float Current=View->PostProcessSettings.DepthOfFieldFstop;
             PhotoAperture=Current>=11.f?2.8f:Current>=8.f?11.f:Current>=5.6f?8.f:Current>=4.f?5.6f:4.f;
             PhotoSharp=false;
         }
         const double Travel=FMath::Min(.06f,Dt)*Scale*PhotoDistance;
-        PhotoDistance=FMath::Clamp(PhotoDistance+Travel*(Down(EKeys::S)-Down(EKeys::W)),70.,Fly?8500.:1100.);
-        PhotoHeight=FMath::Clamp(PhotoHeight+.42*Travel*(Down(EKeys::E)-Down(EKeys::Q)),-180.,Fly?5000.:550.);
-        PhotoPan=FMath::Clamp(PhotoPan+.42*Travel*(Down(EKeys::D)-Down(EKeys::A)),Fly?-4000.:-400.,Fly?4000.:400.);
-        if (Press(EKeys::F)) PhotoSharp=!PhotoSharp;
+        PhotoDistance=FMath::Clamp(PhotoDistance+Travel*(Down(EKeys::S)-Down(EKeys::W)-Gamepad.Move.Y),70.,Fly?8500.:1100.);
+        PhotoHeight=FMath::Clamp(PhotoHeight+.42*Travel*(Down(EKeys::E)-Down(EKeys::Q)+Gamepad.Lift),-180.,Fly?5000.:550.);
+        PhotoPan=FMath::Clamp(PhotoPan+.42*Travel*(Down(EKeys::D)-Down(EKeys::A)+Gamepad.Move.X),Fly?-4000.:-400.,Fly?4000.:400.);
+        if (Press(EKeys::F) || Press(EKeys::Gamepad_FaceButton_Left)) PhotoSharp=!PhotoSharp;
         PhotoCamera();
-        if (Press(EKeys::H)) UI.PhotoPanel=!UI.PhotoPanel;
-        if (Press(EKeys::F7)) { SavePhoto(); UI.Saved=2; }
+        if (Press(EKeys::H) || Press(EKeys::Gamepad_LeftThumbstick)) UI.PhotoPanel=!UI.PhotoPanel;
+        if (Press(EKeys::F7) || Press(EKeys::Gamepad_FaceButton_Bottom)) { SavePhoto(); UI.Saved=2; }
         return;
     }
-    if (Press(EKeys::F9)) { Fly=!Fly; Time=0; }
+    if (Press(EKeys::F9) || Press(EKeys::Gamepad_DPad_Left)) { Fly=!Fly; Time=0; }
     if (Press(EKeys::F11)) PC->ConsoleCommand(TEXT("fullscreen"));
     Dt=FMath::Min(.1f,Dt);
     LookShown-=Dt;
@@ -719,18 +726,26 @@ void APrimalPawn::Tick(float Dt)
     {
         float X,Y;
         PC->GetInputMouseDelta(X,Y);
-        if (X||Y)
+        if (X || Y || !Glide.IsZero())
         {
-            Yaw+=X*.18*Turn;
-            Pitch=FMath::Clamp(Pitch-Y*.15*Rise,-47.,69.);
+            Yaw+=X*.18*Turn+Glide.X;
+            Pitch=FMath::Clamp(Pitch-Y*.15*Rise-Glide.Y,-47.,69.);
             Delay=2;
         }
         if (Press(EKeys::MouseScrollUp)) Zoom=FMath::Max(155.,Zoom-40);
         if (Press(EKeys::MouseScrollDown)) Zoom=FMath::Min(780.,Zoom+40);
+        const double Dolly=420.*Dt*(int(Down(EKeys::Gamepad_DPad_Down))-int(Down(EKeys::Gamepad_DPad_Up)));
+        if (Dolly!=0) Zoom=FMath::Clamp(Zoom+Dolly,155.,780.);
+        // The length of the stick sets the pace. Keys are a full tilt, and
+        // Ctrl eases them to a stroll.
         FVector Stick(Down(EKeys::W)-Down(EKeys::S),Down(EKeys::D)-Down(EKeys::A),0);
+        if (Down(EKeys::LeftControl) || Down(EKeys::RightControl)) Stick=Stick.GetClampedToMaxSize(1)*.4;
+        Stick=(Stick+FVector(Gamepad.Move.Y,Gamepad.Move.X,0)).GetClampedToMaxSize(1);
+        const bool Run=Down(EKeys::LeftShift) || Down(EKeys::RightShift) || Down(EKeys::Gamepad_RightTrigger) || Gamepad.Run;
+        const bool Leap=Press(EKeys::SpaceBar) || Press(EKeys::Gamepad_FaceButton_Bottom);
         int Steps=FMath::Max(1,FMath::CeilToInt(Dt*60));
         for (int I=0;I<Steps;++I)
-            Advance(Dt/Steps,Stick,Down(EKeys::LeftShift)||Down(EKeys::RightShift),I==0 && Press(EKeys::SpaceBar));
+            Advance(Dt/Steps,Stick,Run,I==0 && Leap);
     }
     Camera(Dt);
 }

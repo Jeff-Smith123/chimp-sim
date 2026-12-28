@@ -233,21 +233,24 @@ private:
             const float Y=(Rows.Num()?Rows.Last().Box.Max.Y:300)+50;
             D.Text(Note,Left+24,Y,Medium,27,Quiet);
         }
-        if (Wide) PaintControls(D);
+        if (Wide) PaintControls(P.Gamepad.Active,D);
         TArray<FKeyHint> Foot;
-        if (UI.Page==EPage::Settings) Foot.Add({{TEXT("\x2190"),TEXT("\x2192")},TEXT("Change")});
-        if (!Wide) Foot.Add({{TEXT("\x2191"),TEXT("\x2193")},TEXT("Choose")});
-        if (UI.Page!=EPage::Settings && !Wide) Foot.Add({{TEXT("Enter")},TEXT("Select")});
-        if (UI.Page!=EPage::Title) Foot.Add({{TEXT("Esc")},UI.Page==EPage::Pause?TEXT("Resume"):TEXT("Back")});
+        const bool Pad=P.Gamepad.Active;
+        const bool Settings=UI.Page==EPage::Settings;
+        if (Settings) Foot.Add(Pad?FKeyHint{{TEXT("D-pad \x2190 \x2192")},TEXT("Change")}:FKeyHint{{TEXT("\x2190"),TEXT("\x2192")},TEXT("Change")});
+        if (!Wide) Foot.Add(Pad?FKeyHint{{TEXT("D-pad \x2191 \x2193")},TEXT("Choose")}:FKeyHint{{TEXT("\x2191"),TEXT("\x2193")},TEXT("Choose")});
+        if (!Settings && !Wide) Foot.Add({{Pad?TEXT("A"):TEXT("Enter")},TEXT("Select")});
+        if (UI.Page!=EPage::Title) Foot.Add({{Pad?TEXT("B"):TEXT("Esc")},UI.Page==EPage::Pause?TEXT("Resume"):TEXT("Back")});
+        if (Wide && !Pad) D.Text(TEXT("Press a button on a controller to see its controls here."),D.W-120,D.H-76,Medium,27,Quiet,1);
         D.Hints(Foot,Left+24,D.H-76,0,0);
     }
 
-    static void PaintControls(FBrush& D)
+    static void PaintControls(bool Pad,FBrush& D)
     {
         struct FGroup { const TCHAR* Name; TArray<FKeyHint> Keys; };
-        static const TArray<FGroup> Columns[3]={
+        static const TArray<FGroup> Keyboard[3]={
             {
-                {TEXT("On the ground"),{{{TEXT("W"),TEXT("A"),TEXT("S"),TEXT("D")},TEXT("Move")},{{TEXT("Shift")},TEXT("Sprint")},
+                {TEXT("On the ground"),{{{TEXT("W"),TEXT("A"),TEXT("S"),TEXT("D")},TEXT("Move")},{{TEXT("Shift")},TEXT("Sprint")},{{TEXT("Ctrl")},TEXT("Walk slowly")},
                     {{TEXT("Space")},TEXT("Jump")},{{TEXT("Mouse")},TEXT("Look around")},{{TEXT("Wheel")},TEXT("Closer or further")}}},
                 {TEXT("In a tree"),{{{TEXT("W")},TEXT("Walk into a trunk to climb it")},{{TEXT("W"),TEXT("S")},TEXT("Up and down")},
                     {{TEXT("A"),TEXT("D")},TEXT("Around the trunk")},{{TEXT("Shift")},TEXT("Climb faster")},{{TEXT("Space")},TEXT("Push off")}}}
@@ -260,6 +263,23 @@ private:
                     {{TEXT("Right mouse")},TEXT("Aim")},{{TEXT("R")},TEXT("Centre again")},{{TEXT("F")},TEXT("Focus on or off")},{{TEXT("V")},TEXT("Background blur")},
                     {{TEXT("Z"),TEXT("X")},TEXT("Darker or brighter")},{{TEXT("H")},TEXT("Hide the display")},{{TEXT("F7")},TEXT("Take photo")}}}
             }};
+        static const TArray<FGroup> Controller[3]={
+            {
+                {TEXT("On the ground"),{{{TEXT("Left stick")},TEXT("Move, faster with more tilt")},{{TEXT("RT")},TEXT("Sprint")},
+                    {{TEXT("Left stick click")},TEXT("Keep sprinting")},{{TEXT("A")},TEXT("Jump")},{{TEXT("Right stick")},TEXT("Look around")},
+                    {{TEXT("D-pad \x2191 \x2193")},TEXT("Closer or further")}}},
+                {TEXT("In a tree"),{{{TEXT("Left stick")},TEXT("Walk into a trunk, then climb")},{{TEXT("RT")},TEXT("Climb faster")},{{TEXT("A")},TEXT("Push off")}}}
+            },{
+                {TEXT("Any time"),{{{TEXT("Y")},TEXT("Change the look")},{{TEXT("View")},TEXT("Photo mode")},{{TEXT("D-pad \x2190")},TEXT("Fly over the forest")},
+                    {{TEXT("Menu")},TEXT("Menu")}}}
+            },{
+                {TEXT("Photo mode"),{{{TEXT("Left stick")},TEXT("Move the camera")},{{TEXT("LT"),TEXT("RT")},TEXT("Lower and raise")},
+                    {{TEXT("Right stick")},TEXT("Look around")},{{TEXT("LB")},TEXT("Hold to aim")},{{TEXT("D-pad \x2191 \x2193")},TEXT("Zoom the lens")},
+                    {{TEXT("D-pad \x2190 \x2192")},TEXT("Darker or brighter")},{{TEXT("X")},TEXT("Focus on or off")},{{TEXT("Y")},TEXT("Background blur")},
+                    {{TEXT("RB")},TEXT("Change the look")},{{TEXT("Right stick click")},TEXT("Centre again")},{{TEXT("Left stick click")},TEXT("Hide the display")},
+                    {{TEXT("A")},TEXT("Take photo")}}}
+            }};
+        const auto& Columns=Pad?Controller:Keyboard;
         for (int C=0;C<3;++C)
         {
             const float X=Left+C*FMath::Min(590.f,(D.W-160)/3);
@@ -285,9 +305,11 @@ private:
         if (!UI.PhotoPanel) return;
         D.A=1;
         D.Text(P.PhotoSettings(),72,D.H-124,Bold,34,White,0,2);
+        const TArray<FKeyHint> Buttons={{{TEXT("A")},TEXT("Take photo")},{{TEXT("X")},TEXT("Focus")},{{TEXT("Y")},TEXT("Blur")},
+            {{TEXT("D-pad \x2190 \x2192")},TEXT("Brightness")},{{TEXT("RB")},TEXT("Look")},{{TEXT("Left stick click")},TEXT("Hide this")},{{TEXT("B")},TEXT("Leave")}};
         const TArray<FKeyHint> Keys={{{TEXT("F7")},TEXT("Take photo")},{{TEXT("F")},TEXT("Focus")},{{TEXT("V")},TEXT("Blur")},
             {{TEXT("Z"),TEXT("X")},TEXT("Brightness")},{{TEXT("T")},TEXT("Look")},{{TEXT("H")},TEXT("Hide this")},{{TEXT("F6")},TEXT("Leave")}};
-        D.Hints(Keys,72,D.H-68,0,2);
+        D.Hints(P.Gamepad.Active?Buttons:Keys,72,D.H-68,0,2);
     }
 
     static void PaintPlay(const APrimalPawn& P,FBrush& D)
@@ -311,7 +333,17 @@ private:
         if (UI.HintAlpha<=.01) return;
         D.A=UI.HintAlpha;
         TArray<FKeyHint> Keys;
-        switch (UI.Hint)
+        if (P.Gamepad.Active) switch (UI.Hint)
+        {
+        case EPrimalHint::Ground: Keys={{{TEXT("Left stick")},TEXT("Move")},{{TEXT("RT")},TEXT("Sprint")},{{TEXT("A")},TEXT("Jump")},{{TEXT("Menu")},TEXT("Menu")}}; break;
+        case EPrimalHint::Tree: Keys={{{TEXT("Left stick")},TEXT("Walk into the trunk to climb")}}; break;
+        case EPrimalHint::Climb: Keys={{{TEXT("Left stick")},TEXT("Climb")},{{TEXT("RT")},TEXT("Faster")},{{TEXT("A")},TEXT("Push off")}}; break;
+        case EPrimalHint::Rock: Keys={{{TEXT("Left stick")},TEXT("Climb")},{{TEXT("A")},TEXT("Push off")}}; break;
+        case EPrimalHint::Swim: Keys={{{TEXT("Left stick")},TEXT("Swim")}}; break;
+        case EPrimalHint::Fly: Keys={{{TEXT("D-pad \x2190")},TEXT("Back to your chimp")}}; break;
+        default: return;
+        }
+        else switch (UI.Hint)
         {
         case EPrimalHint::Ground: Keys={{{TEXT("W"),TEXT("A"),TEXT("S"),TEXT("D")},TEXT("Move")},{{TEXT("Shift")},TEXT("Sprint")},{{TEXT("Space")},TEXT("Jump")},{{TEXT("Esc")},TEXT("Menu")}}; break;
         case EPrimalHint::Tree: Keys={{{TEXT("W")},TEXT("Walk into the trunk to climb")}}; break;
@@ -387,7 +419,8 @@ void APrimalPawn::MenuRows(TArray<FPrimalRow>& Rows) const
             Add(EItem::Help,TEXT("On-screen help"),Names[int(UI.Help)]);
         }
         Add(EItem::Mouse,TEXT("Mouse speed"),FString::Printf(TEXT("%d%%"),UI.MouseSpeed));
-        Add(EItem::Invert,TEXT("Invert mouse"),UI.InvertMouse?TEXT("On"):TEXT("Off"));
+        Add(EItem::Stick,TEXT("Controller stick speed"),FString::Printf(TEXT("%d%%"),UI.StickSpeed));
+        Add(EItem::Invert,TEXT("Invert up and down"),UI.InvertMouse?TEXT("On"):TEXT("Off"));
         break;
     case EPage::Controls: break;
     }
@@ -412,8 +445,9 @@ FString APrimalPawn::MenuNote(EPrimalItem Item) const
     case EItem::Blur: return TEXT("Softens fast movement, in looks that use it.");
     case EItem::Help: return UI.Help==EPrimalHelp::Off?TEXT("Nothing on screen but the forest."):
         UI.Help==EPrimalHelp::Always?TEXT("The keys you can use stay on screen."):TEXT("The keys appear when something is new, then fade.");
-    case EItem::Mouse: return TEXT("How fast the view turns.");
-    case EItem::Invert: return TEXT("Swaps looking up and down.");
+    case EItem::Mouse: return TEXT("How fast the mouse turns the view.");
+    case EItem::Stick: return TEXT("How fast the right stick turns the view.");
+    case EItem::Invert: return TEXT("Swaps looking up and down, for mouse and controller.");
     default: return FString();
     }
 }
@@ -431,6 +465,7 @@ void APrimalPawn::LoadSettings()
     PlayLimit=Read(TEXT("FrameLimit"),0,1000,PlayLimit);
     UI.Help=EPrimalHelp(Read(TEXT("Help"),0,int(EPrimalHelp::Count)-1,int(UI.Help)));
     UI.MouseSpeed=Read(TEXT("MouseSpeed"),20,300,UI.MouseSpeed);
+    UI.StickSpeed=Read(TEXT("StickSpeed"),20,300,UI.StickSpeed);
     UI.InvertMouse=Read(TEXT("InvertMouse"),0,1,UI.InvertMouse)!=0;
     UI.MotionBlur=Read(TEXT("MotionBlur"),0,1,UI.MotionBlur)!=0;
 }
@@ -439,7 +474,7 @@ void APrimalPawn::SaveSettings() const
 {
     if (Review || UI.StudyFrame>0) return;
     const TPair<const TCHAR*,int> Values[]={{TEXT("Look"),LookIndex},{TEXT("Graphics"),int(Graphics)},{TEXT("FrameLimit"),PlayLimit},
-        {TEXT("Help"),int(UI.Help)},{TEXT("MouseSpeed"),UI.MouseSpeed},{TEXT("InvertMouse"),int(UI.InvertMouse)},{TEXT("MotionBlur"),int(UI.MotionBlur)}};
+        {TEXT("Help"),int(UI.Help)},{TEXT("MouseSpeed"),UI.MouseSpeed},{TEXT("StickSpeed"),UI.StickSpeed},{TEXT("InvertMouse"),int(UI.InvertMouse)},{TEXT("MotionBlur"),int(UI.MotionBlur)}};
     for (const auto& Each:Values) GConfig->SetInt(TEXT("Primal.Settings"),Each.Key,Each.Value,GGameUserSettingsIni);
     GConfig->Flush(false,GGameUserSettingsIni);
 }
@@ -569,6 +604,7 @@ void APrimalPawn::MenuChange(EPrimalItem Item,int Step)
     case EItem::Blur: UI.MotionBlur=!UI.MotionBlur; ApplyLook(); break;
     case EItem::Help: UI.Help=EPrimalHelp(Cycle(int(UI.Help),int(EPrimalHelp::Count))); break;
     case EItem::Mouse: UI.MouseSpeed=FMath::Clamp(UI.MouseSpeed+10*Step,20,300); break;
+    case EItem::Stick: UI.StickSpeed=FMath::Clamp(UI.StickSpeed+10*Step,20,300); break;
     case EItem::Invert: UI.InvertMouse=!UI.InvertMouse; break;
     default: return;
     }
@@ -579,20 +615,25 @@ void APrimalPawn::TickMenu(APlayerController* PC,double Dt)
 {
     auto Press=[PC](FKey Key){ return PC->WasInputKeyJustPressed(Key); };
     if (Press(EKeys::L)) { FigPortrait(); return; }
-    if (Press(EKeys::BackSpace) && UI.Page!=UI.Root) { ShowPage(UI.Root); return; }
+    if (Press(EKeys::BackSpace) || Press(EKeys::Gamepad_FaceButton_Right))
+    {
+        // B also resumes, but never leaves the start screen.
+        if (UI.Page!=UI.Root) { ShowPage(UI.Root); return; }
+        if (UI.Root==EPage::Pause && Press(EKeys::Gamepad_FaceButton_Right)) { Menu=false; return; }
+    }
+    const FIntPoint Step=MenuStep(PC,Dt);
     TArray<FPrimalRow> Rows;
     MenuRows(Rows);
     if (Rows.Num())
     {
-        const int Move=int(Press(EKeys::Down)||Press(EKeys::S))-int(Press(EKeys::Up)||Press(EKeys::W));
-        if (Move) UI.Selected=(UI.Selected+Move+Rows.Num())%Rows.Num();
+        if (Step.Y) UI.Selected=(UI.Selected+Step.Y+Rows.Num())%Rows.Num();
         UI.Selected=FMath::Clamp(UI.Selected,0,Rows.Num()-1);
         float X,Y;
         int32 Wide,High;
         PC->GetViewportSize(Wide,High);
         int Over=INDEX_NONE;
         FVector2D Point(-1,-1);
-        if (Wide>0 && High>0 && PC->GetMousePosition(X,Y))
+        if (!Gamepad.Active && Wide>0 && High>0 && PC->GetMousePosition(X,Y))
         {
             Point=FVector2D(X,Y)/Unit(Wide,High);
             for (int I=0;I<Rows.Num();++I) if (Rows[I].Box.IsInside(Point)) Over=I;
@@ -602,7 +643,6 @@ void APrimalPawn::TickMenu(APlayerController* PC,double Dt)
         }
         const auto& Row=Rows[UI.Selected];
         const bool Click=Over>=0 && Press(EKeys::LeftMouseButton);
-        const int Step=int(Press(EKeys::Right)||Press(EKeys::D))-int(Press(EKeys::Left)||Press(EKeys::A));
         if (Click)
         {
             const auto Chosen=Rows[Over];
@@ -610,8 +650,8 @@ void APrimalPawn::TickMenu(APlayerController* PC,double Dt)
             if (Chosen.Setting) MenuChange(Chosen.Item,Point.X<Chosen.Box.Max.X-190 && Point.X>Chosen.Box.Max.X-390?-1:1);
             else MenuChoose(Chosen.Item);
         }
-        else if (Row.Setting && Step) MenuChange(Row.Item,Step);
-        else if (Press(EKeys::Enter) || Press(EKeys::SpaceBar)) MenuChoose(Row.Item);
+        else if (Row.Setting && Step.X) MenuChange(Row.Item,Step.X);
+        else if (Press(EKeys::Enter) || Press(EKeys::SpaceBar) || Press(EKeys::Gamepad_FaceButton_Bottom)) MenuChoose(Row.Item);
     }
     MenuView(Dt);
 }
@@ -697,10 +737,10 @@ void APrimalPawn::TickInterface(APlayerController* PC,double Dt)
     // A long frame while loading must not skip the fade.
     UI.Black=FMath::Max(0.,UI.Black-FMath::Min(Dt,.05)*1.3);
     UI.Saved=FMath::Max(0.,UI.Saved-Dt);
+    PC->SetShowMouseCursor(Menu && !Gamepad.Active);
     if (UI.Cursor!=Menu)
     {
         UI.Cursor=Menu;
-        PC->SetShowMouseCursor(Menu);
         if (Menu)
         {
             FInputModeGameAndUI Input;
@@ -785,7 +825,7 @@ void APrimalPawn::MenuStudy(double Dt)
         for (int I=0;I<4;++I) MenuChange(EItem::Limit,1);
         Test(LookIndex==Look && PlayLimit==Limit,TEXT("settings cycle"));
         MenuRows(Rows);
-        bool Fits=Rows.Num()==8;
+        bool Fits=Rows.Num()==9;
         for (int I=1;I<Rows.Num();++I) Fits&=Rows[I].Box.Min.Y>=Rows[I-1].Box.Max.Y && Rows[I].Box.Max.Y<950;
         Test(Fits,TEXT("settings rows fit"));
         break;

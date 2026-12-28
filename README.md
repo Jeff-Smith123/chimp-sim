@@ -39,7 +39,7 @@ Run the character export checks and the headless three-character gameplay review
     python tools/western_check.py --dir tests/characters --blink --flex
     .\unreal\Build.ps1 ReviewCharacters
 
-The menus and the display during play are in unreal/Source/Primal/PrimalMenu.cpp. Run the game with -MenuStudy to check them and save a picture of each page under unreal/Saved/Screenshots.
+The menus and the display during play are in unreal/Source/Primal/PrimalMenu.cpp. Run the game with -MenuStudy to check them and save a picture of each page under unreal/Saved/Screenshots. Controller input is in PrimalInput.cpp. Run with -InputStudy to check the menus and movement with simulated key and button presses.
 
 ## Known test result
 

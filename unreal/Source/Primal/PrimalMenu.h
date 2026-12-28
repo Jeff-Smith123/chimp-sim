@@ -9,7 +9,7 @@ enum class EPrimalItem : uint8
     None,
     Play, Resume, Chimp, Fly, Photo, Settings, Controls, Restart, Leave, Quit, Back,
     Male, Female, Juvenile,
-    Look, Graphics, Limit, Screen, Blur, Help, Mouse, Invert
+    Look, Graphics, Limit, Screen, Blur, Help, Mouse, Stick, Invert
 };
 
 // How much is drawn while playing. Off is the immersive mode of the design.
@@ -24,6 +24,20 @@ struct FPrimalRow
     // In units of a screen 1080 high.
     FBox2D Box=FBox2D(ForceInit);
     bool Setting=false;
+};
+
+// The controller, read once a frame. Sticks have a length of 0 to 1.
+struct FPrimalPad
+{
+    FVector2D Move=FVector2D::ZeroVector, Look=FVector2D::ZeroVector;
+    // Right trigger minus left trigger.
+    double Lift=0;
+    bool Run=false;
+    // Used last, and used at all since the game started.
+    bool Active=false, Met=false;
+    // Repeats a held direction in the menus.
+    FIntPoint Step=FIntPoint::ZeroValue;
+    double Wait=0;
 };
 
 // Everything the menu and the display remember between frames.
@@ -41,7 +55,7 @@ struct FPrimalInterface
     double Black=0;
 
     EPrimalHelp Help=EPrimalHelp::Needed;
-    int MouseSpeed=100;
+    int MouseSpeed=100, StickSpeed=100;
     bool InvertMouse=false, MotionBlur=true;
 
     EPrimalHint Hint=EPrimalHint::Count, NextHint=EPrimalHint::Count;
