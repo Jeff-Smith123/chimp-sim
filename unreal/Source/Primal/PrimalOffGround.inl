@@ -150,12 +150,13 @@ void APrimalPawn::BlendEnds(int I,FVector& Wrist,FQuat& Grip)
         double Tuck=FMath::SmoothStep(0.,1.,Left);
         if (MountLeft>0.)
         {
-            if (I<2) Tuck=FMath::SmoothStep(.18,1.,Left);
-            else
-            {
-                From=FMath::Lerp(From,Actor.InverseTransformPosition(MountFeet[I-2]),FMath::SmoothStep(.45,.75,Left));
-                Tuck=FMath::SmoothStep(0.,.78,Left);
-            }
+            // One hand after the other, then one foot after the other. A
+            // running leap leaves no time for that, and they nearly pair up.
+            const double Done=1.-Left, Second=I%2?1.:0.;
+            const double Leave=I<2?.10*Second*MountWind:FMath::Lerp(.22,.46,MountWind)+Second*FMath::Lerp(.06,.12,MountWind);
+            const double Land=I<2?FMath::Lerp(.82,.58+.10*Second,MountWind):FMath::Lerp(.92,.88,MountWind)+Second*FMath::Lerp(.08,.12,MountWind);
+            if (I>=2) From=Actor.InverseTransformPosition(MountFeet[I-2]);
+            Tuck=1.-FMath::SmoothStep(Leave,Land,Done);
         }
         // On the ground each limb steps down from where it was, see TouchDown().
         const bool Grounded=!Climbing() && !Airborne() && Mode!=EPrimalMotion::Swim;
@@ -166,16 +167,18 @@ void APrimalPawn::BlendEnds(int I,FVector& Wrist,FQuat& Grip)
     if (I==1 && FreeArm>0.)
     {
         // The free arm hangs from its shoulder and swings a little.
+        const double Length=(Bind[Id.FindChecked(TEXT("foreR"))]-Bind[Id.FindChecked(TEXT("upperR"))]).Size()
+            +(Bind[Id.FindChecked(TEXT("handR"))]-Bind[Id.FindChecked(TEXT("foreR"))]).Size();
         const FVector Rest=Pose[Id.FindChecked(TEXT("clavR"))].TransformPosition(Bind[Id.FindChecked(TEXT("upperR"))]-Bind[Id.FindChecked(TEXT("clavR"))])
-            +FVector(3.+4.*FMath::Sin(Clock*1.5),-15.,-77.);
+            +FVector(3.+4.*FMath::Sin(Clock*1.5),-15.,-.93*Length);
         const double Ease=FMath::SmoothStep(0.,1.,FreeArm);
         Wrist=FMath::Lerp(Wrist,Rest,Ease)+FVector(-17.*FMath::Sin(PI*Ease),0,0);
-        Grip=FQuat::Slerp(Grip,Bend(.12+.1*FMath::Sin(Clock*1.5-.6)),Ease);
+        Grip=FQuat::Slerp(Grip,Twist(.55)*Bend(.32+.1*FMath::Sin(Clock*1.5-.6)),Ease);
     }
 }
 
 // Wild chimpanzees wade on two legs, stooped over bent knees, and hold their
-// arms out to the sides above the water for balance.
+// arms a little out to the sides, clear of the water, for balance.
 void APrimalPawn::WadingHand(int I,FVector& Pad,FQuat& Grip)
 {
     const bool Left=I==0;
@@ -185,9 +188,10 @@ void APrimalPawn::WadingHand(int I,FVector& Pad,FQuat& Grip)
     const FVector Shoulder=Pose[Parent].TransformPosition(Bind[A]-Bind[Parent]);
     // Each arm dips as the weight goes over the leg on its side.
     const double Teeter=FMath::Sin(2*PI*Phase+(Left?0.:PI))*FMath::Min(1.,Speed.Size()/60.)+.4*FMath::Sin(Clock*1.7+2.*Side);
-    FVector Wrist=Shoulder+FVector(12.+4.*Teeter,Side*(34.+3.*Teeter),-37.+7.*Teeter);
+    FVector Wrist=Shoulder+FVector(19.+4.*Teeter,Side*(17.+3.*Teeter),(ChimpIndex==2?-55.:-65.)+6.*Teeter);
     const double Surface=(Valley->River(Pos)-Pos.Z)/BodyScale;
-    Wrist.Z=FMath::Max(Wrist.Z,Surface+4.);
+    // Keep the hands dry only as far as the elbows can stay down.
+    Wrist.Z=FMath::Max(Wrist.Z,FMath::Min(Surface+4.,Shoulder.Z-(ChimpIndex==2?44.:52.)));
     const FQuat Loose=Twist(-Side*1.05)*Bend(-.35);
     const double Take=FMath::SmoothStep(.15,1.,Wading);
     Grip=FQuat::Slerp(Grip,Loose,Take);

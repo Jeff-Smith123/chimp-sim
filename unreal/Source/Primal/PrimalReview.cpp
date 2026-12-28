@@ -1006,7 +1006,7 @@ void APrimalPawn::CaptureReview()
     int OffGround=0;
     if (FParse::Value(FCommandLine::Get(),TEXT("OffGround="),OffGround))
     {
-        constexpr int Climb=720, Length=1370;
+        constexpr int Climb=720, Length=1290;
         const int F=Frame-21;
         if (Frame==1)
         {
@@ -1015,18 +1015,28 @@ void APrimalPawn::CaptureReview()
             Clock=0;
             for (int J=0;J<215;++J) Advance(1./60,FVector::ForwardVector,false,false);
         }
-        if (F==Climb) ResetPlayer();
+        if (F==Climb)
+        {
+            // Where the river is deep enough to swim a few strokes.
+            ResetPlayer();
+            Pos+=FVector(-1330,975,0);
+            Pos.Z=Valley->HeightAt(Pos);
+            Heading=Yaw=FMath::RadiansToDegrees(3.53);
+            Bucket=APrimalForest::Cell(Pos);
+            Valley->Query(Pos,Nearby);
+            Advance(1./60,FVector::ZeroVector,false,false);
+        }
         const int G=F-Climb;
         FVector Stick=FVector::ZeroVector;
         if (F>=0 && F<Climb)
             Stick=F<200?FVector::ForwardVector:F<470?FVector::ZeroVector:F<540?FVector::RightVector:
                 F<600?-FVector::ForwardVector:FVector::ZeroVector;
-        else if (G>=0) Stick=FVector::ForwardVector*(G<40?0.:G<205?-1.:G<275?0.:G<430?1.:0.);
+        else if (G>=0) Stick=FVector::ForwardVector*(G<20?0.:G<190?1.:G<250?0.:G<410?-1.:0.);
         if (F>=0) Advance(1./60,Stick,false,F==615);
         Camera(1./60);
         // Side view on the trunk, close enough at first to stay inside the
-        // undergrowth, then from over the water, ahead of the swimmer.
-        const double Angle=G<0?FMath::DegreesToRadians(Heading+FMath::Lerp(105.,140.,FMath::SmoothStep(0.,300.,double(F)))):3.58;
+        // undergrowth, then from over the water, beside the swimmer.
+        const double Angle=G<0?FMath::DegreesToRadians(Heading+FMath::Lerp(105.,140.,FMath::SmoothStep(0.,300.,double(F)))):2.05;
         const double Away=(G<0?FMath::Lerp(290.,430.,FMath::SmoothStep(20.,120.,double(F))):390.)*BodyScale;
         if (F<=0 || G==0) Focus=Pos;
         FVector At=Focus+FVector(Away*FMath::Cos(Angle),Away*FMath::Sin(Angle),(G<0?35.:125.)*BodyScale);
