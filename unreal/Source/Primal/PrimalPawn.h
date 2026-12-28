@@ -6,6 +6,7 @@
 #include "GameFramework/HUD.h"
 #include "PrimalMenu.h"
 #include "PrimalMuscle.h"
+#include "PrimalTroopPose.h"
 #include "PrimalPawn.generated.h"
 
 class APrimalForest;
@@ -31,7 +32,7 @@ public:
     virtual void DrawHUD() override;
 };
 
-enum class EPrimalMotion : uint8 { Idle, Walk, Sprint, Jump, Fall, Climb, Rock, Swim };
+enum class EPrimalMotion : uint8 { Idle, Walk, Sprint, Jump, Fall, Climb, Rock, Swim, Swing };
 
 // The light, air and exposure of the whole scene. One set of numbers drives
 // play, photo mode and the review shots. Any field can be overridden from
@@ -106,6 +107,9 @@ public:
 
     EPrimalMotion Mode=EPrimalMotion::Idle;
     bool Climbing() const { return Mode==EPrimalMotion::Climb || Mode==EPrimalMotion::Rock; }
+    // Among the limbs, where wood may stand in the view.
+    bool Aloft() const;
+    bool Hanging() const { return Mode==EPrimalMotion::Swing; }
     bool Airborne() const { return Mode==EPrimalMotion::Jump || Mode==EPrimalMotion::Fall; }
     bool Menu=false, Fly=false, Review=false, Photo=false;
     double Energy=1;
@@ -120,9 +124,16 @@ public:
     FPrimalPad Gamepad;
     void MenuRows(TArray<FPrimalRow>& Rows) const;
     FString MenuNote(EPrimalItem Item) const;
+    // Whether the nest next to the chimp is finished.
+    bool NestReady() const;
     FString PhotoSettings() const;
     bool OutOfBreath() const { return Tired; }
 private:
+    friend struct FPrimalTroop;
+    friend class SPrimalInterface;
+    FTroopPose Social;
+    TSharedPtr<struct FPrimalTroop> Troop;
+    bool TroopMember=false;
     bool SelectChimp(int Choice);
     double BodyScale=1;
     void ToggleMenu();
@@ -154,7 +165,8 @@ private:
     UPROPERTY() TObjectPtr<class UStaticMeshComponent> Shower;
     FPrimalLook Scene;
     void ResetPlayer();
-    void Advance(double Dt,FVector Stick,bool Run,bool Jump);
+    // Grab is a press of the grab key, and Hold whether it is down.
+    void Advance(double Dt,FVector Stick,bool Run,bool Jump,bool Grab=false,bool Hold=false);
     void Animate(double Dt,double Travel);
     void ClimbContacts(double Dt);
     // Climbing, swimming and the changes between them. See PrimalOffGround.inl.
@@ -226,18 +238,109 @@ private:
     FVector BesideLimbs(FVector Radial,double Height);
     bool StepOntoLimb(double Up,double& Aside);
     FVector AlongLimb(FVector Wish,double Dt);
+    void TakeFork(FVector Way);
+    double StepUp=0;
     void KeepBalance(FVector Wish,double Dt);
     void RunLimbChecks();
     bool StartLimbRoute();
     void StepLimbRoute();
     int32 LimbUnderfoot=INDEX_NONE, LeftLimb=INDEX_NONE, LeapFrom=INDEX_NONE, LeapGoal=INDEX_NONE;
-    double EdgeTime=0;
+    // Aimed leaps, see PrimalLeap.inl.
+    struct FLeapGoal
+    {
+        double Cost=1.e9, Air=0, Lift=0, Travel=0;
+        int32 Limb=INDEX_NONE;
+        int Trunk=INDEX_NONE;
+        bool Hands=false;
+        FVector Place=FVector::ZeroVector, Pace=FVector::ZeroVector, Aside=FVector::ZeroVector;
+    };
+    static double FlightTime(FVector Way,double Pace);
+    bool ClearFlight(FVector From,FVector Go,double Up,double Air,int32 FromLimb,int32 ToLimb,int ToTrunk);
+    bool FindLeap(FVector Way,double Pace,bool Wide,FLeapGoal& Best);
+    void TakeLeap(const FLeapGoal& Goal);
+    bool LeapFromLimb(FVector Wish);
+    bool LeapFromTrunk(FVector Stick);
+    int LeapTree=INDEX_NONE;
+    // Where the feet come down, and in how many seconds.
+    FVector LeapAim=FVector::ZeroVector;
+    double LeapLeft=0;
+    // How much the camera turns along with the limb or the leap, 0 to 1.
+    double WoodFollow=0;
+    // On past a trunk: the limb on its other side that leads the same way.
+    void LookBeyond(FVector Way);
+    FVector RoundTrunk(FVector Stick);
+    int32 OnwardLimb=INDEX_NONE;
+    double OnwardSide=1;
+    bool OnwardLeap=false;
+    FVector OnwardWay=FVector::ForwardVector;
+    // The jump key was pressed shortly before the landing.
+    double JumpWait=0;
+    TArray<int32> InTheWay;
+    // The push of the stick in the world, before a limb guides it.
+    FVector StickWay=FVector::ZeroVector;
+    // Building a nest from living branches, see PrimalNest.inl.
+    int32 NestNear() const;
+    bool StartNestRoute(int32 Nest);
+    void NestWork(double Dt,FVector& Stick,bool& Jump,bool& Grab);
+    void LeaveNest();
+    void AimBranch(int Step);
+    double NestFloor(FVector P,double Bark) const;
+    void NestHand(int I,FVector Root,FVector& Pad,FQuat& Grip);
+    double NestGrip(int I) const;
+    void RunNestChecks();
+    int32 NestAt=INDEX_NONE, NestLeft=INDEX_NONE;
+    bool NestPress=false, NestSettled=false;
+    int NestStep=INDEX_NONE, NestLead=0;
+    double NestReach[2]={}, NestTake[2]={}, NestSlip=0, NestShift=0, NestEffort=0, NestTurn=0, NestLeave=0, NestYaw=0, NestAid=0, NestFar=0, NestClear=0;
+    FVector NestFrom[2], NestHeld[2];
     // The pull from a trunk up onto a limb, see Haul().
     void StartHaul(int32 Goal,FVector Target);
     void Haul(double Dt);
     FVector HaulLimb(int I,FQuat& Grip);
     double HaulGrip(int I) const;
     double HaulLeft=0, HaulTime=1, HaulYaw=0, HaulTurn=0, HaulArc=0, HaulSide=1;
+    // Hanging below a limb and swinging along it. See PrimalSwing.inl. The
+    // hips are the weight of a pendulum that hangs from HangPivot. HangHand
+    // carries them while the other hand reaches for the next hold.
+    double Bulky(double Radius) const;
+    double ArmReach() const;
+    FVector HangHook(int32 Limb,double Travel,FVector Aside) const;
+    double HangLength(double Radius) const;
+    void HangHold(int I,double Over);
+    bool NextHold(int32& Limb,double& Travel,FVector Way,double Step) const;
+    void StartHang(int32 Limb,double Travel,int Hand);
+    void HangSwing(double Dt,FVector Wish,bool Run,bool Jump,bool Grab);
+    void Turnover(double Dt);
+    void StartTurnover(bool Up);
+    bool AimLeap(FVector Way,FVector Thrown);
+    void LetGo(FVector Way,bool Aimed);
+    void Fling(double Dt);
+    void OffTheWood();
+    bool GrabTrunk(FVector Way,bool Run);
+    bool CatchLimb(bool Reaching);
+    void HangLimbs(int I,FVector Root,FVector& Goal,FQuat& Grip) const;
+    double HangGrip(int I) const;
+    void RunSwingChecks();
+    void RunRoamChecks(bool Steers=true);
+    // A player who runs one way through the canopy: 1 while on the wood, 0 in
+    // the air and -1 on the ground.
+    int RoamStep(double Way,int F,bool Steers=true);
+    double RoamStill=0;
+    int RoamTries=0;
+    bool StartSwingRoute(int32 Limb=INDEX_NONE);
+    void StepSwingRoute(int F);
+    int32 HangOn[2]={INDEX_NONE,INDEX_NONE}, CatchGoal=INDEX_NONE, LetGoOf=INDEX_NONE;
+    double HangAt[2]={}, HangRope=0, HangGive=0, HangReach=0, HangTurn=0, HangTime=1, HangTight=0, HangSide=1, HangBlend=0, HangShift=0, HangTwist=0, HangDuck=0, CatchAt=0, CatchLeft=0;
+    int HangHand=0, HangHolds=0;
+    bool HangUp=false, HangSettled=false, HangDone=false;
+    // Height of the arc below the hold, and how fast the body follows it.
+    double HangArc=0, HangRise=0;
+    bool HangFresh=true;
+    FVector HangPivot=FVector::ZeroVector, HangBob=FVector::ZeroVector, HangSpeed=FVector::ZeroVector, HangFrom=FVector::ZeroVector, HangSlip=FVector::ZeroVector, HangCarry=FVector::ZeroVector, HangPrior=FVector::ZeroVector, HangAside=FVector::RightVector;
+    FVector FlingFrom=FVector::ZeroVector, FlingTo=FVector::ZeroVector;
+    double FlingLeft=0, FlingTime=.13;
+    double HangWait=0, HangPass=1, HangPassTime=.2;
+    FQuat HangGripFrom=FQuat::Identity;
     // How freely it can climb on below a limb, from 0 to 1.
     double ClimbRoom=1, ClimbStuck=0, ClimbSide=0;
     FVector HaulFrom, HaulTo, HaulHold[2], HaulRest[4];
@@ -249,7 +352,7 @@ private:
     FVector FollowTarget(double Look,double Clearance) const;
     void StepAround(double Dt,double Turned);
     double OpenView(FVector From,FVector Back,double Full,double Margin,bool& Solid) const;
-    double Orbit=0, LookYaw=0;
+    double Orbit=0, LookYaw=0, Lowered=0;
     TArray<int32> Overhead;
     // The soil without its rocks or else the limb, how far rocks raise the
     // body, and what the body stands on.
@@ -285,7 +388,7 @@ private:
     {
         if (Western())
         {
-            if (Limb<2 && !OnGround && Climbing()) return FVector(-1,0,-20);
+            if (Limb<2 && !OnGround && (Climbing() || Hanging())) return FVector(-1,0,-20);
             const FName Pads[]={"knuckleL","knuckleR","soleL","soleR"};
             const FName Ends[]={"handL","handR","footL","footR"};
             return Bind[Id.FindChecked(Pads[Limb])]-Bind[Id.FindChecked(Ends[Limb])];

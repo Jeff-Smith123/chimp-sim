@@ -63,22 +63,24 @@ void APrimalPawn::GroundState(double Dt,bool OnGround)
     // Sit down only on ground that is fairly level and dry.
     const bool Seat=Western() && FootingSlope(Pos).Size()<.42 && Valley->River(Pos)<Pos.Z;
     const double Patience=ChimpIndex==2?4.5:6.5;
-    const double Wanted=Still>Patience && Seat?1.:0.;
-    Sit=FMath::Clamp(Sit+Dt*(Wanted>0.?.85:-1.9),0.,1.);
+    const bool Nesting=NestAt!=INDEX_NONE && NestSettled;
+    if (Nesting && NestStep!=INDEX_NONE) Still=FMath::Min(Still,Patience);
+    const double Wanted=((Still>Patience || Social.Sit) && !Social.Stand && Seat) || Nesting?1.:0.;
+    Sit=FMath::Clamp(Sit+Dt*(Wanted>0.?Nesting?1.25:.85:-1.9),0.,1.);
     // Now and then rise onto two legs first, for a look over the plants.
     if (Still<=0.) Curious=Chance(StepCount*3+ChimpIndex)<.45;
-    const double Tall=Curious && Seat && Still>.22*Patience && Still<.74*Patience?1.:0.;
+    const double Tall=Seat && NestAt==INDEX_NONE && !Social.Sit && (Social.Stand || (Curious && Still>.22*Patience && Still<.74*Patience))?1.:0.;
     Upright=FMath::Clamp(Upright+Dt*(Tall>0.?1.5:Quiet?-1.3:-2.6),0.,1.);
     // Once seated, scratch the other arm now and then.
     const double Seated=FMath::Max(0.,Still-Patience-2.4);
     const double Beat=FMath::Fmod(Seated,9.5);
     // An itchy arm, a yawn, then an itchy chest.
     const int Habit=int(Seated/9.5)%3;
-    const double Busy=Sit>=1.?FMath::SmoothStep(3.,3.7,Beat)*(1.-FMath::SmoothStep(6.1,6.9,Beat)):0.;
+    const double Busy=!Social.Sit && Sit>=1.?FMath::SmoothStep(3.,3.7,Beat)*(1.-FMath::SmoothStep(6.1,6.9,Beat)):0.;
     const double Settling=1.-FMath::Exp(-Dt*(Sit<1.?20.:9.));
     Scratch+=((Habit==1?0.:Busy)-Scratch)*Settling;
     if (Scratch<.02) ChestScratch=Habit==2?1.:0.;
-    const double Gape=Habit==1 && Sit>=1.?FMath::SmoothStep(3.,4.3,Beat)*(1.-FMath::SmoothStep(5.3,6.,Beat)):0.;
+    const double Gape=!Social.Sit && Habit==1 && Sit>=1.?FMath::SmoothStep(3.,4.3,Beat)*(1.-FMath::SmoothStep(5.3,6.,Beat)):0.;
     Yawn+=(Gape-Yawn)*Settling;
 }
 
@@ -170,7 +172,10 @@ APrimalPawn::FStep APrimalPawn::StepLimb(int I,double Dt,const FStride& Gait,FVe
             const double Stray=(Held-Track).Size2D();
             const int Diagonal=3-I;
             const bool Free=!Lifted || (Lifted==1 && !Planted[Diagonal]);
-            if (Overreach[I]>1.5 || (Free && (Stray>(Lifted?5.5:7.5) || Twisted>14.))) Leave=Early[I]=true;
+            // Off the edge of a limb after a landing beside its middle.
+            bool Edge=false;
+            if (LimbUnderfoot!=INDEX_NONE) { const auto On=Valley->OnLimb(LimbUnderfoot,Anchors[I]); Edge=On.Aside>.66*On.Radius+.5; }
+            if (Overreach[I]>1.5 || (Free && (Stray>(Lifted?5.5:7.5) || Twisted>14. || Edge))) Leave=Early[I]=true;
         }
         // Shuffle the feet forward one at a time while the hips come down.
         else if (!Front && Planted[5-I] && (Held-Track).Size2D()>5.) Leave=Early[I]=true;

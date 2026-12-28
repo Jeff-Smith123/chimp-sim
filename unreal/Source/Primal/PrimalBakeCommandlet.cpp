@@ -387,6 +387,61 @@ UStaticMesh* Mesh(FReader& R,FString Name,UMaterial* M,bool Plant=false,bool Riv
     return S;
 }
 
+// Wood and leaves from tools/nests.py as one mesh with two materials.
+UStaticMesh* NestMesh(FReader& R,FString Name,UMaterial* Wood,UMaterial* Leaves,bool Whole)
+{
+    UStaticMesh* S=Asset<UStaticMesh>(TEXT("Environment/SM_")+Name);
+    const FName Slots[]={TEXT("Wood"),TEXT("Leaves")};
+    S->GetStaticMaterials().Add(FStaticMaterial(Wood,Slots[0],Slots[0]));
+    S->GetStaticMaterials().Add(FStaticMaterial(Leaves,Slots[1],Slots[1]));
+    auto& Settings=S->AddSourceModel().BuildSettings;
+    // Only a mesh that stands still takes part in Nanite.
+    auto& Nanite=S->GetNaniteSettings();
+    Nanite.bEnabled=Whole;
+    Nanite.ShapePreservation=ENaniteShapePreservation::PreserveArea;
+    Settings.DistanceFieldResolutionScale=0;
+    Settings.bRecomputeNormals=false;
+    Settings.bRecomputeTangents=true;
+    Settings.bGenerateLightmapUVs=false;
+    Settings.bUseFullPrecisionUVs=true;
+    auto* MeshData=S->CreateMeshDescription(0);
+    FStaticMeshAttributes(*MeshData).Register();
+    FMeshDescriptionBuilder B;
+    B.SetMeshDescription(MeshData);
+    B.SetNumUVLayers(1);
+    int32 First=0;
+    for (const FName Slot:Slots)
+    {
+        const auto Pos=R.Read<float>(), Norm=R.Read<float>(), Color=R.Read<float>();
+        const auto Ind=R.Read<int32>();
+        const auto UV=R.Read<float>();
+        const auto Group=B.AppendPolygonGroup(Slot);
+        for (int32 I=0;I<Pos.Num();I+=3) B.AppendVertex(ReadVec(&Pos[I])*100);
+        for (int32 I=0;I<Ind.Num();I+=3)
+        {
+            FVertexInstanceID Corners[3];
+            for (int J=0;J<3;++J)
+            {
+                const int K=Ind[I+2-J];
+                Corners[J]=B.AppendInstance(FVertexID(First+K));
+                FVector N=ReadVec(&Norm[3*K]).GetSafeNormal();
+                if (N.IsZero()) N=FVector::UpVector;
+                FVector A,H;
+                N.FindBestAxisVectors(A,H);
+                B.SetInstanceTangentSpace(Corners[J],N,A,1);
+                B.SetInstanceColor(Corners[J],FVector4f(Color[K*4],Color[K*4+1],Color[K*4+2],Color[K*4+3]));
+                B.SetInstanceUV(Corners[J],FVector2D(UV[2*K],UV[2*K+1]));
+            }
+            B.AppendTriangle(Corners[0],Corners[1],Corners[2],Group);
+        }
+        First+=Pos.Num()/3;
+    }
+    S->CommitMeshDescription(0);
+    S->Build(false);
+    Save(S);
+    return S;
+}
+
 UTexture2D* ChimpMap(const TCHAR* Map, TextureCompressionSettings Format, const FString& Surface=TEXT(""))
 {
     FString Path=FPaths::ProjectDir()/TEXT("../assets")/FString::Printf(TEXT("chimp_%s.png"),Map);
@@ -1089,6 +1144,9 @@ void Populate(UWorld* World)
         Scans.Add(Key,ValleyMaterial(Key,Forest->Interaction));
     for (const TCHAR* Key:FigNames)
         Scans.Add(Key,ValleyMaterial(Key,Forest->Interaction));
+    TMap<FString,UMaterial*> Slender;
+    for (const TCHAR* Key:ScanNames)
+        if (IsTree(Key)) Slender.Add(Key,ValleyMaterial(Key,Forest->Interaction,true));
     auto Attach=[Forest](UStaticMeshComponent* C,UStaticMesh* S)
     {
         C->SetMobility(EComponentMobility::Static);
@@ -1188,8 +1246,32 @@ void Populate(UWorld* World)
                 Tree.Instance=Instance;
             }
         }
+        if (auto* Thin=Woody && !GroveLeaf?Slender.FindRef(Kind):nullptr)
+        {
+            // The camera looks through the wood of young trees on the ground.
+            TArray<FTransform> Young;
+            const double Full=S->GetBounds().BoxExtent.Z*2;
+            for (int J=Instances.Num()-1;J>=0;--J)
+            {
+                const FVector At=Instances[J].GetLocation();
+                if (Instances[J].GetScale3D().Z*Full>900 || At.Z>Forest->HeightAt(At)+80) continue;
+                Young.Add(Instances[J]);
+                Instances.RemoveAtSwap(J);
+            }
+            if (!Young.IsEmpty())
+            {
+                auto* Few=NewObject<UHierarchicalInstancedStaticMeshComponent>(Forest,*(Label+TEXT("_Young")),RF_Transactional);
+                Few->InstancingRandomSeed=C->InstancingRandomSeed+1;
+                Few->SetCullDistances(Range*3/4,Range);
+                Few->bAffectDistanceFieldLighting=C->bAffectDistanceFieldLighting;
+                Attach(Few,S);
+                Few->SetMaterial(0,Thin);
+                Few->AddInstances(Young,false);
+                UE_LOG(LogTemp,Display,TEXT("PRIMAL %s: %d young trees"),*Label,Young.Num());
+            }
+        }
         Attach(C,S);
-        C->AddInstances(Instances,false);
+        if (!Instances.IsEmpty()) C->AddInstances(Instances,false);
     }
     auto Flight=R.Read<float>();
     for (const auto& Tr:Forest->Trees) check(Forest->Boles.IsValidIndex(Tr.Profile));
@@ -1220,6 +1302,58 @@ void Populate(UWorld* World)
         Limb.Instance=FTransform(FMatrix(Axis(2),-Axis(0),Axis(1),Axis(3)*100));
         check(Forest->Trees.IsValidIndex(Limb.Tree) && Forest->Boughs.IsValidIndex(Limb.Bough));
     }
+    // Living branches for nests, see tools/nests.py.
+    for (int Kinds=R.Int(), K=0;K<Kinds;++K)
+    {
+        const FString Scan=R.Label();
+        const int Stock=R.Int();
+        for (int I=0;I<Stock;++I)
+        {
+            const float Long=R.Read<float>()[0]*100;
+            const int32 Id=Forest->Sprigs.AddDefaulted();
+            Forest->Sprigs[Id].Long=Long;
+            for (int J=0;J<3;++J)
+                Forest->Sprigs[Id].Spans.Add(NestMesh(R,FString::Printf(TEXT("Sprig_%02d_%d"),Id,J),
+                    Scans.FindChecked(Scan+TEXT("_branch")),Scans.FindChecked(Scan+TEXT("_leaves")),false));
+        }
+    }
+    TArray<UStaticMesh*> Groups;
+    for (int Kinds=R.Int(), K=0;K<Kinds;++K)
+    {
+        const FString Scan=R.Label();
+        auto* Twigs=Scans.FindChecked(Scan+TEXT("_branch"));
+        auto* Blades=Scans.FindChecked(Scan+TEXT("_leaves"));
+        Groups.Add(NestMesh(R,FString::Printf(TEXT("NestGrown_%d"),K),Twigs,Blades,true));
+        auto& Kind=Forest->NestKinds.AddDefaulted_GetRef();
+        for (int J=0;J<4;++J) Kind.Lining.Add(NestMesh(R,FString::Printf(TEXT("NestLining_%d_%d"),K,J),Twigs,Blades,false));
+        Kind.Sprigs=R.Read<int32>();
+        for (auto* Knots:{&Kind.Open,&Kind.Woven})
+        {
+            const auto Points=R.Read<float>();
+            for (int I=0;I<Points.Num();I+=3) Knots->Add(ReadVec(&Points[I])*100);
+        }
+        check(Kind.Sprigs.Num()==APrimalForest::NestBranches && Kind.Open.Num()==8*Kind.Sprigs.Num() && Kind.Woven.Num()==Kind.Open.Num());
+    }
+    const auto NestKind=R.Read<int32>();
+    const auto NestLimb=R.Read<int32>();
+    const auto NestFrame=R.Read<float>();
+    check(NestKind.Num()==NestLimb.Num() && NestFrame.Num()==NestKind.Num()*12);
+    for (int I=0;I<NestKind.Num();++I)
+    {
+        const float* P=&NestFrame[12*I];
+        auto Axis=[P](int A){ return V(P[A],P[4+A],P[8+A]); };
+        auto& Site=Forest->Nests.AddDefaulted_GetRef();
+        Site.Kind=NestKind[I];
+        Site.Limb=NestLimb[I];
+        Site.Frame=FTransform(FMatrix(Axis(2),-Axis(0),Axis(1),Axis(3)*100));
+        check(Groups.IsValidIndex(Site.Kind) && Forest->Limbs.IsValidIndex(Site.Limb));
+        auto* C=NewObject<UStaticMeshComponent>(Forest,*FString::Printf(TEXT("NestGrown_%03d"),I),RF_Transactional);
+        C->SetCullDistance(9000);
+        C->SetRelativeTransform(Site.Frame);
+        Attach(C,Groups[Site.Kind]);
+        Site.Grown=C;
+    }
+    UE_LOG(LogTemp,Display,TEXT("PRIMAL %d places for nests of %d kinds"),Forest->Nests.Num(),Forest->NestKinds.Num());
     Forest->IndexTrees();
     R.Finish();
     World->SpawnActor<APlayerStart>(Forest->Spawn+FVector(0,0,100),FRotator::ZeroRotator);
@@ -1322,7 +1456,11 @@ int32 UPrimalBakeCommandlet::Main(const FString& Params)
         for (const TCHAR* Key:{TEXT("ForestFloor"),TEXT("River"),TEXT("Bark"),TEXT("Branches"),
                                TEXT("Greenery"),TEXT("Undergrowth"),TEXT("Stone"),TEXT("Litter")})
             PrimalBake::ValleyMaterial(Key,Fields);
-        for (const TCHAR* Key:PrimalBake::ScanNames) PrimalBake::ValleyMaterial(Key,Fields);
+        for (const TCHAR* Key:PrimalBake::ScanNames)
+        {
+            PrimalBake::ValleyMaterial(Key,Fields);
+            if (PrimalBake::IsTree(Key)) PrimalBake::ValleyMaterial(Key,Fields,true);
+        }
         for (const TCHAR* Key:PrimalBake::LeafNames) PrimalBake::ValleyMaterial(Key,Fields);
         for (const TCHAR* Key:PrimalBake::FigNames) PrimalBake::ValleyMaterial(Key,Fields);
         PrimalBake::AirMaterial(false);

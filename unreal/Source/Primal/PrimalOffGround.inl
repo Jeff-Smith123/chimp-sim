@@ -63,7 +63,7 @@ void APrimalPawn::UpdateOffGround(double Dt)
 
     // Stand up where the water would reach the chest of an animal on all fours.
     const double Depth=(Valley->River(Pos)-Bare(Pos))/BodyScale;
-    const bool Afoot=Western() && !Swimming && !Climbing() && !Airborne();
+    const bool Afoot=Western() && !Swimming && !Climbing() && !Airborne() && !Hanging();
     const bool Deep=Afoot && S<260. && Depth>(Wading>.5?21.:27.);
     Wading=FMath::Clamp(Wading+Dt*(Deep?2.1:Afoot?-1.7:-5.),0.,1.);
 
@@ -145,9 +145,9 @@ void APrimalPawn::BlendEnds(int I,FVector& Wrist,FQuat& Grip)
         Wrist=FMath::Lerp(Wrist,Bark,Stay);
         Grip=FQuat::Slerp(Grip,Sole,Stay);
     }
-    else if (ClimbTransition>0. || SwimTransition>0.)
+    else if (ClimbTransition>0. || SwimTransition>0. || HangShift>0.)
     {
-        const double Left=FMath::Max(ClimbTransition,SwimTransition);
+        const double Left=FMath::Max(HangShift,FMath::Max(ClimbTransition,SwimTransition));
         FVector From=PreviousEnds[I].GetLocation();
         double Tuck=FMath::SmoothStep(0.,1.,Left);
         if (MountLeft>0.)
@@ -161,7 +161,7 @@ void APrimalPawn::BlendEnds(int I,FVector& Wrist,FQuat& Grip)
             Tuck=1.-FMath::SmoothStep(Leave,Land,Done);
         }
         // On the ground each limb steps down from where it was, see TouchDown().
-        const bool Grounded=!Climbing() && !Airborne() && Mode!=EPrimalMotion::Swim;
+        const bool Grounded=!Climbing() && !Airborne() && Mode!=EPrimalMotion::Swim && !Hanging();
         const FVector Pad=ContactPoint(I,true), Touch=Wrist+Grip.RotateVector(Pad);
         Grip=FQuat::Slerp(Grip,PreviousEnds[I].GetRotation(),Tuck);
         Wrist=Grounded?Touch-Grip.RotateVector(Pad):FMath::Lerp(Wrist,From,Tuck);
