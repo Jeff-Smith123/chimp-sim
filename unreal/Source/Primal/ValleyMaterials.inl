@@ -653,9 +653,9 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
                 TEXT("return Blade*Tint*lerp(hue,float3(1.06,.87,.91),saturate((Blade.r-Blade.g)*9.));");
             // Whole crowns vary less than single plants on the ground.
             // Even so, seen from above no two neighbours are the same
-            // green, and one in fifteen has a flush of young red leaves.
-            if (Tree) Color->Code=TEXT("float3 h=Age<.5?lerp(float3(.58,.84,.62),float3(.95,1.08,.68),Age*2.):lerp(float3(.95,1.08,.68),float3(1.40,1.32,.56),Age*2.-1.);")
-                TEXT("return Blade*Tint*lerp(h,float3(1.42,.92,.55),smoothstep(.93,.97,Age));");
+            // green, and one in thirty has a flush of young red leaves.
+            if (Tree) Color->Code=TEXT("float3 h=Age<.5?lerp(float3(.58,.84,.62),float3(.95,1.08,.68),Age*2.):lerp(float3(.95,1.08,.68),float3(1.12,1.17,.52),Age*2.-1.);")
+                TEXT("return Blade*Tint*lerp(h,float3(1.10,.80,.50),smoothstep(.955,.985,Age));");
         }
         // Feather the line of sight instead of carving a cylinder through every
         // spray. Keep the distant canopy mask and its shadow coverage intact.
@@ -804,6 +804,19 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
         // Metres along the two axes that lie flattest on the surface.
         const TCHAR* Facing=TEXT("float3 q=Point.xyz*.01,m=abs(N)+.10*sin(q*11.+q.yzx*17.);")
             TEXT("float2 p=m.z>.62?q.xy:(m.x>m.y?q.yz:q.xz);");
+        // Where the axis changes, the coordinates jump and the smallest mip
+        // would draw a line. Take the pixel's own size instead.
+        auto Steady=[&](UMaterialExpressionTextureSample* S,float Repeat){
+            S->MipValueMode=TMVM_Derivative;
+            for (int I=0;I<2;++I)
+            {
+                UMaterialExpression* Step=I?(UMaterialExpression*)Node<UMaterialExpressionDDY>(M,-1700,TY):Node<UMaterialExpressionDDX>(M,-1700,TY);
+                (I?Cast<UMaterialExpressionDDY>(Step)->Value:Cast<UMaterialExpressionDDX>(Step)->Value).Connect(0,Point);
+                auto* Size=Code(-1500,TY,*FString::Printf(I?TEXT("return float2(0.,length(Step)*%.4f);"):TEXT("return float2(length(Step)*%.4f,0.);"),Repeat*.01f),CMOT_Float2);
+                Input(Size,"Step",Step);
+                (I?S->CoordinatesDY:S->CoordinatesDX).Connect(0,Size);
+            }
+        };
         if (Solid || Fallen)
         {
             // The floor's own leaf litter, laid on along the axis that the
@@ -813,6 +826,7 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
             Input(DuffUV,"Point",Point);
             Input(DuffUV,"N",Node<UMaterialExpressionVertexNormalWS>(M,-1600,3300));
             Duff=Map(TEXT("forest_leaves_03"),DuffUV);
+            Steady(Duff,.51f);
             Duff->SamplerSource=SSM_Wrap_WorldGroupSettings;
         }
         if (Solid)
@@ -821,6 +835,7 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
             Input(MossUV,"Point",Point);
             Input(MossUV,"N",Node<UMaterialExpressionVertexNormalWS>(M,-1600,3500));
             Cushion=Map(TEXT("moss_wood"),MossUV);
+            Steady(Cushion,.83f);
             Cushion->SamplerSource=SSM_Wrap_WorldGroupSettings;
         }
         // Where two solid surfaces meet, soil gathers and moss starts. The

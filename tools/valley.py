@@ -724,7 +724,7 @@ def build():
                 grove.place(asset,part,variant,x[some],y[some]-sink*s,z[some],yaw,s,lean,towards,stretch=r(.8,1.2,len(s)))
     # Keep tree variation independent of changes to ground scatter.
     tree_rng=np.random.default_rng(seed+22)
-    axes,bark={},{}
+    axes,bores,bark={},{},{}
     for small in [True,False]:
         group=np.flatnonzero((every_tree[:,4]<10)==small)
         for idx,part in enumerate(np.array_split(tree_rng.permutation(group),4 if small else 10)):
@@ -741,8 +741,9 @@ def build():
             canopy.crowns(grove,rows,small,idx,centre,5. if small else 20.,seed)
             for i,row in zip(np.searchsorted(kept,part),rows):
                 axes[i]=lambda level,m=row[:12].reshape(3,4),c=centre: m[:,:3]@c((level-m[1,3])/m[1,1])+m[:,3]
+                bores[i]=lambda level,m=row,r=every_tree[kept[i],3]: r*np.interp((level-m[7])/m[5]*(4. if small else 1.),*canopy.girth)
                 bark[i]=canopy.species[small][idx][1]
-    shapes,limbs=boughs.grow(Model,lambda kind,mesh,rows:models.append((kind,mesh,rows)),grove,trees,giant[kept],axes,bark,seed,floor_at)
+    shapes,limbs=boughs.grow(Model,lambda kind,mesh,rows:models.append((kind,mesh,rows)),grove,trees,giant[kept],axes,bores,bark,seed,floor_at)
     # Preserve the 1337 valley's understory beneath the new trees.
     if seed==1337:
         rng.bit_generator.state=dict(bit_generator='PCG64',has_uint32=1,uinteger=4162517771,

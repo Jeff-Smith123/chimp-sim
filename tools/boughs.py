@@ -28,6 +28,15 @@ shapes = 3    # limbs of each kind
 reach = 10.   # length of a limb before scaling
 girth = .36   # radius of a limb where it leaves the trunk
 stations = 25 # points in the centre line that the game gets
+collar = .45  # the limb is thickest here, where it comes out of the bark
+swell = 1.55  # and this many times its own girth
+
+
+def flare(along, surface, most, fade):
+    """How much a branch widens where it leaves the wood that carries it. It
+    starts slender deep inside, so that its open end can never show."""
+    inside = .5+(most-.5)*np.sin(np.clip(along/surface, 0, 1)*np.pi/2)
+    return np.where(along < surface, inside, 1+(most-1)*np.exp(-(along-surface)/fade))
 
 
 def thin(trees, home, always=()):
@@ -109,8 +118,9 @@ def wander(rng, count, size):
     return make_interp_spline(knots, values, k=3)
 
 
-def bark_tube(m, path, radius, rng, kind, colour=.9, ribs=1., rows=None, sides=30, moss=0.):
-    """A sweep with folds, knots and an uneven outline. `path` may be coarse."""
+def bark_tube(m, path, radius, rng, kind, colour=.9, ribs=1., rows=None, sides=30, moss=0., buried=0.):
+    """A sweep with folds, knots and an uneven outline. `path` may be coarse.
+    Its first `buried` metres lie inside the wood that carries it."""
     at = np.r_[0, np.linalg.norm(np.diff(path, axis=0), axis=1).cumsum()]
     length = at[-1]
     rows = rows or max(12, int(length*9))
@@ -161,7 +171,7 @@ def bark_tube(m, path, radius, rng, kind, colour=.9, ribs=1., rows=None, sides=3
     # The folds hold dirt. The underside is damp and dark.
     shade = colour*np.clip(.90+2.2*shape+.10*n[:, :, 1], .45, 1.06)
     # Dark in the crotch where it leaves the wood that carries it.
-    shade = shade*np.clip(.55+z/.9, 0, 1)
+    shade = shade*np.clip(.55+(z-buried)/.9, .55, 1)
     m.grid(pts, n, uv, np.stack([shade, shade*.985, shade*.96, np.full_like(shade, kind/(kinds-1))], 2))
     return p, r
 
@@ -175,9 +185,9 @@ class Bough:
         self.kind, self.wood, self.tips = kind, Model(), []
         # Leaves the trunk at some 35 degrees, levels off, then sags a little
         # under its own weight before the end turns to the light.
-        t = np.linspace(0, 1, 21)
+        t = np.r_[0, .02, .045, .06, .08, .11, .15, np.linspace(.2, 1, 17)]
         lift = u(1.0, 1.7)
-        rise = lift*(1-np.exp(-4.2*t))-.55*np.sin(np.pi*np.clip((t-.25)/.75, 0, 1))*u(.5, 1.3)+.95*np.clip((t-.80)/.2, 0, 1)**2
+        rise = lift*(1-np.exp(-4.2*t))-.45*np.sin(np.pi*np.clip((t-.25)/.75, 0, 1))*u(.4, 1.1)+.40*np.clip((t-.75)/.25, 0, 1)**2
         sway, heave = wander(rng, 7, .27), wander(rng, 8, .09)
         path = np.stack([sway(t), rise+heave(t), t*reach], 1)
         # Every fork takes wood with it, so the limb steps down past each.
@@ -185,9 +195,9 @@ class Bough:
         size = girth*(1.-.40*t**1.2)
         for f in forks: size = size*(1-.10/(1+np.exp(-(t-f)*60)))
         # It widens into the trunk, more above and below than sideways.
-        size = size*(1+1.05*np.exp(-t*reach/.70))
+        size = size*flare(t*reach, collar, swell, .95)
         size[-3:] *= [.95, .86, .80]
-        self.path, self.radius = bark_tube(self.wood, path, size, rng, kind, sides=84, rows=260, moss=1.)
+        self.path, self.radius = bark_tube(self.wood, path, size, rng, kind, sides=84, rows=260, moss=1., buried=collar)
         self.tips.append((self.path[-6], normalize(self.path[-6]-self.path[-30]), self.radius[-7]))
         hand = 1 if u() < .5 else -1
         for j, f in enumerate(forks):
@@ -197,18 +207,21 @@ class Bough:
             ahead = normalize(self.path[i+4]-self.path[i-4])
             away = normalize(np.cross(up, ahead))*hand
             long = u(2.1, 3.7)
-            q = np.linspace(0, 1, 9)[:, None]
+            surface = self.radius[i]*1.2
+            q = np.r_[0, np.array([.5, 1, 1.5, 2.2])*surface/long, np.linspace(.35, 1, 7)][:, None]
             start = normalize(ahead*u(.8, 1.2)+away*u(.75, 1.1)+up*u(.25, .6))
             line = root+start*q*long+up*(q**2)*long*u(.10, .34)+away*np.sin(q*np.pi)*u(-.16, .16)
-            width = thick*(1-.42*q[:, 0])*(1+.55*np.exp(-q[:, 0]*long/.24))
-            p, r = bark_tube(self.wood, line, width, rng, kind, sides=36, rows=64, moss=.6)
+            width = thick*(1-.42*q[:, 0])*flare(q[:, 0]*long, surface, 1.42, .22)
+            p, r = bark_tube(self.wood, line, width, rng, kind, sides=36, rows=64, moss=.6, buried=surface)
             self.tips.append((p[-6], normalize(p[-6]-p[-14]), r[-7]))
-            # Bare twigs and stubs, some of them dead.
-            for _ in range(2):
-                k = int(rng.integers(len(p)//4, len(p)*3//4))
-                way = normalize(rng.normal(size=3)*[1, .6, 1]+up*.5)
-                h = np.linspace(0, 1, 6)[:, None]
-                bark_tube(self.wood, p[k]+way*h*u(.4, 1.1)+up*h*h*u(-.1, .3), r[k]*.30*(1-.8*h[:, 0]), rng, kind, sides=9, rows=14)
+            # The short stub of a branch that broke off long ago.
+            k = int(rng.integers(len(p)//3, len(p)*3//4))
+            along = normalize(p[k+2]-p[k-2])
+            way = rng.normal(size=3)
+            way = normalize(normalize(way-along*(way@along))+along*.5)
+            h = np.linspace(0, 1, 5)
+            bark_tube(self.wood, p[k]+way*h[:, None]*r[k]*u(1.5, 2.1), r[k]*np.array([.50, .46, .36, .31, .29])*u(.7, 1.1),
+                      rng, kind, sides=12, rows=18)
         # Seats for ferns and moss gardens: on top, off the middle.
         self.seats = []
         for _ in range(9):
@@ -237,10 +250,11 @@ def matrix(yaw, pitch, scale):
 foliage = [('tree_small_02', .080, 1.9), ('jacaranda_tree', .66, .36), ('island_tree_01', .26, .92), ('jacaranda_tree', .66, .36)]
 
 
-def grow(Model, add, grove, trees, giant, axes, bark, seed, ground):
+def grow(Model, add, grove, trees, giant, axes, bores, bark, seed, ground):
     """Place the limbs with foliage, ferns and lianas.
 
-    `axes[i](height)` is the middle of trunk i and `bark[i]` its kind of bark.
+    `axes[i](height)` is the middle of trunk i, `bores[i](height)` its radius
+    and `bark[i]` its kind of bark.
     Returns the shapes and one row per limb: tree, shape and transform.
     """
     rng = np.random.default_rng(seed+40404)
@@ -255,19 +269,28 @@ def grow(Model, add, grove, trees, giant, axes, bark, seed, ground):
         x, base, z, r, h, _ = trees[tree]
         # Leave the trunk below the height of the target, by the limb's own rise.
         span = np.hypot(target[0]-x, target[2]-z)
-        chord = bough.chord()
-        root = target[1]-chord[1]*span/reach*u(.75, 1.15)
-        root = np.clip(root, base+5.5, base+h*1.02)
+        chord, wide = bough.chord(), span/reach
+        bias = u(.75, 1.15)
+        for _ in range(3):
+            # Never wider at its collar than the trunk is at that height.
+            root = np.clip(target[1]-chord[1]*wide*bias, base+5.5, base+h*1.02)
+            bore = bores[tree](root)
+            wide = min(span/reach*1.25, 1.15, .97*bore/(girth*swell))
         middle = axes[tree](root)
-        way = np.arctan2(target[0]-middle[0], target[2]-middle[2])
-        start = middle+radial(way)*r*.62
-        ahead = target-start
-        flat = np.hypot(ahead[0], ahead[2])
-        scale = np.linalg.norm(ahead)/np.linalg.norm(chord)
-        pitch = np.arctan2(ahead[1], flat)-np.arctan2(chord[1], np.hypot(chord[0], chord[2]))
-        m = matrix(way-np.arctan2(chord[0], chord[2]), pitch, scale)
+        way = radial(np.arctan2(target[0]-middle[0], target[2]-middle[2]))
+        # The collar sits on the bark. Length and thickness scale apart, so
+        # that a long limb on a slim tree stays slim.
+        start, long = middle, span/reach
+        for _ in range(3):
+            start = middle+way*(bore*.93-collar*long*.86)
+            ahead = target-start
+            far = np.linalg.norm(ahead)
+            long = np.sqrt(max(far**2-(wide*np.hypot(*chord[:2]))**2, .1))/chord[2]
+        size = np.array([wide, wide, long])
+        local = chord*size
+        pitch = np.arcsin(ahead[1]/far)-np.arcsin(local[1]/far)
+        m = matrix(np.arctan2(ahead[0], ahead[2])-np.arctan2(local[0], local[2]), pitch, size)
         placed[kind, shape].append((tree, np.column_stack([m, start])))
-        return scale
 
     for a, b, level in links(trees, giant, rng):
         A, B = trees[a], trees[b]
@@ -277,7 +300,7 @@ def grow(Model, add, grove, trees, giant, axes, bark, seed, ground):
         # Neither limb always wins. Their ends pass side by side.
         share = np.clip(gap*u(.42, .58), 4.5, 14.5)
         meet = np.array([A[0], level, A[2]])+ahead*share
-        over, apart = u(.5, 1.3), u(.32, .62)*(1 if u() < .5 else -1)
+        over, apart = u(.5, 1.3), u(.50, .85)*(1 if u() < .5 else -1)
         limb(a, meet+ahead*over+side*apart+up*u(-.2, .2))
         limb(b, meet-ahead*over-side*apart+up*u(-.2, .2))
 
@@ -291,7 +314,7 @@ def grow(Model, add, grove, trees, giant, axes, bark, seed, ground):
         add('bough', bough.wood, rows)
         scale = np.linalg.norm(m[:, :, 0], axis=1)
         for j, (p, d, r) in enumerate(bough.tips):
-            tips.append((kind, j, m[:, :, :3]@p+m[:, :, 3], (m[:, :, :3]@d)/scale[:, None], r*scale))
+            tips.append((kind, j, m[:, :, :3]@p+m[:, :, 3], normalize(m[:, :, :3]@d), r*scale))
         for p, out in bough.seats:
             seats.append(np.column_stack([m[:, :, :3]@p+m[:, :, 3], (m[:, :, :3]@out)/scale[:, None], scale]))
         for (tree, _), t in zip(entries, m): rows_out.append((tree, kind*shapes+shape, t))
@@ -300,7 +323,7 @@ def grow(Model, add, grove, trees, giant, axes, bark, seed, ground):
         n = len(p)
         size = np.minimum(r/cut*1.02, most)*u(.90, 1.08, n)
         size = np.maximum(size, most*.45)
-        tilt = np.arccos(np.clip(d[:, 1], -1, 1))*u(.66, .92, n)
+        tilt = np.arccos(np.clip(d[:, 1], -1, 1))*u(.70, .90, n)
         grove.tree(asset, *p.T, u(0, tau, n), size, tilt, np.arctan2(d[:, 0], d[:, 2]), crown=True)
     gardens(grove, np.vstack(seats), rng)
     lianas(Model, add, models, rows_out, rng, ground)

@@ -91,7 +91,8 @@ def surface_roots(m,angles,lengths,base,colour,rng):
             runner(m,arm,low,wide[k-1]*(.12+.68*(1-q)),colour,phase+1.7*j+1.)
 
 # Thickness of a trunk along its twenty clear metres and into the crown.
-girth=([-1,0,1,2.5,6,11,16,19,21.5,23.65,25.84],
+# It closes soon above the crown's own trunk, so that no bare spire stands up.
+girth=([-1,0,1,2.5,6,11,16,19,21.5,22.7,23.6],
        [1.4,1.19,1.07,1.,.989,.98,.965,.938,.72,.42,.06])
 
 def bole(mesh,h,base,centre,colour,idx,small):
@@ -99,7 +100,7 @@ def bole(mesh,h,base,centre,colour,idx,small):
     Keep ridges shallow where a climbing chimp rests against the trunk.
     """
     count=14 if small else 32
-    y=np.array([-.95,0,.21,.46,.82,1.4,2.2,3.1,4.55,6.6,8.2,10.,12.7,15.,17.3,19.2,20.65,21.7,22.8,23.9,25.84])
+    y=np.array([-.95,0,.21,.46,.82,1.4,2.2,3.1,4.55,6.6,8.2,10.,12.7,15.,17.3,19.2,20.65,21.6,22.3,23.,23.6])
     f=np.interp(y,*girth)
     a=np.linspace(0,tau,count+1)[None,:]
     t=y[:,None]
@@ -279,7 +280,7 @@ def crowns(grove,rows,small,idx,centre,h,seed):
     scale=np.minimum(scale,.92*radius/cut)
     level=np.interp(-scale*cut/radius,-np.array(girth[1][3:]),girth[0][3:])
     # Start inside the trunk, so that the joint shows no edge.
-    level=np.minimum(level,24.6)-.35
+    level=np.minimum(level,23.)-.35
     axis=np.array([centre(y*h/20.) for y in level])
     yaw=np.arctan2(rows[:,2],rows[:,0])
     x=rows[:,3]+rows[:,0]*axis[:,0]+rows[:,2]*axis[:,2]

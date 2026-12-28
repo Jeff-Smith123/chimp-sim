@@ -165,7 +165,7 @@ void APrimalForest::IndexTrees()
     {
         const auto& L=Limbs[I];
         if (!Boughs.IsValidIndex(L.Bough)) continue;
-        const double Size=L.Instance.GetScale3D().X;
+        const double Size=L.Instance.GetScale3D().Y;
         for (const auto& Q:Boughs[L.Bough].Line)
         {
             const FVector W=L.Instance.TransformPosition(FVector(Q.X,Q.Y,Q.Z));

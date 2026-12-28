@@ -49,6 +49,8 @@ UPrimalBakeCommandlet::UPrimalBakeCommandlet()
 #include "ImageUtils.h"
 #include "ImageCore.h"
 #include "Materials/MaterialExpressionCustom.h"
+#include "Materials/MaterialExpressionDDX.h"
+#include "Materials/MaterialExpressionDDY.h"
 #include "Materials/MaterialExpressionTextureCoordinate.h"
 #include "Materials/MaterialExpressionTime.h"
 #include "Materials/MaterialExpressionSceneTexture.h"
