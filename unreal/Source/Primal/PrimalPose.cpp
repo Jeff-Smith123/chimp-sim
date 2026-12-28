@@ -697,7 +697,7 @@ void APrimalPawn::Animate(double Dt,double Travel)
                 const FVector Root=Pose[Base].GetLocation();
                 const FVector Axis=FVector::UpVector^Arm.GetSafeNormal2D();
                 const double Length=FMath::Max(4.,Arm.Size2D());
-                double LiftOff,Touch;
+                double LiftOff,Touch,Drop=.25;
                 if (Tree>=0)
                 {
                     LiftOff=12.*Holds[I].Reach;
@@ -709,7 +709,12 @@ void APrimalPawn::Animate(double Dt,double Travel)
                     const FVector Offset=Bind[Joint(I,TEXT("sole"))]-Bind[Ball];
                     const FVector Centre=Actor.TransformPosition(Pose[Ball].TransformPosition(Offset));
                     LiftOff=FMath::Max(0.,(Centre.Z-Valley->HeightAt(Centre))/BodyScale);
-                    Touch=Ground*(1.-FMath::SmoothStep(.15,4.,LiftOff));
+                    // A standing chimp rests every toe on the soil, also where
+                    // the ground falls away under the ball of the foot.
+                    const double Still=1.-FMath::SmoothStep(4.,38.,Speed.Size2D());
+                    Touch=Ground*(1.-FMath::SmoothStep(.15+4.*Still,4.+5.*Still,LiftOff));
+                    LiftOff*=1.-Still;
+                    Drop+=.45*Still;
                 }
                 if (Touch<=0.) continue;
                 double Flex=0.;
@@ -723,7 +728,7 @@ void APrimalPawn::Animate(double Dt,double Travel)
                         Gap=Relative.Size2D()-Valley->BarkRadius(Tree,Relative.GetSafeNormal2D(),Pt.Z);
                     }
                     else Gap=Pt.Z-Valley->HeightAt(Pt);
-                    Flex=FMath::Clamp(Flex+(Gap/BodyScale-LiftOff)/Length,-.25,.25);
+                    Flex=FMath::Clamp(Flex+(Gap/BodyScale-LiftOff)/Length,-.25,Drop);
                 }
                 const FQuat Q=Sole*FQuat(Axis,Flex*Touch);
                 Child(Base,Q);

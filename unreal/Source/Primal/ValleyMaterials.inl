@@ -517,7 +517,18 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
         D->Roughness.Connect(0,Cuticle);
         D->Specular.UseConstant=true;
         D->Specular.Constant=Alive?.28f:.18f;
-        if (Alive)
+        if (!Alive)
+        {
+            // Dry leaves are thin. Against the light they glow a dull amber.
+            M->SetShadingModel(MSM_TwoSidedFoliage);
+            auto* Light=Code(-100,880,TEXT("return Leaf*float3(.92,.50,.19)*(1.-.45*Veins.g)*(1.-.5*Damp);"));
+            Input(Light,"Leaf",Color);
+            Input(Light,"Veins",Grain);
+            Input(Light,"Damp",Tint,4);
+            Through=Light;
+            D->SubsurfaceColor.Connect(0,Light);
+        }
+        else
         {
             M->SetShadingModel(MSM_TwoSidedFoliage);
             auto* Light=Code(-100,880,TEXT("return Leaf*float3(.88,1.02,.38)*(1.-.52*Veins.g);"));
@@ -696,21 +707,25 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
         Land->SamplerSource=SSM_Clamp_WorldGroupSettings;
         UMaterialExpressionTextureSample* Duff=nullptr;
         UMaterialExpressionTextureSample* Cushion=nullptr;
+        // Metres along the two axes that lie flattest on the surface.
+        const TCHAR* Facing=TEXT("float3 q=Point.xyz*.01,m=abs(N)+.10*sin(q*11.+q.yzx*17.);")
+            TEXT("float2 p=m.z>.62?q.xy:(m.x>m.y?q.yz:q.xz);");
         if (Solid || Fallen)
         {
-            // The floor's own leaf litter. Height shears the coordinates,
-            // so that it does not smear down a vertical face.
-            auto* DuffUV=Code(-1400,3300,
-                TEXT("float2 p=Point.xy*.01+Point.z*float2(.0043,.0061);return float2(p.x*.47+p.y*.19,p.y*.47-p.x*.19);"),CMOT_Float2);
+            // The floor's own leaf litter, laid on along the axis that the
+            // surface faces most. A ragged border hides where that changes.
+            auto* DuffUV=Code(-1400,3300,*(FString(Facing)+
+                TEXT("return float2(p.x*.47+p.y*.19,p.y*.47-p.x*.19);")),CMOT_Float2);
             Input(DuffUV,"Point",Point);
+            Input(DuffUV,"N",Node<UMaterialExpressionVertexNormalWS>(M,-1600,3300));
             Duff=Map(TEXT("forest_leaves_03"),DuffUV);
             Duff->SamplerSource=SSM_Wrap_WorldGroupSettings;
         }
         if (Solid)
         {
-            auto* MossUV=Code(-1400,3500,
-                TEXT("float2 p=Point.xy*.01+Point.z*float2(.0057,-.0048);return p*.83;"),CMOT_Float2);
+            auto* MossUV=Code(-1400,3500,*(FString(Facing)+TEXT("return p*.83;")),CMOT_Float2);
             Input(MossUV,"Point",Point);
+            Input(MossUV,"N",Node<UMaterialExpressionVertexNormalWS>(M,-1600,3500));
             Cushion=Map(TEXT("moss_wood"),MossUV);
             Cushion->SamplerSource=SSM_Wrap_WorldGroupSettings;
         }
@@ -729,7 +744,7 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
             // faces the sky and climbs the foot of a trunk on damp ground.
             const float Splash=Bark?24.f:Twig?9.f:SolidScan?13.f:10.f;
             const float Climb=Bark?.62f:0.f;
-            const float Growth=Twig?.15f:Bark?.62f:Name==TEXT("dry_branches_medium_01")?.35f:.85f;
+            const float Growth=Twig?.15f:Bark?.52f:Name==TEXT("dry_branches_medium_01")?.35f:.85f;
             Cover=Code(-560,3100,*(FString(Height)+FString::Printf(
                 TEXT("const float Splash=%.2f,Climb=%.2f,Growth=%.2f;"),Splash,Climb,Growth)+
                 TEXT("float leaf=saturate(Duff.g*4.)-.4;float dry=1.-Wet;")
@@ -738,7 +753,7 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
                 TEXT("float damp=smoothstep(.34,.68,Land.b);float tuft=saturate(Cushion.g*5.)-.5;")
                 TEXT("float torn=sin(p.x*2.7+1.9*sin(p.y*1.9))*sin(p.y*3.1+1.4*sin(p.x*2.2))+.5*rough;")
                 TEXT("float up=smoothstep(.42,.98,.86*N.z+.62*tuft+.17*torn);")
-                TEXT("float foot=Climb*damp*(1.-smoothstep(20.,175.,above-34.*rough))*smoothstep(-.32,.22,tuft);")
+                TEXT("float foot=Climb*damp*(1.-smoothstep(20.,175.,above-34.*rough))*smoothstep(-.32,.22,tuft)*smoothstep(-.15,.55,torn+.9*tuft);")
                 TEXT("float moss=Growth*saturate(up*(.16+.84*damp)+foot+.55*crease*smoothstep(-.3,.25,tuft))*(1.-.75*Wet);")
                 TEXT("moss*=lerp(.22,1.,smoothstep(-.40,.28,tuft+.12*torn));")
                 TEXT("return float3(soil*dry*inside*.93,moss,lerp(1.,lerp(.42,1.,smoothstep(-4.,Splash*.9,above)),inside)*(1.-.3*crease));")));
@@ -785,7 +800,7 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
         // around one middle value.
         const float Mid=Plant?.078f:.060f;
         const float Pull=Form?.12f:Ground?.30f:Plant?.48f:Bark?.42f:.52f;
-        const float Flat=Form?.10f:Ground?.16f:Plant?.34f:Bark?.12f:.38f;
+        const float Flat=Form?.10f:Ground?.16f:Plant?.34f:Bark?.12f:SolidScan || Rock?.14f:.30f;
         FString Shared=FString::Printf(TEXT("const float Mid=%.3f,Pull=%.2f,Flat=%.2f;"),Mid,Pull,Flat);
         Shared+=TEXT("float3 c=max(Albedo,0.);float green=")+FString(Plant?TEXT("saturate(.4+5.*(c.g-c.r)/(c.g+c.r+.001))"):Solid?TEXT("Cover.g"):TEXT("0."))+TEXT(";");
         if (Rain) Shared+=Solid?TEXT("c*=lerp(1.,.58,Rain);"):Fallen?TEXT("c*=lerp(1.,.62,Rain);"):TEXT("c*=lerp(1.,.88,Rain);");
@@ -794,7 +809,7 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
         if (Plant) Shared+=Tree?TEXT("c*=.9;"):TEXT("c*=.72;");
         // Shoots and sticks are bare young bark, still darker than a leaf.
         if (Twig) Shared+=TEXT("c*=.66;");
-        if (Solid) Shared+=TEXT("c=lerp(c,Cushion*float3(.36,.46,.25),Cover.g);");
+        if (Solid) Shared+=TEXT("c=lerp(c,Cushion*float3(.35,.41,.22),Cover.g);");
         if (Duff) Shared+=TEXT("float3 duff=Duff*1.18;duff=lerp(dot(duff,float3(.33,.45,.22)).xxx,duff,.62)*float3(.60,.57,.53);c=lerp(c,duff,Cover.r);");
         else if (Cover) Shared+=TEXT("c=lerp(c,float3(.066,.052,.034),Cover.r);");
         Shared+=TEXT("float L=max(dot(c,float3(.2126,.7152,.0722)),.0015);")
