@@ -1479,7 +1479,8 @@ void APrimalPawn::CaptureReview()
     // Capture full cycles, including the change of gait and braking.
     // Ground movement in one take, at 30 frames a second: stand, stroll, walk,
     // canter, stop, turn back, gallop, jump, stop, then sit down to rest.
-    // -OnGround=0, 1 or 2 picks the animal; -FrontView films along the path.
+    // -OnGround=0, 1 or 2 picks the animal; -FrontView films along the path,
+    // -PlayView keeps the camera of the game.
     int OnGroundReel=0;
     if (FParse::Value(FCommandLine::Get(),TEXT("OnGround="),OnGroundReel))
     {
@@ -1501,6 +1502,7 @@ void APrimalPawn::CaptureReview()
         if (F>=0) Advance(1./60,Stick,(Out && F>=255) || (Back && F>=450),F==525);
         Camera(1./60);
         const bool FrontView=FParse::Param(FCommandLine::Get(),TEXT("FrontView"));
+        const bool PlayView=FParse::Param(FCommandLine::Get(),TEXT("PlayView"));
         // Close enough to stay inside the line of trunks beside the path.
         FVector At=Pos+(FrontView?FVector(330,60,70):FVector(20,235,60))*(1.+.3*Upright)*BodyScale;
         FVector Target=Pos+FVector(0,0,50+38*Upright)*BodyScale;
@@ -1512,10 +1514,13 @@ void APrimalPawn::CaptureReview()
             Target.Z-=Height*.2;
         }
         At.Z=FMath::Max(At.Z,Valley->HeightAt(At)+25.);
-        View->SetWorldLocationAndRotation(At,(Target-At).Rotation());
-        View->FieldOfView=FrontView?55:72;
+        if (!PlayView)
+        {
+            View->SetWorldLocationAndRotation(At,(Target-At).Rotation());
+            View->FieldOfView=FrontView?55:72;
+        }
         if (F>=0 && F<Length && F%2==0)
-            Picture(FString::Printf(TEXT("OnGround%d%s_%04d.png"),OnGroundReel,FrontView?TEXT("Front"):TEXT("Side"),F/2),false,false);
+            Picture(FString::Printf(TEXT("OnGround%d%s_%04d.png"),OnGroundReel,PlayView?TEXT("Play"):FrontView?TEXT("Front"):TEXT("Side"),F/2),false,false);
         if (F==Length+1)
         {
             UE_LOG(LogTemp,Display,TEXT("PRIMAL REVIEW failures=%d"),Failures);
