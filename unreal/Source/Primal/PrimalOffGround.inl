@@ -124,7 +124,7 @@ double APrimalPawn::BreathingLift() const
         if (const int* Nose=Id.Find(N))
         {
             const FVector Tip=GetActorTransform().TransformPosition(Pose[Head].TransformPosition(Bind[*Nose]-Bind[Head]));
-            Rise=FMath::Max(Rise,(Valley->River(Tip)-Tip.Z)/BodyScale+8.5);
+            Rise=FMath::Max(Rise,(Valley->River(Tip)-Tip.Z)/BodyScale+6.);
         }
     return FMath::Min(Rise,45.);
 }
