@@ -82,7 +82,10 @@ void APrimalPawn::ClimbContacts(double Dt)
             H.FromEnd=ClimbSign<0.;
             H.Locked=false;
         }
-        const double Lead=Span*((T<Duty || H.FromEnd?0.:1.)+Duty*.5-T);
+        // A limb that is between holds when the body arrives starts at the end
+        // of its last hold. Going straight back down would otherwise lock it
+        // at the top of a reach that it never made.
+        const double Lead=!WasClimbing && T>=Duty?-.5*Duty*Span:Span*((T<Duty || H.FromEnd?0.:1.)+Duty*.5-T);
         const double Lane=Side*(Hand?29.:22.)*BodyScale+Lead*ClimbAxis.Y;
         const double Level=(Hand?162.+3.*Down:45.)*BodyScale+Lead*ClimbAxis.X;
         FVector Target,Normal;
@@ -172,7 +175,8 @@ void APrimalPawn::Animate(double Dt,double Travel)
         ClimbTransition=Climbing() && ClimbBlend>=.999?0.:1.;
     }
     if (Climbing()) ClimbContacts(Dt);
-    else ClimbPower=0.;
+    // Keep the pull of the last hold until the body has left the trunk.
+    else if (ClimbBlend<.001) ClimbPower=0.;
     WasClimbing=Climbing();
     ClimbTransition=FMath::Max(0.,ClimbTransition-Dt*(Climbing()?(MountLeft>0?1./MountTime:4.6):Airborne()?6.5:3.7));
     ClimbBlend=FMath::Lerp(Climbing()?1.:0.,StartBlend,FMath::SmoothStep(0.,1.,ClimbTransition));
