@@ -14,6 +14,10 @@ void APrimalPawn::ResetPlayer()
     ClimbAxis=ClimbTravel=FVector2D::ZeroVector;
     WasClimbing=false;
     ClimbPhase=ClimbPower=ClimbTransition=0;
+    MountLeft=Jolt=JoltSpeed=Cling=FreeArm=PushOff=Effort=0;
+    SwimTransition=SwimDrive=Ashore=ShakePower=0;
+    ShakeTime=ShakeLength;
+    WasSwimming=ShakeDue=false;
     Fly=Tired=false;
     Speed=Outward=FVector::ZeroVector;
     Tree=-1;
@@ -31,8 +35,31 @@ void APrimalPawn::ResetPlayer()
     Camera(1);
 }
 
+// Spring from the ground, or out of a jump, onto the trunk just chosen. A
+// running start carries the body further up.
+void APrimalPawn::Mount(bool Run)
+{
+    const auto& T=Valley->Trees[Tree];
+    const double Pace=FMath::SmoothStep(165.,520.,Speed.Size2D());
+    MountTime=MountLeft=FMath::Lerp(.30,.36,Pace);
+    MountRise=FMath::Clamp((32.+(Run?46.:20.)*Pace)*BodyScale+.09*FMath::Max(0.,Lift),0.,FMath::Max(0.,T.Base.Z+T.Height-Pos.Z-20.));
+    MountZ=Pos.Z;
+    MountGap=(Pos-T.Base).Size2D();
+    const FTransform Actor=GetActorTransform();
+    MountFeet[0]=Actor.TransformPosition(Pose[Id.FindChecked(TEXT("footL"))].GetLocation());
+    MountFeet[1]=Actor.TransformPosition(Pose[Id.FindChecked(TEXT("footR"))].GetLocation());
+    JoltSpeed=0;
+}
+
 void APrimalPawn::Release(double Up)
 {
+    // Both feet drive off the bark before they leave it.
+    if (Mode==EMove::Climb)
+    {
+        PushOff=1;
+        for (int I=0;I<2;++I) PushPoint[I]=Holds[I+2].Point;
+    }
+    MountLeft=0;
     Mode=EMove::Jump;
     Tree=-1;
     Cooldown=.43;
@@ -90,7 +117,7 @@ void APrimalPawn::Advance(double Dt,FVector Stick,bool Run,bool Jump)
             Outward=Gap/D;
             Best=D;
         }
-        if (Tree>=0) { Mode=EMove::Climb; Speed=FVector::ZeroVector; Lift=0; }
+        if (Tree>=0) { Mount(Run); Mode=EMove::Climb; Speed=FVector::ZeroVector; Lift=0; }
     }
     if (Mode==EMove::Rock && (Slope<.84 || Tired)) { Mode=EMove::Idle; Cooldown=.35; }
     if (!Airborne() && Mode!=EMove::Swim && Tree<0 && Slope>1.19 &&
@@ -100,14 +127,26 @@ void APrimalPawn::Advance(double Dt,FVector Stick,bool Run,bool Jump)
         const auto& T=Valley->Trees[Tree];
         double R=T.Radius+35*BodyScale;
         const bool Fast=Run && !Tired;
-        const double Step=Dt*BodyScale*(Tired?.58:1);
-        double Up=Stick.X*(Fast?220:144)*Step, Across=Stick.Y*(Fast?150:132)*Step;
+        const bool Mounting=MountLeft>0;
+        // Each pull of an arm speeds the body up, and it slows in between.
+        const double Pulse=1+.26*ClimbPower*FMath::Sin(4*PI*(ClimbPhase-.13));
+        const double Step=Mounting?0:Dt*BodyScale*(Tired?.58:1);
+        double Up=Stick.X*(Fast?220:144)*Step*Pulse, Across=Stick.Y*(Fast?150:132)*Step;
         Outward=Outward.RotateAngleAxis(-FMath::RadiansToDegrees(Across/R),FVector::UpVector);
-        Pos=T.Base+Outward*FMath::Lerp((Start-T.Base).Size2D(),R,Blend(16));
+        double Gap=FMath::Lerp((Start-T.Base).Size2D(),R,Blend(16)), Rise=Start.Z+Up;
+        if (Mounting)
+        {
+            MountLeft=FMath::Max(0.,MountLeft-Dt);
+            const double Leap=1-MountLeft/MountTime;
+            Gap=FMath::Lerp(MountGap,R,FMath::SmoothStep(0.,1.,Leap));
+            Rise=MountZ+MountRise*(1-FMath::Square(1-Leap));
+            if (MountLeft<=0) JoltSpeed-=85+.8*MountRise/BodyScale;
+        }
+        Pos=T.Base+Outward*Gap;
         double Floor=Valley->HeightAt(Pos);
-        Pos.Z=FMath::Max(Start.Z+Up,Floor);
+        Pos.Z=FMath::Max(Rise,Floor);
         Turn(-Outward,24);
-        ClimbTravel=FVector2D(Pos.Z-Start.Z,Across*T.Radius/R);
+        ClimbTravel=Mounting?FVector2D::ZeroVector:FVector2D(Pos.Z-Start.Z,Across*T.Radius/R);
         Energy-=Dt*(Stick.IsZero()?.015:Fast?.1:.065);
         if (Jump) Release(320);
         else if (Pos.Z>=T.Base.Z+T.Height) { Release(400); Speed=Outward*180; }
@@ -131,7 +170,8 @@ void APrimalPawn::Advance(double Dt,FVector Stick,bool Run,bool Jump)
     {
         if (Mode==EMove::Swim)
         {
-            Speed=FMath::Lerp(Speed,Wish*250,Blend(2.4));
+            // Glide between strokes. Each arm pulls once in a cycle.
+            Speed=FMath::Lerp(Speed,Wish*(250*(1+.24*FMath::Sin(4*PI*(Phase-.02)))),Blend(2.4));
             // Sample under the chest as well as the pelvis. On the rising
             // side of a wave or sloped section of river the face reaches
             // higher water before the root of the skeleton does.
@@ -175,7 +215,7 @@ void APrimalPawn::Advance(double Dt,FVector Stick,bool Run,bool Jump)
             double D=Gap.Size(), R=T.Radius+32*BodyScale;
             if (D<R) Pos+=Gap.GetSafeNormal()*(R-D);
         }
-        if (Airborne() || Mode==EMove::Swim) { if (Speed.Size()>12) Turn(Speed,12); }
+        if (Airborne() || Mode==EMove::Swim) { if (Speed.Size()>12) Turn(Speed,Mode==EMove::Swim?3.6:12); }
         else if (!Wish.IsZero() || Speed.Size()>12)
         {
             const double Away=FMath::FindDeltaAngleDegrees(Heading,(Wish.IsZero()?Speed:Wish).Rotation().Yaw);

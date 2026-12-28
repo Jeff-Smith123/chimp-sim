@@ -130,6 +130,21 @@ private:
     void Advance(double Dt,FVector Stick,bool Run,bool Jump);
     void Animate(double Dt,double Travel);
     void ClimbContacts(double Dt);
+    // Climbing, swimming and the changes between them. See PrimalOffGround.inl.
+    void UpdateOffGround(double Dt);
+    void Mount(bool Run);
+    void KeepEnds();
+    void BlendEnds(int Limb,FVector& Wrist,FQuat& Grip);
+    FVector SwimStroke(int Limb,double Cycle,FVector Root,FQuat& Grip) const;
+    double HoldHeight() const;
+    double BreathingLift() const;
+    double Shake(double Lag) const;
+    static constexpr double ShakeLength=1.35;
+    double MountLeft=0, MountTime=.3, MountRise=0, MountZ=0, MountGap=0;
+    double Jolt=0, JoltSpeed=0, Cling=0, FreeArm=0, PushOff=0, Effort=0;
+    double SwimTransition=0, SwimDrive=0, Ashore=0, ShakeTime=ShakeLength, ShakePower=0;
+    bool WasSwimming=false, ShakeDue=false;
+    FVector MountFeet[2], PushPoint[2];
     void Camera(double Dt);
     void WaterTrail();
     void ResetCoat();

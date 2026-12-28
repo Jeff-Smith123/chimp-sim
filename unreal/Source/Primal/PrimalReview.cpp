@@ -308,6 +308,27 @@ void APrimalPawn::RunChecks()
         const double BeforeFast=Pos.Z;
         Step(36,W,true);
         Test(Tree>=0 && Pos.Z-BeforeFast>120.*BodyScale,TEXT("fast climb"));
+        // Leap onto the trunk. The body has to rise as it closes in, without
+        // a jump of any hand or foot from one frame to the next.
+        ResetPlayer();
+        for (int I=0;I<330 && Tree<0;++I) Step(1,W);
+        const double Foot=Pos.Z;
+        double Leap=0,Quickest=0;
+        for (int I=0;I<24;++I)
+        {
+            FVector Before[4];
+            for (int J=0;J<4;++J) Before[J]=PadWorld(J);
+            Step(1);
+            Leap=FMath::Max(Leap,Pos.Z-Foot);
+            for (int J=0;J<4;++J) Quickest=FMath::Max(Quickest,FVector::Distance(Before[J],PadWorld(J)));
+        }
+        UE_LOG(LogTemp,Display,TEXT("PRIMAL mount rise=%.1f quickest=%.1f scale=%.2f"),Leap,Quickest,BodyScale);
+        Test(Tree>=0 && Leap>22.*BodyScale && Quickest<28.,TEXT("leap onto a trunk"));
+        // Rest with one arm free, then climb on from the same holds.
+        Step(300);
+        const bool Rested=FreeArm>.95 && Holds[0].Locked;
+        Step(30,W);
+        Test(Tree>=0 && Rested && FreeArm==0.,TEXT("rest on a trunk"));
     }
     ResetPlayer();
     Step(45,W);
@@ -377,6 +398,24 @@ void APrimalPawn::RunChecks()
     }
     Step(40);
     Test(Mode==M::Swim,TEXT("swim"));
+    if (Western())
+    {
+        double Lowest=1.e6;
+        auto Breathe=[&](int N,FVector Input)
+        {
+            for (int I=0;I<N && Mode==M::Swim;++I)
+            {
+                Step(1,Input);
+                const FVector Tip=GetActorTransform().TransformPosition(Pose[Id.FindChecked(TEXT("l_nose"))].GetLocation());
+                Lowest=FMath::Min(Lowest,Tip.Z-Valley->River(Tip));
+            }
+        };
+        Breathe(90,FVector::ZeroVector);
+        Breathe(30,-W);
+        Breathe(30,W);
+        UE_LOG(LogTemp,Display,TEXT("PRIMAL swim nostrils=%.2f cm"),Lowest);
+        Test(Lowest>1.,TEXT("nostrils above the water"));
+    }
     if (Western())
         Test(Moisture[0]>.5f || Moisture[3]>.5f || Moisture[6]>.5f || Moisture[9]>.5f,
             TEXT("limbs get wet in deep water"));
@@ -956,6 +995,46 @@ void APrimalPawn::CaptureReview()
         if (F==271)
         {
             if (Tree<0) ++Failures;
+            UE_LOG(LogTemp,Display,TEXT("PRIMAL REVIEW failures=%d"),Failures);
+            FPlatformMisc::RequestExitWithStatus(false,Failures?1:0);
+        }
+        return;
+    }
+    // Everything away from the ground in one take, at 30 frames a second:
+    // leap, climb, rest, circle, climb down, push off, then the river and the
+    // shake on the bank. -OffGround=0, 1 or 2 picks the animal.
+    int OffGround=0;
+    if (FParse::Value(FCommandLine::Get(),TEXT("OffGround="),OffGround))
+    {
+        constexpr int Climb=720, Length=1370;
+        const int F=Frame-21;
+        if (Frame==1)
+        {
+            if (!SelectChimp(OffGround)) { FPlatformMisc::RequestExitWithStatus(false,1); return; }
+            ResetPlayer();
+            Clock=0;
+            for (int J=0;J<215;++J) Advance(1./60,FVector::ForwardVector,false,false);
+        }
+        if (F==Climb) ResetPlayer();
+        const int G=F-Climb;
+        FVector Stick=FVector::ZeroVector;
+        if (F>=0 && F<Climb)
+            Stick=F<200?FVector::ForwardVector:F<470?FVector::ZeroVector:F<540?FVector::RightVector:
+                F<600?-FVector::ForwardVector:FVector::ZeroVector;
+        else if (G>=0) Stick=FVector::ForwardVector*(G<40?0.:G<205?-1.:G<275?0.:G<430?1.:0.);
+        if (F>=0) Advance(1./60,Stick,false,F==615);
+        Camera(1./60);
+        // Side view on the trunk, then across the water from the far bank side.
+        const double Angle=G<0?FMath::DegreesToRadians(Heading+FMath::Lerp(105.,140.,FMath::SmoothStep(0.,300.,double(F)))):.44;
+        const double Away=(G<0?430.:400.)*BodyScale;
+        if (F<=0 || G==0) Focus=Pos;
+        FVector At=Focus+FVector(Away*FMath::Cos(Angle),Away*FMath::Sin(Angle),(G<0?35.:75.)*BodyScale);
+        At.Z=FMath::Max(At.Z,FMath::Max(Valley->HeightAt(At),Valley->River(At))+25.);
+        View->SetWorldLocationAndRotation(At,(Focus-At).Rotation());
+        View->FieldOfView=55;
+        if (F>=0 && F<Length && F%2==0) Picture(FString::Printf(TEXT("OffGround%d_%04d.png"),OffGround,F/2),false,false);
+        if (F==Length+1)
+        {
             UE_LOG(LogTemp,Display,TEXT("PRIMAL REVIEW failures=%d"),Failures);
             FPlatformMisc::RequestExitWithStatus(false,Failures?1:0);
         }

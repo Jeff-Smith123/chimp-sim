@@ -141,7 +141,7 @@ APrimalPawn::FStep APrimalPawn::StepLimb(int I,double Dt,const FStride& Gait,FVe
     {
         // Finish with the gait cycle, but never leave a limb hanging when
         // the animal slows down, and never throw it forward in an instant.
-        double Rate=1./(Gait.Moving?.21:.27), Phase=T;
+        double Rate=1./(Gait.Moving?.21:.27), Due=T;
         if (Gait.Moving && !Early[I] && T>=Gait.Duty*.9 && T>=LastCycle[I] && Gait.Advance>0.)
         {
             Rate=FMath::Max(1./.45*(1.-Gait.Stance),(1.-Swing[I])*Gait.Advance/(Dt*FMath::Max(.001,1.-T+Gait.Advance)));
@@ -154,9 +154,9 @@ APrimalPawn::FStep APrimalPawn::StepLimb(int I,double Dt,const FStride& Gait,FVe
         if (Gait.Moving)
         {
             // Where the pad belongs at the moment it lands.
-            if (Early[I]) Phase=FMath::Min(T+Left*Gait.Advance/FMath::Max(Dt,.0001),Gait.Duty);
-            else if (T>=Gait.Duty) Phase=0.;
-            Ahead=Pace*Left/BodyScale+Gait.Travel*(Gait.Duty*.5-Phase);
+            if (Early[I]) Due=FMath::Min(T+Left*Gait.Advance/FMath::Max(Dt,.0001),Gait.Duty);
+            else if (T>=Gait.Duty) Due=0.;
+            Ahead=Pace*Left/BodyScale+Gait.Travel*(Gait.Duty*.5-Due);
         }
         FVector Next=Place(Track+Gait.Forward*Ahead);
         // Steer a limb that is already on its way instead of redirecting it at once.
@@ -196,10 +196,10 @@ APrimalPawn::FStep APrimalPawn::StepLimb(int I,double Dt,const FStride& Gait,FVe
     // Roll over the knuckles, flex the wrist in recovery and
     // peel the heel away before the toe pad leaves the ground.
     const double Support=!Planted[I]?1.:Gait.Moving && !Waiting[I]?FMath::Min(T/Gait.Duty,1.):.5;
-    const double Recovery=Planted[I]?0.:Swing[I];
+    const double Aloft=Planted[I]?0.:Swing[I];
     const double Ease=1.-FMath::Exp(-Dt*34.);
-    RollOff[I]+=(FMath::SmoothStep(.62,1.,Support)*(1.-FMath::SmoothStep(0.,.55,Recovery))-RollOff[I])*Ease;
-    const double Land=Planted[I]?1.-FMath::SmoothStep(0.,.35,Support):FMath::SmoothStep(.6,1.,Recovery);
+    RollOff[I]+=(FMath::SmoothStep(.62,1.,Support)*(1.-FMath::SmoothStep(0.,.55,Aloft))-RollOff[I])*Ease;
+    const double Land=Planted[I]?1.-FMath::SmoothStep(0.,.35,Support):FMath::SmoothStep(.6,1.,Aloft);
     Touching[I]+=(Land-Touching[I])*Ease;
     return Out;
 }
