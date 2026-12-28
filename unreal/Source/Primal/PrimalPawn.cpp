@@ -681,8 +681,10 @@ void APrimalPawn::Tick(float Dt)
     if (Menu) { TickMenu(PC,Dt); return; }
     if (Press(EKeys::T) || Press(EKeys::Gamepad_FaceButton_Top) && !Photo || Press(EKeys::Gamepad_RightShoulder) && Photo) { SetLook((LookIndex+1)%FPrimalLook::Count); SaveSettings(); }
     const double Turn=.01*UI.MouseSpeed, Rise=UI.InvertMouse?-Turn:Turn;
+    // Pushing the stick up raises the camera, which is what players expect of
+    // it here. The mouse keeps its own direction and its own setting.
     // Fine near the centre and quick at the edge, in degrees for this frame.
-    const FVector2D Glide=Gamepad.Look*Gamepad.Look.Size()*(.01*UI.StickSpeed*FMath::Min(.1f,Dt))*FVector2D(190,UI.InvertMouse?-120:120);
+    const FVector2D Glide=Gamepad.Look*Gamepad.Look.Size()*(.01*UI.StickSpeed*FMath::Min(.1f,Dt))*FVector2D(190,UI.InvertStick?120:-120);
     if (Press(EKeys::F6) || Press(EKeys::Gamepad_Special_Left) || Photo && Press(EKeys::Gamepad_FaceButton_Right)) { TogglePhoto(); return; }
     if (Photo)
     {
