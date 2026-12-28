@@ -11,6 +11,7 @@
 
 APrimalPawn::APrimalPawn(){} void APrimalPawn::BeginPlay(){} void APrimalPawn::EndPlay(const EEndPlayReason::Type){} void APrimalPawn::Tick(float){}
 void APrimalPawn::CalcCamera(float,FMinimalViewInfo&){} void APrimalPawn::SetupPlayerInputComponent(UInputComponent*){} void APrimalHUD::DrawHUD(){}
+void APrimalPawn::ShowMuscles(){} void APrimalPawn::DressMuscles(){}
 APrimalForest::APrimalForest(){} void APrimalPawn::ToggleMenu(){ Menu=!Menu; }
 // Only the parts of the follow camera that feed back into the controls.
 void APrimalPawn::Camera(double Dt)
@@ -184,11 +185,12 @@ USkeletalMesh* LoadChimp(const std::string& Name)
 }
 
 #include "Film.inl"
+#include "Flesh.inl"
 
 int main(int Argc,char** Argv)
 {
     Root=Argv[1]; const std::string What=Argv[2];
-    if (What=="film") LogFile=stderr;
+    if (What=="film" || What=="flesh") LogFile=stderr;
     const char* Level=getenv("LEVEL");
     auto* Forest=LoadForest(Level?Level:Root+"/tests/valley/scene.bin");
     auto Spawn=[&](int Which)
@@ -197,6 +199,8 @@ int main(int Argc,char** Argv)
         P->Review=true; check(P->SelectChimp(Which)); P->ResetPlayer(); return P;
     };
     if (What=="film") return Film(Spawn(atoi(Argv[3])),Argv[4],Argv[5]);
+    if (What=="flesh") return Flesh(Spawn(atoi(Argv[3])),Argv[4],Argv[5]);
+    if (What=="muscles"){ int Bad=0; for (int I=0;I<3;++I) Bad+=FleshCheck(Spawn(I)); std::printf("%d failed\n",Bad); return Bad!=0; }
     if (What=="measure"){ for (int I=0;I<3;++I) Measure(Spawn(I)); return 0; }
     if (What=="trace") return Trace(Spawn(atoi(Argv[3])),Argv[4]);
     int Failures=0;

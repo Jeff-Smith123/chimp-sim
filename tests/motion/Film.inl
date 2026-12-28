@@ -99,6 +99,7 @@ static const std::map<std::string,std::vector<FBeat>>& Scenes()
         {"turn",{{20,O,0,0},{90,W,0,0},{90,D,0,0},{90,W*-1,0,0},{60,O,0,0}}},
         {"runturn",{{20,O,0,0},{90,W,1,0},{60,D,1,0},{60,W*-1,1,0},{60,O,0,0}}},
         {"jump",{{40,O,0,0},{1,O,0,1},{90,O,0,0},{70,W,1,0},{1,W,1,1},{90,W,1,0},{60,O,0,0}}},
+        {"climb",{{200,W,0,0},{120,O,0,0},{70,D,0,0},{60,W*-1,0,0},{120,O,0,0}}}, {"swim",{{40,O,0,0},{165,W*-1,0,0},{70,O,0,0},{155,W,0,0},{120,O,0,0}}},
         {"canopy",{{1200,W,0,0}}}, {"swing",{{1200,W,0,0}}}, {"drop",{{160,O,0,0}}}, {"haul",{{220,W,0,0},{60,O,0,0}}}, {"haulfar",{{220,W,0,0},{60,O,0,0}}}};
     return All;
 }
@@ -120,8 +121,13 @@ static void Play(APrimalPawn* P,const std::string& Scene,const std::function<voi
         for (int I=0;I<1200;++I) { P->StepSwingRoute(I); P->Camera(1./60); Each(I); }
         return;
     }
-    P->Pos=FVector(8700,6750,0); P->Pos.Z=P->Valley->HeightAt(P->Pos); for (bool& B:P->Planted) B=false;
-    for (int I=0;I<30;++I) P->Advance(1./60,FVector(),false,false);
+    // From the start of the game, 215 steps ahead stands a trunk, and the river lies behind.
+    if (Scene=="climb") for (int I=0;I<215;++I) P->Advance(1./60,FVector(1,0,0),false,false);
+    else if (Scene!="swim")
+    {
+        P->Pos=FVector(8700,6750,0); P->Pos.Z=P->Valley->HeightAt(P->Pos); for (bool& B:P->Planted) B=false;
+        for (int I=0;I<30;++I) P->Advance(1./60,FVector(),false,false);
+    }
     if (Scene=="drop"){ P->Pos.Z+=350; P->Mode=EPrimalMotion::Fall; }
     if (Scene.substr(0,4)=="haul")
     {
