@@ -96,7 +96,7 @@ UTexture2D* ValleyTexture(FString Name,bool Normal=false)
     }
     // Most materials place these maps in world space. The streamer cannot
     // tell their size on screen and would leave some of them blurred, so the
-    // forest keeps every map loaded. That takes about 400 MB.
+    // forest keeps every map loaded. That takes about half a gigabyte.
     T->NeverStream=true;
     T->LODGroup=Normal?TEXTUREGROUP_WorldNormalMap:TEXTUREGROUP_World;
     T->PostEditChange();
