@@ -145,11 +145,19 @@ struct FVector4 { double X,Y,Z,W; FVector4(double x=0,double y=0,double z=0,doub
 struct FIntPoint
 {
     int X=0,Y=0; FIntPoint(){} FIntPoint(int x,int y):X(x),Y(y){}
+    static const FIntPoint ZeroValue;
     bool operator==(const FIntPoint& b) const { return X==b.X&&Y==b.Y; }
     bool operator!=(const FIntPoint& b) const { return !(*this==b); }
     bool operator<(const FIntPoint& b) const { return X<b.X||(X==b.X&&Y<b.Y); }
     FIntPoint operator+(const FIntPoint& b) const { return {X+b.X,Y+b.Y}; }
 };
+
+inline const FIntPoint FIntPoint::ZeroValue;
+enum EForceInit { ForceInit };
+struct FBox2D { FBox2D(){} explicit FBox2D(EForceInit){} };
+template<class T> struct TSharedPtr { T* Object=nullptr; };
+namespace EEndPlayReason { enum Type { Quit }; }
+using FVector4f=FVector4;
 
 struct FQuat
 {
@@ -259,6 +267,8 @@ template<class T> struct TArray : std::vector<T>
     int Num() const { return int(B::size()); }
     int Add(const T& v){ B::push_back(v); return Num()-1; }
     int AddDefaulted(){ B::emplace_back(); return Num()-1; }
+    T& AddDefaulted_GetRef(){ B::emplace_back(); return B::back(); }
+    int AddUnique(const T& v){ for (int i=0;i<Num();++i) if ((*this)[i]==v) return i; return Add(v); }
     void Append(const TArray& o){ B::insert(B::end(),o.begin(),o.end()); }
     void Reset(){ B::clear(); } void Empty(){ B::clear(); } bool IsEmpty() const { return B::empty(); }
     void Init(const T& v,int n){ B::assign(n,v); } void SetNum(int n){ B::resize(n); }
@@ -325,7 +335,7 @@ public:
     FVector GetActorForwardVector() const { return Actor.Q.RotateVector(FVector::ForwardVector); }
     void SetActorLocationAndRotation(FVector p,FRotator r){ Actor.P=p; Actor.Q=r.Quaternion(); }
     void SetActorScale3D(FVector s){ Actor.S=s; }
-    virtual void BeginPlay(){} virtual void Tick(float){}
+    virtual void BeginPlay(){} virtual void Tick(float){} virtual void EndPlay(const EEndPlayReason::Type){}
 };
 class APawn : public AActor { public: virtual void SetupPlayerInputComponent(UInputComponent*){} };
 class AGameModeBase : public AActor {}; class AHUD : public AActor { public: virtual void DrawHUD(){} };

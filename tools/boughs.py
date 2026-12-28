@@ -61,7 +61,7 @@ def thin(trees, home, always=()):
 
 def links(trees, giant, rng):
     """Pairs of giants with the height at which their limbs meet."""
-    ids = np.flatnonzero(giant)
+    ids, everyone = np.flatnonzero(giant), trees[:, [0, 2]]
     xz = trees[ids][:, [0, 2]]
     mesh = Delaunay(xz)
     pairs = np.unique(np.sort(np.vstack([mesh.simplices[:, [a, b]] for a, b in ((0, 1), (1, 2), (0, 2))]), 1), axis=0)
@@ -76,6 +76,11 @@ def links(trees, giant, rng):
         low = max(A[1], B[1])+8.5
         high = min(A[1]+A[4], B[1]+B[4])-.6
         if high < low: continue
+        # A trunk between them would stand in the way of whoever walks there.
+        t = np.clip((everyone-A[[0, 2]])@(B-A)[[0, 2]]/gap**2, 0, 1)
+        off = np.linalg.norm(A[[0, 2]]+t[:, None]*(B-A)[[0, 2]]-everyone, axis=1)-trees[:, 3]
+        off[[ids[a], ids[b]]] = 9
+        if off[trees[:, 1]+trees[:, 4] > low].min(initial=9) < 1.7: continue
         heading = np.arctan2(*(xz[b]-xz[a]))
         best, prefer = None, rng.choice([1., 4.5, 9.], p=[.45, .3, .25])
         for level in rng.uniform(low, high, 14):

@@ -75,18 +75,11 @@ public:
         double Top=0; // of the bark straight above or below the point
         explicit operator bool() const { return Limb!=INDEX_NONE; }
     };
-    // The limb that the player stands on, or INDEX_NONE for the soil. While
-    // it is set, HeightAt and Gradient follow the top of its bark, so that
-    // every gait and landing works there as it does on the ground.
-    int32 Perched=INDEX_NONE;
     FPerch OnLimb(int32 Limb,FVector P) const;
     // The highest limb under a point, with its top between two heights.
     FPerch LimbUnder(FVector P,double Lowest,double Highest,double Margin=0) const;
     // Limbs with any part closer than Range, seen from above.
     void LimbsNear(FVector P,double Range,TArray<int32>& Out) const;
-    // Pulls a point in from the air beside the limb that carries the player.
-    FVector Narrow(FVector P,double Share=.62) const;
-    double SoilAt(FVector P) const;
     double HeightAt(FVector P) const;
     double River(FVector P) const;
     double BarkRadius(int32 Tree,FVector Outward,double WorldZ) const;

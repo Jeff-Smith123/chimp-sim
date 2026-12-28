@@ -19,17 +19,9 @@ static double HeightOnGrid(FVector P,const TArray<float>& Heights)
     return Heights[I+258]*(U+V-1) + Heights[I+1]*(1-V) + Heights[I+257]*(1-U);
 }
 
-double APrimalForest::SoilAt(FVector P) const
-{
-    return HeightOnGrid(P,Heights);
-}
-
 double APrimalForest::HeightAt(FVector P) const
 {
-    const double Soil=SoilAt(P);
-    if (Perched==INDEX_NONE) return Soil;
-    const FPerch On=OnLimb(Perched,P);
-    return On && On.Aside<On.Radius*1.05?FMath::Max(Soil,On.Top):Soil;
+    return HeightOnGrid(P,Heights);
 }
 
 APrimalForest::FPerch APrimalForest::OnLimb(int32 Limb,FVector P) const
@@ -86,16 +78,6 @@ APrimalForest::FPerch APrimalForest::LimbUnder(FVector P,double Lowest,double Hi
             if (On && On.Aside<=On.Radius+Margin && On.Top>=Lowest && On.Top<=Highest && (!Best || On.Top>Best.Top)) Best=On;
         }
     return Best;
-}
-
-FVector APrimalForest::Narrow(FVector P,double Share) const
-{
-    if (Perched==INDEX_NONE) return P;
-    const FPerch On=OnLimb(Perched,P);
-    const double Most=On.Radius*Share;
-    if (!On || On.Aside<=Most) return P;
-    const FVector In=On.Middle+(P-On.Middle).GetSafeNormal2D()*Most;
-    return FVector(In.X,In.Y,P.Z);
 }
 
 double APrimalForest::River(FVector P) const

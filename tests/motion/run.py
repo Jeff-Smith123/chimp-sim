@@ -1,6 +1,7 @@
 """Run the game's movement and animation code without Unreal.
 
     python tests/motion/run.py                          the RunChecks() tests, three chimps
+    python tests/motion/run.py limbs                    only the checks of walking on limbs
     python tests/motion/run.py measure                  sliding, sinking and jumps in the pose
     python tests/motion/run.py trace 0 walk             the state of every limb, frame by frame
     python tests/motion/run.py film 0 walk side out.mp4 a plain preview film
@@ -8,7 +9,8 @@
 
 Needs g++ or clang++ and zlib, plus ffmpeg for films. It compiles the real
 PrimalMotion.cpp, PrimalPose.cpp and PrimalForest.cpp against Unreal.h, a small
-stand-in for the engine's maths. It does not replace a build and ReviewCharacters
+stand-in for the engine's maths. LEVEL=path/to/scene.bin picks another level,
+such as a fresh one from tools/valley.py. It does not replace a build and ReviewCharacters
 in Unreal, and its films show neither fur nor materials.
 """
 from pathlib import Path
@@ -40,7 +42,8 @@ def build():
     # The packages that exist here are the three rigs in tests/characters.
     text = re.sub(r'USkeletalMesh\* Mesh=.*?;', 'USkeletalMesh* Mesh=LoadChimp(FString(Names[Choice]).substr(11));', text, flags=re.S)
     text = re.sub(r'const FString Path=.*?;', '', text)
-    text += function('RunChecks', (src/'PrimalReview.cpp').read_text())
+    review = (src/'PrimalReview.cpp').read_text()
+    text += function('RunChecks', review)+function('RunLimbChecks', review)
     (stubs/'Extracted.inl').write_text('USkeletalMesh* LoadChimp(const std::string& Name);\n'+text)
     # The forest's own constructor makes engine objects.
     forest = (src/'PrimalForest.cpp').read_text()
@@ -64,7 +67,7 @@ def build():
 if __name__ == '__main__':
     args = sys.argv[1:] or ['checks']
     exe = build()
-    if args[0] in ('checks', 'measure'):
+    if args[0] in ('checks', 'measure', 'limbs'):
         sys.exit(subprocess.run([exe, root, args[0]]).returncode)
     if args[0] == 'trace':
         sys.exit(subprocess.run([exe, root, *args]).returncode)

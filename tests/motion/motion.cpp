@@ -9,7 +9,7 @@
 #undef private
 #include "Extracted.inl"
 
-APrimalPawn::APrimalPawn(){} void APrimalPawn::BeginPlay(){} void APrimalPawn::Tick(float){}
+APrimalPawn::APrimalPawn(){} void APrimalPawn::BeginPlay(){} void APrimalPawn::EndPlay(const EEndPlayReason::Type){} void APrimalPawn::Tick(float){}
 void APrimalPawn::SetupPlayerInputComponent(UInputComponent*){} void APrimalHUD::DrawHUD(){}
 APrimalForest::APrimalForest(){} void APrimalPawn::ToggleMenu(){ Menu=!Menu; }
 // Only the parts of the follow camera that feed back into the controls.
@@ -34,6 +34,41 @@ struct FReader
     template<class T> std::vector<T> Read(){ int N=Int(); std::vector<T> O(N/sizeof(T)); memcpy(O.data(),B.data()+C,N); C+=N; return O; }
     std::string Label(){ auto S=Read<char>(); return std::string(S.begin(),S.end()); }
 };
+
+// The committed level is older than the canopy. Give it two limbs whose ends
+// pass each other.
+static void GrowPair(APrimalForest* F)
+{
+    auto& Line=F->Boughs.AddDefaulted_GetRef().Line;
+    for (int I=0;I<25;++I)
+    {
+        const double U=I/24.;
+        Line.Add(FVector4(1000*U,30*std::sin(5*U),150*(1-std::exp(-4*U)),34*(1+.7*std::exp(-24*U))*(1-.6*U)));
+    }
+    // The first tall trunk with twenty clear metres on one side.
+    for (int N=0;N<F->Trees.Num();++N) for (int D=0;D<16;++D)
+    {
+        const auto& T=F->Trees[N];
+        const double Angle=D*PI/8;
+        const FVector X(std::cos(Angle),std::sin(Angle),0), Y(-X.Y,X.X,0), Base=T.Base+FVector(0,0,900);
+        bool Clear=T.Height>1800 && T.Radius>60;
+        for (auto& O:F->Trees)
+        {
+            const FVector Gap=O.Base-T.Base;
+            if (&O!=&T && (Gap|X)>-300 && (Gap|X)<2300 && std::abs(Gap|Y)<O.Radius+170) Clear=false;
+        }
+        if (!Clear) continue;
+        for (int I=0;I<2;++I)
+        {
+            const double S=I?-1:1;
+            FPrimalLimb L; L.Tree=N; L.Bough=0;
+            L.Instance=FTransform(FMatrix(X*S,Y*S,FVector(0,0,1),I?Base+X*1900+Y*60+FVector(0,0,20):Base));
+            F->Limbs.Add(L);
+        }
+        return;
+    }
+    check(false);
+}
 
 static APrimalForest* LoadForest(const std::string& Path)
 {
@@ -78,6 +113,23 @@ static APrimalForest* LoadForest(const std::string& Path)
         }
     }
     auto Fl=R.Read<float>(); for (size_t I=0;I<Fl.size();I+=3) F->Flight.Add(V(&Fl[I])*100);
+    if (R.C<R.B.size())
+    {
+        // Same frames as Populate() in PrimalBakeCommandlet.cpp.
+        for (int N=R.Int();N--;)
+        {
+            auto Q=R.Read<float>(); auto& Line=F->Boughs.AddDefaulted_GetRef().Line;
+            for (size_t I=0;I<Q.size();I+=4) Line.Add(FVector4(Q[I+2]*100,-Q[I]*100,Q[I+1]*100,Q[I+3]*100));
+        }
+        auto Owner=R.Read<int32>(), Shape=R.Read<int32>(); auto M=R.Read<float>();
+        for (size_t I=0;I<Owner.size();++I)
+        {
+            const float* Q=&M[12*I]; auto Axis=[Q](int A){ const float L[]={Q[A],Q[4+A],Q[8+A]}; return V(L); };
+            FPrimalLimb L; L.Tree=Owner[I]; L.Bough=Shape[I]; L.Instance=FTransform(FMatrix(Axis(2),-Axis(0),Axis(1),Axis(3)*100)); F->Limbs.Add(L);
+        }
+    }
+    else GrowPair(F);
+    F->IndexTrees();
     check(R.C==R.B.size());
     return F;
 }
@@ -132,7 +184,8 @@ int main(int Argc,char** Argv)
 {
     Root=Argv[1]; const std::string What=Argv[2];
     if (What=="film") LogFile=stderr;
-    auto* Forest=LoadForest(Root+"/tests/valley/scene.bin");
+    const char* Level=getenv("LEVEL");
+    auto* Forest=LoadForest(Level?Level:Root+"/tests/valley/scene.bin");
     auto Spawn=[&](int Which)
     {
         auto* P=new APrimalPawn; P->Body=new UPoseableMeshComponent; P->View=new UCameraComponent; P->Valley=Forest;
@@ -142,7 +195,13 @@ int main(int Argc,char** Argv)
     if (What=="measure"){ for (int I=0;I<3;++I) Measure(Spawn(I)); return 0; }
     if (What=="trace") return Trace(Spawn(atoi(Argv[3])),Argv[4]);
     int Failures=0;
-    for (int I=0;I<3;++I){ auto* P=Spawn(I); P->RunChecks(); Failures+=P->Failures; }
+    if (What=="limbs")
+    {
+        for (int I=0;I<3;++I){ auto* P=Spawn(I); P->RunLimbChecks(); Failures+=P->Failures; }
+        std::printf("PRIMAL LIMB failures=%d\n",Failures);
+        return Failures!=0;
+    }
+    for (int I=0;I<3;++I){ auto* P=Spawn(I); P->RunChecks(); P->ResetPlayer(); P->RunLimbChecks(); Failures+=P->Failures; }
     std::printf("PRIMAL REVIEW failures=%d\n",Failures);
     return Failures!=0;
 }

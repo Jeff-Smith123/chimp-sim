@@ -61,7 +61,7 @@ void APrimalPawn::GroundState(double Dt,bool OnGround)
     const bool Quiet=OnGround && Speed.Size()<12. && Recovery<=0. && (!Review || RestInReview);
     Still=Quiet?Still+Dt:0.;
     // Sit down only on ground that is fairly level and dry.
-    const bool Seat=Western() && Valley->Gradient(Pos).Size()<.42 && Valley->River(Pos)<Pos.Z;
+    const bool Seat=Western() && FootingSlope(Pos).Size()<.42 && Valley->River(Pos)<Pos.Z;
     const double Patience=ChimpIndex==2?4.5:6.5;
     const double Wanted=Still>Patience && Seat?1.:0.;
     Sit=FMath::Clamp(Sit+Dt*(Wanted>0.?.85:-1.9),0.,1.);
@@ -87,8 +87,8 @@ void APrimalPawn::PlantAll()
 {
     for (int I=0;I<4;++I)
     {
-        Anchors[I]=GetActorTransform().TransformPosition(RestTrack(I,1,0));
-        Anchors[I].Z=Valley->HeightAt(Anchors[I])+(Western()?-.32:1.2)*BodyScale;
+        Anchors[I]=Narrow(GetActorTransform().TransformPosition(RestTrack(I,1,0)));
+        Anchors[I].Z=Footing(Anchors[I])+(Western()?-.32:1.2)*BodyScale;
         Planted[I]=true;
         PadYaw[I]=Heading;
         Swing[I]=1.;
@@ -109,10 +109,12 @@ APrimalPawn::FStep APrimalPawn::StepLimb(int I,double Dt,const FStride& Gait,FVe
     const double T=Gait.Cycle, Sole=(Western()?-.32:1.2)*BodyScale;
     auto Place=[&](FVector Local)
     {
-        FVector World=Actor.TransformPosition(Local);
-        World.Z=Valley->HeightAt(World)+Sole;
+        FVector World=Narrow(Actor.TransformPosition(Local));
+        World.Z=Footing(World)+Sole;
         return World;
     };
+    // On a limb the pads come together to its width.
+    if (Perched!=INDEX_NONE) Track=Actor.InverseTransformPosition(Narrow(Actor.TransformPosition(Track)));
     FStep Out;
     int Lifted=0;
     for (int J=0;J<4;++J) Lifted+=!Planted[J];
@@ -208,14 +210,14 @@ APrimalPawn::FStep APrimalPawn::StepLimb(int I,double Dt,const FStride& Gait,FVe
         {
             const double U=Swing[I];
             FVector World=FMath::Lerp(LiftFrom[I],Next,FMath::SmoothStep(0.,1.,U));
-            const double Above=FMath::Max(0.,LiftFrom[I].Z-Valley->HeightAt(LiftFrom[I])-Sole);
+            const double Above=FMath::Max(0.,LiftFrom[I].Z-Footing(LiftFrom[I])-Sole);
             // Leave the ground briskly, then reach and decelerate
             // into contact. Keep both ends tangent to the ground.
             const double Length=FVector::Dist2D(LiftFrom[I],Next)/BodyScale;
             Out.Arc=FMath::Square(FMath::Sin(PI*(U+(Front?.118:.074)*FMath::Sin(PI*U))))*FMath::Clamp(Length/48.,.32,1.);
             // A stroll barely clears the leaves. A quick step picks its feet up.
             const double Height=((Front?7.5:12.)*FMath::Lerp(.72,1.,FMath::SmoothStep(50.,160.,Pace))+(Front?17:16)*Gait.Run)*(1.+.3*Uneven[I].Y);
-            World.Z=Valley->HeightAt(World)+Sole+Above*FMath::Square(1.-U)*(1.+2.*U)+Out.Arc*Height*BodyScale;
+            World.Z=Footing(World)+Sole+Above*FMath::Square(1.-U)*(1.+2.*U)+Out.Arc*Height*BodyScale;
             Out.Pad=Actor.InverseTransformPosition(World);
             if (Front) Out.Pad.Y+=(I%2?-1.:1.)*(5.+2.*Gait.Run)*Out.Arc;
         }
@@ -258,8 +260,9 @@ FVector APrimalPawn::AirLimb(int I,double Dt)
     // Reach down for the soil over the last stretch of the fall. It also
     // stops a hand or foot that arrives ahead of the body.
     FVector World=GetActorTransform().TransformPosition(Goal);
-    const double Soil=Valley->HeightAt(World)-.32*BodyScale;
-    const double Clear=(Pos.Z-Valley->HeightAt(Pos))/BodyScale;
+    if (Perched!=INDEX_NONE && Lift<0.) World=FMath::Lerp(World,Narrow(World),1.-FMath::SmoothStep(0.,60.,(Pos.Z-Footing(Pos))/BodyScale));
+    const double Soil=Footing(World)-.32*BodyScale;
+    const double Clear=(Pos.Z-Footing(Pos))/BodyScale;
     const double Meet=Lift<0.?1.-FMath::SmoothStep(0.,Front?46.:34.,Clear):0.;
     World.Z=FMath::Max(FMath::Lerp(World.Z,Soil,Meet),Soil);
     return GetActorTransform().InverseTransformPosition(World);
@@ -272,14 +275,14 @@ void APrimalPawn::TouchDown()
     const bool Running=Speed.Size2D()>300.;
     for (int I=0;I<4;++I)
     {
-        const double Gap=(Shown[I].Z-Valley->HeightAt(Shown[I]))/BodyScale;
+        const double Gap=(Shown[I].Z-Footing(Shown[I]))/BodyScale;
         const bool Near=(Shown[I]-Pos).Size2D()<140.*BodyScale;
         if (!Near) { PlantAll(); return; }
         // A running landing is caught by the hands, the feet swing through.
         // Hands and feet that leave a trunk have to step down first.
         Planted[I]=Gap<2.5 && ClimbBlend<.01 && SwimBlend<.01 && (!Running || I==(LeadSide>0.?1:0));
         Anchors[I]=LiftFrom[I]=Shown[I];
-        if (Planted[I]) Anchors[I].Z=Valley->HeightAt(Shown[I])+(Western()?-.32:1.2)*BodyScale;
+        if (Planted[I]) Anchors[I].Z=Footing(Shown[I])+(Western()?-.32:1.2)*BodyScale;
         Bound[I]=Shown[I];
         Swing[I]=Planted[I]?1.:Running?0.:.2;
         Waiting[I]=false;
