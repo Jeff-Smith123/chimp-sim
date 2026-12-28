@@ -261,8 +261,12 @@ UMaterial* WesternSurface(const FString& Variant,bool Eyes)
             float2 relief=float2(dot(bump,u)/max(length(u),.000001),dot(bump,v)/max(length(v),.000001));
             float bare=1.-Region.g;
             float2 slope=Macro.xy*(1.13-.38*Hand)+bare*(Pores.xy*.38+relief);
-            return normalize(float3(slope,max(.34,Macro.z)));
+            // The slope of the muscles below, turned into the tangent basis.
+            float3 under=mul(Parameters.TangentToWorld,Muscle.xyz)*1.5;
+            return normalize(float3(slope,max(.34,Macro.z))+under);
         )"));
+        auto* Muscle=MuscleLight(M);
+        In(Fine,"Muscle",Muscle);
         In(Fine,"UV",UV);
         In(Fine,"FaceUV",Detail);
         In(Fine,"Region",Mask);
@@ -278,7 +282,8 @@ UMaterial* WesternSurface(const FString& Variant,bool Eyes)
         In(Sheen,"Ear",Mask,4);
         D->Specular.UseConstant=false;
         D->Specular.Connect(0,Sheen);
-        auto* Contact=Code(570,TEXT("Fold occlusion"),TEXT("return Region.b*(.44+.56*Cavity.r);"),CMOT_Float1);
+        auto* Contact=Code(570,TEXT("Fold occlusion"),TEXT("return Region.b*(.44+.56*Cavity.r)*saturate(1.-1.7*Muscle.w);"),CMOT_Float1);
+        In(Contact,"Muscle",Muscle);
         In(Contact,"Region",Mask);
         In(Contact,"Cavity",AO);
         D->AmbientOcclusion.Connect(0,Contact);
@@ -294,6 +299,7 @@ UMaterial* WesternSurface(const FString& Variant,bool Eyes)
         In(Density,"Ear",Mask,4);
         In(Density,"Region",Mask);
         D->Opacity.Connect(0,Density);
+        D->WorldPositionOffset.Connect(0,MuscleField(M,false));
     }
     M->PostEditChange();
     Save(M);

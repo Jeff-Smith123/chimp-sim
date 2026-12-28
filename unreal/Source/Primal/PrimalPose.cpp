@@ -22,6 +22,7 @@ FQuat Aim(FVector From,FVector To)
 
 #include "PrimalOffGround.inl"
 #include "PrimalGround.inl"
+#include "PrimalMuscle.inl"
 
 // Advance the holds in surface distance. A hand reaches before the foot
 // on its side. During support the target stays on the bark, including on
@@ -797,6 +798,8 @@ void APrimalPawn::Animate(double Dt,double Travel)
             }
         }
     }
+    // The flesh follows the finished pose and moves none of its bones.
+    UpdateMuscles(Dt);
     // Convert the solved pose once instead of traversing the skeleton
     // separately for every component-space bone assignment.
     if (Body->BoneSpaceTransforms.Num()!=Pose.Num()) return;

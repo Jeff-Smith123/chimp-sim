@@ -149,7 +149,12 @@ struct FIntPoint
     bool operator!=(const FIntPoint& b) const { return !(*this==b); }
     bool operator<(const FIntPoint& b) const { return X<b.X||(X==b.X&&Y<b.Y); }
     FIntPoint operator+(const FIntPoint& b) const { return {X+b.X,Y+b.Y}; }
+    static const FIntPoint ZeroValue;
 };
+inline const FIntPoint FIntPoint::ZeroValue;
+enum EForceInit { ForceInit };
+struct FBox2D { FBox2D(){} explicit FBox2D(EForceInit){} };
+template<class T> using TSharedPtr=std::shared_ptr<T>;
 
 struct FQuat
 {
@@ -282,7 +287,7 @@ template<class K,class V> struct TMap
 };
 template<class T> using TObjectPtr=T*;
 
-struct FKey {}; class UInputComponent {}; class AController {};
+struct FKey {}; namespace EEndPlayReason { enum Type { Quit }; } class UInputComponent {}; class AController {};
 struct FReferenceSkeleton
 {
     TArray<FName> Names; TArray<int32> Parents; TArray<FTransform> Rest;
@@ -325,7 +330,7 @@ public:
     FVector GetActorForwardVector() const { return Actor.Q.RotateVector(FVector::ForwardVector); }
     void SetActorLocationAndRotation(FVector p,FRotator r){ Actor.P=p; Actor.Q=r.Quaternion(); }
     void SetActorScale3D(FVector s){ Actor.S=s; }
-    virtual void BeginPlay(){} virtual void Tick(float){}
+    virtual void BeginPlay(){} virtual void EndPlay(const EEndPlayReason::Type){} virtual void Tick(float){}
 };
 class APawn : public AActor { public: virtual void SetupPlayerInputComponent(UInputComponent*){} };
 class AGameModeBase : public AActor {}; class AHUD : public AActor { public: virtual void DrawHUD(){} };

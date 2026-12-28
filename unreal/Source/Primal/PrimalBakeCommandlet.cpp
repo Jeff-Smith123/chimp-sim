@@ -9,6 +9,7 @@ UPrimalBakeCommandlet::UPrimalBakeCommandlet()
 #if WITH_EDITOR
 #include "PrimalForest.h"
 #include "PrimalCoat.h"
+#include "PrimalMuscle.h"
 #include "PCGComponent.h"
 #include "PCGGraph.h"
 #include "PCGNode.h"
@@ -403,6 +404,7 @@ UTexture2D* ChimpMap(const TCHAR* Map, TextureCompressionSettings Format, const 
     return T;
 }
 
+#include "MuscleMaterials.inl"
 #include "CharacterMaterials.inl"
 
 UMaterial* ChimpSurface()
@@ -515,13 +517,30 @@ UMaterial* GuardHair(bool Western=false)
             TEXT("float grey=saturate(floor(Coord.x)/15.); float3 dye=lerp(float3(.0165,.0142,.0131),float3(.17,.163,.147),grey*grey*grey); ")
             TEXT("float w=saturate(Damp*(.75+.54*Strand.g)); ")
             TEXT("return dye*(.49+.85*Strand.g+.49*Strand.b)*(1.-.54*w);")));
+        // Hairs lie on the muscles, so they catch the light with their slope.
+        // The furrow between two of them is a little darker.
+        auto* Muscle=MuscleLight(M);
+        auto Light=[Muscle](UMaterialExpressionCustom* C)
+        {
+            auto& Pin=C->Inputs.AddDefaulted_GetRef();
+            Pin.InputName=TEXT("Muscle");
+            Pin.Input.Connect(0,Muscle);
+        };
+        auto* Lie=Fiber(1100,CMOT_Float3,
+            TEXT("return normalize(float3(0,0,1)+mul(Parameters.TangentToWorld,Muscle.xyz)*1.5);"),false);
+        Light(Lie);
+        D->Normal.Connect(0,Lie);
+        auto* Furrow=Fiber(1290,CMOT_Float1,TEXT("return saturate(1.-1.7*Muscle.w);"),false);
+        Light(Furrow);
+        D->AmbientOcclusion.Connect(0,Furrow);
         D->OpacityMask.Connect(0,Fiber(-80,CMOT_Float1,
             TEXT("return saturate(Strand.r*1.37-.014);"),false));
         auto* Rim=Fiber(180,CMOT_Float3,
-            TEXT("float3 N=Parameters.TangentToWorld[2]; float rim=1.-saturate(abs(dot(N,Parameters.CameraVector))); ")
+            TEXT("float3 N=normalize(Parameters.TangentToWorld[2]+Muscle.xyz*1.5); float rim=1.-saturate(abs(dot(N,Parameters.CameraVector))); ")
             TEXT("float sky=saturate(.46+.54*N.z); float grey=floor(Coord.x)/15.; ")
             TEXT("float3 soil=float3(1.,.78,.58)*.0034*saturate(.25-N.z);")
-            TEXT("return max(1.,Daylight)*(soil+float3(.94,.969,1.)*(.0006+.009*grey*grey+.0014*sky+.009*rim*rim*sky))*(.31+.72*Strand.g+.46*Strand.b)*(1.-.55*Damp);"));
+            TEXT("return max(1.,Daylight)*(soil+float3(.94,.969,1.)*(.0006+.009*grey*grey+.0014*sky+.009*rim*rim*sky))*(.31+.72*Strand.g+.46*Strand.b)*(1.-.55*Damp)*saturate(1.-1.7*Muscle.w);"));
+        Light(Rim);
         auto& Scale=Rim->Inputs.AddDefaulted_GetRef();
         Scale.InputName=TEXT("Daylight");
         Scale.Input.Connect(0,LightUnits(M));
@@ -545,8 +564,9 @@ UMaterial* GuardHair(bool Western=false)
         Hook("WidthLength",Shape);
         Hook("Tangent",Node<UMaterialExpressionVertexTangentWS>(M,-1210,1220));
         Hook("Up",Node<UMaterialExpressionVertexNormalWS>(M,-1210,1330));
+        Hook("Muscle",MuscleField(M,false));
         Clump->OutputType=CMOT_Float3;
-        Clump->Code=TEXT("return -Weight*(Tangent*WidthLength.x*.43+(Up*.14+float3(0,0,.085))*WidthLength.y);");
+        Clump->Code=TEXT("return Muscle-Weight*(Tangent*WidthLength.x*.43+(Up*.14+float3(0,0,.085))*WidthLength.y);");
         D->WorldPositionOffset.Connect(0,Clump);
         D->Specular.UseConstant=true;
         // A broad card reflects like a sheet, not a bundle of thin fibres.
