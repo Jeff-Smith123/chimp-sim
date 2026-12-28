@@ -14,6 +14,7 @@
 //   traced KIND 0   rays for indirect light pass through it
 //   sway KIND CM    the distance at which it stops moving in the wind
 //   shown KIND 0    it isn't drawn at all, to see what it costs
+// The kind "chimp" is the animal itself, for the words shadow, traced and shown.
 // Results go to Saved/Profiling/Primal/Speed.csv for tools/speed_report.py.
 // With -SpeedPictures it saves a settled picture of every trial instead.
 
@@ -66,7 +67,7 @@ struct FStudy
 
     // False if a name matches nothing, so that a typo can't pass for a
     // setting without effect.
-    bool Apply(const FTrial& Trial,AActor* Forest)
+    bool Apply(const FTrial& Trial,AActor* Forest,AActor* Animal)
     {
         for (const FString& Edit:Trial.Edits)
         {
@@ -87,20 +88,23 @@ struct FStudy
             const FString& What=Words[0];
             const float X=FCString::Atof(*Words[2]);
             int Found=0;
-            TArray<UInstancedStaticMeshComponent*> Parts;
-            Forest->GetComponents(Parts);
+            const bool Chimp=Words[1]==TEXT("chimp");
+            TArray<UMeshComponent*> Parts;
+            (Chimp?Animal:Forest)->GetComponents(Parts);
             for (auto* C:Parts)
             {
                 // Components are called after their kind and a number.
                 int Cut;
                 const FString Name=C->GetName();
-                if (!Name.FindLastChar(TEXT('_'),Cut) || Name.Left(Cut)!=Words[1]) continue;
+                if (!Chimp && (!Name.FindLastChar(TEXT('_'),Cut) || Name.Left(Cut)!=Words[1])) continue;
+                if (Chimp && !C->IsA<UPoseableMeshComponent>()) continue;
                 ++Found;
-                if (What==TEXT("reach"))
+                auto* Plants=Cast<UInstancedStaticMeshComponent>(C);
+                if (What==TEXT("reach") && Plants)
                 {
-                    const int Near=C->InstanceStartCullDistance, Far=C->InstanceEndCullDistance;
-                    C->SetCullDistances(FMath::RoundToInt(Near*X),FMath::RoundToInt(Far*X));
-                    Undo.Add([C,Near,Far]{ C->SetCullDistances(Near,Far); });
+                    const int Near=Plants->InstanceStartCullDistance, Far=Plants->InstanceEndCullDistance;
+                    Plants->SetCullDistances(FMath::RoundToInt(Near*X),FMath::RoundToInt(Far*X));
+                    Undo.Add([Plants,Near,Far]{ Plants->SetCullDistances(Near,Far); });
                 }
                 else if (What==TEXT("shadow"))
                 {
@@ -114,11 +118,11 @@ struct FStudy
                     C->SetVisibleInRayTracing(X>0);
                     Undo.Add([C,Was]{ C->SetVisibleInRayTracing(Was); });
                 }
-                else if (What==TEXT("sway"))
+                else if (What==TEXT("sway") && Plants)
                 {
-                    const int Was=C->WorldPositionOffsetDisableDistance;
-                    C->SetWorldPositionOffsetDisableDistance(FMath::RoundToInt(X));
-                    Undo.Add([C,Was]{ C->SetWorldPositionOffsetDisableDistance(Was); });
+                    const int Was=Plants->WorldPositionOffsetDisableDistance;
+                    Plants->SetWorldPositionOffsetDisableDistance(FMath::RoundToInt(X));
+                    Undo.Add([Plants,Was]{ Plants->SetWorldPositionOffsetDisableDistance(Was); });
                 }
                 else if (What==TEXT("shown"))
                 {
@@ -177,7 +181,7 @@ void APrimalPawn::SpeedStudy(const FString& Path)
     if (F==0)
     {
         Study.Restore();
-        if (!Study.Apply(Study.Trials[Which],Valley)) { ++Failures; Study.Restore(); Quit(); return; }
+        if (!Study.Apply(Study.Trials[Which],Valley,this)) { ++Failures; Study.Restore(); Quit(); return; }
         RouteSamples.Reset();
         FMath::RandInit(1);
         if (Place.Limb)
