@@ -1,13 +1,12 @@
-# Run with -WithTroop. What the three other chimps cost, and which part of them.
+# Run with -WithTroop. The untouched game has the lighter chimps by distance.
 place walk 0 0 0
 place limb
 rounds 3
-trial troop_hidden    | shown troop 0
-# The lighter meshes against every hair, which is what the game had before.
-trial troop_full      | primal.TroopDetail=0
-trial troop_light     | primal.TroopDetail=2
-trial troop_shadeless | shadow troop 0
-trial troop_untraced  | traced troop 0
-trial hair_hidden     | hair shown 0
-trial hair_untraced   | hair traced 0
-trial build_async     | r.RayTracing.AsyncBuild=1
+# Every hair on every chimp, which is what the game had before.
+trial troop_full    | primal.TroopDetail=0
+trial troop_light   | primal.TroopDetail=2
+trial troop_hidden  | shown troop 0
+trial hair_untraced | hair traced 0
+trial build_async   | r.RayTracing.AsyncBuild=1
+trial tsr_async     | r.TSR.AsyncCompute=3
+trial light_half    | r.Lumen.ScreenProbeGather.IntegrateDownsampleFactor=2
