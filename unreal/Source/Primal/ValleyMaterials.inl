@@ -654,7 +654,9 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
             // Whole crowns vary less than single plants on the ground.
             // Even so, seen from above no two neighbours are the same
             // green, and one in thirty has a flush of young red leaves.
-            if (Tree) Color->Code=TEXT("float3 h=Age<.5?lerp(float3(.58,.84,.62),float3(.95,1.08,.68),Age*2.):lerp(float3(.95,1.08,.68),float3(1.12,1.17,.52),Age*2.-1.);")
+            if (Tree) Color->Code=FString(TEXT("float3 h=Age<.5?lerp(float3(.58,.84,.62),float3(.95,1.08,.68),Age*2.):lerp(float3(.95,1.08,.68),float3(1.12,1.17,.52),Age*2.-1.);"))+
+                // The feathery jacaranda turns to cream in full sun.
+                (Name.StartsWith(TEXT("jacaranda"))?TEXT("h*=float3(.72,.84,.46);"):TEXT(""))+
                 TEXT("return Blade*Tint*lerp(h,float3(1.10,.80,.50),smoothstep(.955,.985,Age));");
         }
         // Feather the line of sight instead of carving a cylinder through every
