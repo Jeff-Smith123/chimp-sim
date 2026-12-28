@@ -16,7 +16,8 @@ double APrimalPawn::Bare(FVector P) const
     const double Soil=Valley->HeightAt(P);
     if (LimbUnderfoot==INDEX_NONE) return Soil;
     const auto On=Valley->OnLimb(LimbUnderfoot,P);
-    return On && On.Aside<On.Radius+31.*BodyScale?FMath::Max(Soil,On.Top):Soil;
+    const double Bark=On && On.Aside<On.Radius+31.*BodyScale?FMath::Max(Soil,On.Top):Soil;
+    return NestAt==INDEX_NONE?Bark:NestFloor(P,Bark);
 }
 
 double APrimalPawn::Ride() const { return Bare(Pos)+(LimbUnderfoot==INDEX_NONE?Boulder:0.); }
@@ -34,7 +35,7 @@ FVector APrimalPawn::FootingSlope(FVector P) const
 // Brings a hand or foot in from the air beside the limb.
 FVector APrimalPawn::Narrow(FVector P) const
 {
-    if (LimbUnderfoot==INDEX_NONE) return P;
+    if (LimbUnderfoot==INDEX_NONE || (NestAt!=INDEX_NONE && Valley->NestDone[NestAt]>Valley->NestFloors)) return P;
     const auto On=Valley->OnLimb(LimbUnderfoot,P);
     const double Most=On.Radius*.6;
     if (!On || On.Aside<=Most) return P;
@@ -45,7 +46,7 @@ FVector APrimalPawn::Narrow(FVector P) const
 // Which limb, if any, carries the chimp or would catch it.
 void APrimalPawn::FindPerch()
 {
-    if (Valley->Limbs.IsEmpty() || Climbing() || Mode==EMove::Swim) { LimbUnderfoot=INDEX_NONE; return; }
+    if (Valley->Limbs.IsEmpty() || Climbing() || Hanging() || Mode==EMove::Swim) { LimbUnderfoot=INDEX_NONE; return; }
     if (Airborne())
     {
         if (Leaping)
@@ -82,7 +83,10 @@ void APrimalPawn::LeapTo(int32 Goal,FVector Target)
     Lift=Way.Z/Air+900.*Air;
     Speed=FVector(Way.X,Way.Y,0)/Air;
     Leaping=true;
-    EdgeTime=0;
+    LeapTree=INDEX_NONE;
+    LeapAim=Target;
+    LeapLeft=Air;
+    JumpWait=0;
 }
 
 // A hand must not reach for bark that a limb grows out of, or for bark above
@@ -95,7 +99,7 @@ FVector APrimalPawn::BesideLimbs(FVector Radial,double Height)
     Valley->LimbsNear(Pos,150.,Around);
     for (int32 I:Around)
     {
-        if (Valley->Limbs[I].Tree!=Tree) continue;
+        if (!Valley->Rooted(I,Tree)) continue;
         auto On=Valley->OnLimb(I,Pos);
         On=Valley->OnLimb(I,T.Base+On.Along*(T.Radius+20.*BodyScale));
         const double Room=On.Radius+15.*BodyScale;
@@ -125,7 +129,7 @@ bool APrimalPawn::StepOntoLimb(double Up,double& Aside)
     bool Passing=false;
     for (int32 I:Around)
     {
-        if (Valley->Limbs[I].Tree!=Tree) continue;
+        if (!Valley->Rooted(I,Tree) || (OnwardLimb!=INDEX_NONE && I!=OnwardLimb && I!=LeftLimb && Up<.5)) continue;
         // A place on top, clear of the trunk.
         auto On=Valley->OnLimb(I,Pos);
         On=Valley->OnLimb(I,T.Base+On.Along*(T.Radius+74.*BodyScale));
@@ -148,6 +152,7 @@ bool APrimalPawn::StepOntoLimb(double Up,double& Aside)
             if (Up>0) StartHaul(I,Place);
             else LeapTo(I,Place);
             LeftLimb=I;
+            OnwardLimb=INDEX_NONE;
             Cooldown=.5+HaulLeft;
             CarryOut=true;
             return true;
@@ -167,13 +172,46 @@ bool APrimalPawn::StepOntoLimb(double Up,double& Aside)
     return false;
 }
 
+// Where limbs touch, it walks on along the one that leads where the stick
+// points: out on a fork, back to the limb that carries it, or across.
+void APrimalPawn::TakeFork(FVector Way)
+{
+    const auto On=Valley->OnLimb(LimbUnderfoot,Pos);
+    auto Leads=[&](const APrimalForest::FPerch& P)
+    {
+        const double Share=Way|P.Along, Room=Share>0.?P.Length-P.Travel:P.Travel;
+        // Too short to be a way.
+        return Room<(Share>0.?100.:45.)*BodyScale?-1.:FMath::Abs(Share);
+    };
+    const double Kept=Leads(On);
+    double Best=FMath::Max(-.5,Kept);
+    int32 Next=INDEX_NONE;
+    double Top=0;
+    Valley->LimbsNear(Pos,40.,Around);
+    for (int32 I:Around)
+    {
+        if (I==LimbUnderfoot) continue;
+        const auto To=Valley->OnLimb(I,Pos);
+        if (To.Radius<5. || To.Aside>To.Radius*.9+4. || FMath::Abs(To.Top-On.Top)>24.*BodyScale) continue;
+        // A fork is a side way, taken when the stick means it. The way back
+        // onto the limb that leads on to the next tree is easy.
+        const double Share=Leads(To)-(Kept<0.?0.:Valley->Rooted(I,Valley->Limbs[I].Tree)?.06:.34);
+        if (Share>Best) { Best=Share; Next=I; Top=To.Top; }
+    }
+    if (Next==INDEX_NONE) return;
+    // The body rises or sinks to the new wood over a few steps.
+    StepUp+=On.Top-Top;
+    LimbUnderfoot=Next;
+}
+
 // A push along the limb follows its bends. Returns the wish to walk with.
 FVector APrimalPawn::AlongLimb(FVector Wish,double Dt)
 {
+    if (Wish.IsZero()) { CarryOut=false; return Wish; }
+    const double Push=Wish.Size();
+    TakeFork(Wish/Push);
     const auto Here=Valley->OnLimb(LimbUnderfoot,Pos);
     const FVector Ahead=Valley->OnLimb(LimbUnderfoot,Here.Middle+Here.Along*30.).Along;
-    if (Wish.IsZero()) { CarryOut=false; EdgeTime=0; return Wish; }
-    const double Push=Wish.Size();
     if (CarryOut)
     {
         // The stick still points at the trunk that the chimp climbed up. Walk
@@ -183,29 +221,22 @@ FVector APrimalPawn::AlongLimb(FVector Wish,double Dt)
         if (FMath::Abs(FMath::FindDeltaAngleDegrees(Yaw,Ahead.Rotation().Yaw))<12.) CarryOut=false;
         return Ahead*Push;
     }
+    // It keeps its balance: nobody steps off a limb by a push to the side.
+    // Across the limb it stops and looks that way, ready to leap.
     const double Share=(Wish|Ahead)/Push;
-    // A short push to the side is a slip of the thumb. A longer one means it.
-    EdgeTime=FMath::Abs(Share)<.5?EdgeTime+Dt:0.;
-    if (EdgeTime>.38) return Wish;
-    return FMath::Abs(Share)<.5?FVector::ZeroVector:Ahead*(Share>0.?Push:-Push);
+    if (FMath::Abs(Share)>.28) return Ahead*(Share>0.?Push:-Push);
+    const FVector Facing=FRotator(0,Heading,0).Vector();
+    const double Lies=(Ahead*((Facing|Ahead)<0.?-1.:1.)).Rotation().Yaw;
+    const double Goal=Lies+FMath::Clamp(FMath::FindDeltaAngleDegrees(Lies,Wish.Rotation().Yaw),-42.,42.);
+    Heading+=FMath::Clamp(FMath::FindDeltaAngleDegrees(Heading,Goal)*(1.-FMath::Exp(-7.*Dt)),-200.*Dt,200.*Dt);
+    return FVector::ZeroVector;
 }
 
-// After moving: stay on top, cross to the next limb, or step off the side.
+// After moving: stay on top, or cross to the next limb.
 void APrimalPawn::KeepBalance(FVector Wish,double Dt)
 {
     const auto On=Valley->OnLimb(LimbUnderfoot,Pos);
     const FVector Side=FVector(Pos.X-On.Middle.X,Pos.Y-On.Middle.Y,0);
-    if (EdgeTime>.38)
-    {
-        if (On.Aside<On.Radius*.8) return;
-        Mode=EMove::Fall;
-        Lift=0;
-        LeapFrom=LimbUnderfoot;
-        LimbUnderfoot=INDEX_NONE;
-        EdgeTime=0;
-        Cooldown=.5;
-        return;
-    }
     const FVector Back=Side*(1.-FMath::Exp(-7.*Dt));
     Pos-=Back;
     const FVector Rest=Side-Back;
@@ -213,31 +244,12 @@ void APrimalPawn::KeepBalance(FVector Wish,double Dt)
     const FVector Along=On.Along*(Speed|On.Along);
     Speed=Along+(Speed-Along)*FMath::Exp(-12.*Dt);
     const double Left=On.Length-On.Travel;
-    if (Wish.IsZero() || (Wish|On.Along)<=0. || Left>135.*BodyScale) return;
-    // Near the end. Look for another limb within one bound, straight on or
-    // to the side, and rather one that leads further.
-    const FVector Way=Wish.GetSafeNormal2D();
-    // The young one leaps nearly as far as the adults.
-    const double Spring=FMath::Max(BodyScale,.88);
-    double Best=1.e9;
-    int32 Next=INDEX_NONE;
-    FVector Target=FVector::ZeroVector;
-    Valley->LimbsNear(Pos,330.*Spring,Around);
-    for (int32 I:Around)
-    {
-        if (I==LimbUnderfoot) continue;
-        for (int K=0;K<4;++K)
-        {
-            const auto To=Valley->OnLimb(I,Pos+Way*(40.+75.*K)*Spring);
-            const FVector Gap(To.Middle.X-Pos.X,To.Middle.Y-Pos.Y,To.Top-Pos.Z);
-            const double Flat=Gap.Size2D();
-            if (To.Radius<4.5 || Flat<25. || Flat>300.*Spring || Gap.Z>85.*Spring || Gap.Z<-190.*Spring) continue;
-            if ((Gap|Way)<.2*Flat || To.Length-To.Travel<30.) continue;
-            const double Cost=Flat+1.2*FMath::Abs(Gap.Z)-90.*(Valley->Limbs[I].Tree!=Valley->Limbs[LimbUnderfoot].Tree);
-            if (Cost<Best) { Best=Cost; Next=I; Target=FVector(To.Middle.X,To.Middle.Y,To.Top); }
-        }
-    }
-    if (Best<1.e9 && Left<(Best<120.?135.:70.)*BodyScale) { LeapTo(Next,Target); Cooldown=.6; return; }
+    const double Pace=FMath::Max(0.,Speed|On.Along);
+    if (Wish.IsZero() || (Wish|On.Along)<=0. || Left>(135.+.12*Pace)*BodyScale) return;
+    // Near the end. Look for another hold within one bound, straight on or to
+    // the side, and rather one that leads further.
+    FLeapGoal Goal;
+    if (Cooldown<=0 && FindLeap(StickWay,Pace,true,Goal) && Left<(Goal.Pace.Size()*Goal.Air<120.?135.:70.+.12*Pace)*BodyScale) { TakeLeap(Goal); return; }
     if (Left<14.)
     {
         // Nowhere to go. Wait at the end instead of walking into the air.

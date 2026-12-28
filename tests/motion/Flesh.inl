@@ -62,13 +62,39 @@ struct FStudio
         Z.assign(W*H,1e9f); C.resize(W*H*3);
         for (int y=0;y<H;++y) for (int x=0;x<W;++x){ const float K=.30f-.10f*y/H; C[3*(y*W+x)]=K*.93f; C[3*(y*W+x)+1]=K; C[3*(y*W+x)+2]=K*.95f; }
     }
+    // The sun of the game with SUN above 1, and the shadows of the coat on itself.
+    std::vector<float> Cast; FVector Low,Sx,Sy,Sun; static constexpr int Span=1024; static constexpr double Cell=.35;
+    void Light(const FVector& At)
+    {
+        static const bool Real=Env("SUN",.7)>1; Sun=Real?FVector(-.22,.82,.53).GetSafeNormal():FVector(-.15,.45,.88).GetSafeNormal();
+        Cast.clear(); if (!Real) return;
+        Cast.assign(Span*Span,-1e9f); Low=At; Sx=(FVector::UpVector^Sun).GetSafeNormal(); Sy=Sun^Sx;
+    }
+    void Block(const FVector* P)
+    {
+        double X[3],Y[3],D[3];
+        for (int I=0;I<3;++I){ const FVector V=P[I]-Low; X[I]=Span/2.+(V|Sx)/Cell; Y[I]=Span/2.+(V|Sy)/Cell; D[I]=V|Sun; }
+        const double A=(X[1]-X[0])*(Y[2]-Y[0])-(X[2]-X[0])*(Y[1]-Y[0]); if (std::abs(A)<1e-9) return;
+        for (int y=std::max(0,int(std::min({Y[0],Y[1],Y[2]})));y<=std::min(Span-1.,std::max({Y[0],Y[1],Y[2]}));++y)
+        for (int x=std::max(0,int(std::min({X[0],X[1],X[2]})));x<=std::min(Span-1.,std::max({X[0],X[1],X[2]}));++x)
+        {
+            const double px=x+.5,py=y+.5,b=((px-X[0])*(Y[2]-Y[0])-(X[2]-X[0])*(py-Y[0]))/A,c=((X[1]-X[0])*(py-Y[0])-(px-X[0])*(Y[1]-Y[0]))/A,a=1-b-c;
+            if (a>=0&&b>=0&&c>=0) Cast[y*Span+x]=std::max(Cast[y*Span+x],float(a*D[0]+b*D[1]+c*D[2]));
+        }
+    }
+    double Lit(const FVector& P) const
+    {
+        if (Cast.empty()) return 1;
+        const FVector V=P-Low; const int X=int(Span/2.+(V|Sx)/Cell),Y=int(Span/2.+(V|Sy)/Cell); int N=0;
+        for (int y=-2;y<=2;++y) for (int x=-2;x<=2;++x){ const int A=X+x,B=Y+y; N+=A<0||B<0||A>=Span||B>=Span||Cast[B*Span+A]<(V|Sun)+2.; }
+        return N/25.;
+    }
     // Kind: 0 skin, 1 fur, 2 ground
     void Tri(const FVector* P,const FVector* N,const float* UV,int Kind,const float* Dark=nullptr)
     {
         double X[3],Y[3],D[3];
         for (int I=0;I<3;++I){ const FVector V=P[I]-Eye; D[I]=V|F; if (D[I]<5) return; X[I]=W/2.+Focal*(V|R)/D[I]; Y[I]=H/2.-Focal*(V|U)/D[I]; }
         const double A=(X[1]-X[0])*(Y[2]-Y[0])-(X[2]-X[0])*(Y[1]-Y[0]); if (std::abs(A)<1e-9) return;
-        static const FVector Sun=FVector(-.15,.45,.88).GetSafeNormal();
         for (int y=std::max(0,int(std::min({Y[0],Y[1],Y[2]})));y<=std::min(H-1.,std::max({Y[0],Y[1],Y[2]}));++y)
         for (int x=std::max(0,int(std::min({X[0],X[1],X[2]})));x<=std::min(W-1.,std::max({X[0],X[1],X[2]}));++x)
         {
@@ -87,11 +113,12 @@ struct FStudio
             else if (Kind==0) Tone=UV[0]>0?.08:.022+.055*(a*UV[1]+b*UV[3]+c*UV[5]);
             Old=z;
             const FVector M=(N[0]*a+N[1]*b+N[2]*c).GetSafeNormal();
-            if (Kind==2){ const FVector At=(P[0]*(a/D[0])+P[1]*(b/D[1])+P[2]*(c/D[2]))*z; Tone=((int(std::floor(At.X/25))+int(std::floor(At.Y/25)))&1)?.16:.13; }
+            const FVector At=(P[0]*(a/D[0])+P[1]*(b/D[1])+P[2]*(c/D[2]))*z;
+            if (Kind==2){ Tone=((int(std::floor(At.X/25))+int(std::floor(At.Y/25)))&1)?.16:.13; }
             if (Dark) Tone*=a*Dark[0]+b*Dark[1]+c*Dark[2];
             // Mostly the light of the shade, as on the trail in the game.
             static const double Lamp=Env("SUN",.7);
-            const double L=Lamp*std::max(0.,(M|Sun)*.92+.08)+(Kind==2?.8:1.)*(.55+.45*M.Z);
+            const double L=Lamp*Lit(At)*std::max(0.,(M|Sun)*.92+.08)+(Kind==2?.8:1.)*(.55+.45*M.Z);
             const double Gloss=Kind==2?0:.03*std::pow(std::max(0.,M|(Sun-F).GetSafeNormal()),12);
             float* K=&C[3*(y*W+x)]; for (int I=0;I<3;++I) K[I]=float(Tone*L*(I==0?1.06:I==1?.98:.92)+Gloss);
         }
@@ -104,6 +131,7 @@ static void Dress(FStudio& S,APrimalPawn* P,const std::string& View,bool Flesh)
     const FVector Aim=P->Pos+FVector(0,0,(68+38*P->Upright)*K);
     S.Look(Aim+(View=="front"?Fwd*300+Right*40+FVector(0,0,25):View=="back"?Fwd*-280+Right*60+FVector(0,0,110):View=="chase"?Fwd*-300+Right*-90+FVector(0,0,90):
         View=="top"?Fwd*-60+FVector(0,0,290):View=="three"?Fwd*210+Right*230+FVector(0,0,45):View=="left"?Right*-310+FVector(0,0,30):Right*310+FVector(0,0,30))*K,Aim,40);
+    S.Light(P->Pos+FVector(0,0,60*K));
     const int GX=int(P->Pos.X/50),GY=int(P->Pos.Y/50);
     auto At=[&](int X,int Y){ FVector V(X*50.,Y*50.,0); V.Z=P->Valley->HeightAt(V); return V; };
     const FVector Up[]={FVector(0,0,1),FVector(0,0,1),FVector(0,0,1)}; const float None[6]={};
@@ -120,15 +148,21 @@ static void Dress(FStudio& S,APrimalPawn* P,const std::string& View,bool Flesh)
         }
     }
     auto& B=Whole(P->ChimpIndex);
+    std::vector<FVector> Points[2],Normals[2]; std::vector<float> Tones[2];
     for (int Layer=0;Layer<2;++Layer)
     {
-        const FCoat& C=Layer?B.Hair:B.Skin; std::vector<FVector> V(C.P.size()),N(C.P.size()); std::vector<float> Dark(C.P.size(),1.f);
+        const FCoat& C=Layer?B.Hair:B.Skin; auto &V=Points[Layer],&N=Normals[Layer]; auto& Dark=Tones[Layer]; V.resize(C.P.size()); N.resize(C.P.size()); Dark.assign(C.P.size(),1.f);
         for (size_t I=0;I<V.size();++I)
         {
             FVector Q,M; for (int J=0;J<4;++J) if (const float W=C.W[4*I+J];W>0){ const int A=C.J[4*I+J]; Q+=P->Pose[A].TransformPosition(C.P[I]-P->Bind[A])*W; M+=P->Pose[A].Q.RotateVector(C.N[I])*W; }
             V[I]=P->ActorPose.TransformPosition(Q); N[I]=P->ActorPose.Q.RotateVector(M).GetSafeNormal();
             if (Flesh){ const auto E=Displace(P->MuscleMap,C.P[I],N[I],K); static const double Ga=Env("GAIN",1),Ti=Env("TILT",1.5); V[I]+=E.Push*Ga; N[I]=(N[I]+E.Tilt*(Ga*Ti)).GetSafeNormal(); const FVector Sky=(FVector(0,0,1)+(S.Eye-V[I]).GetSafeNormal()*.6).GetSafeNormal(); Dark[I]=float(FMath::Clamp((1+.045*E.Crown*Ga)*std::exp2(1.15*Ga*(E.Tilt|Sky)),.82,1.38)); }
         }
+        if (!S.Cast.empty() && !Layer) for (size_t I=0;I<C.T.size();I+=3){ const FVector Q[]={V[C.T[I]],V[C.T[I+1]],V[C.T[I+2]]}; S.Block(Q); }
+    }
+    for (int Layer=0;Layer<2;++Layer)
+    {
+        const FCoat& C=Layer?B.Hair:B.Skin; const auto &V=Points[Layer],&N=Normals[Layer]; const auto& Dark=Tones[Layer];
         for (size_t I=0;I<C.T.size();I+=3)
         {
             const int* T=&C.T[I]; const FVector Q[]={V[T[0]],V[T[1]],V[T[2]]},M[]={N[T[0]],N[T[1]],N[T[2]]};

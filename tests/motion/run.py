@@ -5,7 +5,8 @@
     python tests/motion/run.py measure                  sliding, sinking and jumps in the pose
     python tests/motion/run.py trace 0 walk             the state of every limb, frame by frame
     python tests/motion/run.py muscles                  how far the flesh moves, and that hands and feet don't
-    python tests/motion/run.py flesh 0 walk side out.mp4 the fur without and with muscles, side by side
+    python tests/motion/run.py flesh 0 walk side out.mp4 the fur without and with muscles, side by side;
+                                                        SUN=3 adds the low sun of the game and its shadows
     python tests/motion/run.py film 0 walk side out.mp4 a plain preview film
     python tests/motion/run.py sheet 0 walk side out.png evenly spaced frames of it
     python tests/motion/run.py film 0 canopy lens out.mp4 the route through the limbs as the player sees it
@@ -46,7 +47,7 @@ def build():
     text = re.sub(r'USkeletalMesh\* Mesh=.*?;', 'USkeletalMesh* Mesh=LoadChimp(FString(Names[Choice]).substr(11));', text, flags=re.S)
     text = re.sub(r'const FString Path=.*?;', '', text)
     review = (src/'PrimalReview.cpp').read_text()
-    text += function('RunChecks', review)+function('RunLimbChecks', review)+function('StartLimbRoute', review)+function('StepLimbRoute', review)
+    text += function('RunChecks', review)+function('RunLimbChecks', review)+function('StartLimbRoute', review)+function('StepLimbRoute', review)+function('StartSwingRoute', review)+function('RunSwingChecks', review)+function('StepSwingRoute', review)+function('RoamStep', review)+function('RunRoamChecks', review)+function('RunNestChecks', review)
     (stubs/'Extracted.inl').write_text('USkeletalMesh* LoadChimp(const std::string& Name);\n'+text)
     # The forest's own constructor makes engine objects.
     forest = (src/'PrimalForest.cpp').read_text()
@@ -71,9 +72,9 @@ def build():
 if __name__ == '__main__':
     args = sys.argv[1:] or ['checks']
     exe = build()
-    if args[0] in ('checks', 'measure', 'limbs', 'route', 'muscles'):
+    if args[0] in ('checks', 'measure', 'limbs', 'route', 'swings', 'hang', 'roam', 'nests', 'muscles'):
         sys.exit(subprocess.run([exe, root, args[0]]).returncode)
-    if args[0] == 'trace':
+    if args[0] in ('trace', 'swing', 'roams', 'walk', 'nest'):
         sys.exit(subprocess.run([exe, root, *args]).returncode)
     kind, chimp, scene, view, name = args
     flesh = kind.startswith('flesh')

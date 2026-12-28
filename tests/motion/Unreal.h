@@ -34,6 +34,11 @@ inline FILE* LogFile=stdout; // films own stdout and move this
 
 struct FMath
 {
+    template<class V,class U> static V CubicInterp(const V& P0,const V& T0,const V& P1,const V& T1,U A)
+    {
+        const double A2=double(A)*A,A3=A2*A;
+        return P0*(2*A3-3*A2+1)+T0*(A3-2*A2+A)+T1*(A3-A2)+P1*(3*A2-2*A3);
+    }
     template<class A,class B> static auto Max(A a,B b){ using T=std::common_type_t<A,B>; return T(a)>T(b)?T(a):T(b); }
     template<class A,class B> static auto Min(A a,B b){ using T=std::common_type_t<A,B>; return T(a)<T(b)?T(a):T(b); }
     template<class A,class B,class C> static auto Max3(A a,B b,C c){ return Max(Max(a,b),c); }
@@ -63,6 +68,7 @@ struct FMath
     static double RadiansToDegrees(double x){ return x*180/PI; }
     static double DegreesToRadians(double x){ return x*PI/180; }
     static double UnwindDegrees(double x){ while (x>180) x-=360; while (x<-180) x+=360; return x; }
+    static double UnwindRadians(double x){ while (x>M_PI) x-=2*M_PI; while (x<-M_PI) x+=2*M_PI; return x; }
     static double FindDeltaAngleDegrees(double a,double b){ return UnwindDegrees(b-a); }
     static double SmoothStep(double a,double b,double x)
     {

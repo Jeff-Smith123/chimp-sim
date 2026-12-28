@@ -15,7 +15,7 @@ enum class EPrimalItem : uint8
 // How much is drawn while playing. Off is the immersive mode of the design.
 enum class EPrimalHelp : uint8 { Always, Needed, Off, Count };
 
-enum class EPrimalHint : uint8 { Ground, Tree, Climb, Rock, Swim, Fly, Count };
+enum class EPrimalHint : uint8 { Ground, Tree, Climb, Rock, Swim, Fly, Limb, Hang, Nest, Count };
 
 struct FPrimalRow
 {

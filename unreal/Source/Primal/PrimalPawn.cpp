@@ -751,9 +751,13 @@ void APrimalPawn::Tick(float Dt)
         Stick=(Stick+FVector(Gamepad.Move.Y,Gamepad.Move.X,0)).GetClampedToMaxSize(1);
         const bool Run=Down(EKeys::LeftShift) || Down(EKeys::RightShift) || Down(EKeys::Gamepad_RightTrigger) || Gamepad.Run;
         const bool Leap=Press(EKeys::SpaceBar) || Press(EKeys::Gamepad_FaceButton_Bottom);
+        const bool Grab=Press(EKeys::E) || Press(EKeys::Gamepad_FaceButton_Left);
+        // Holding the jump key catches the next hold as well.
+        const bool Hold=Down(EKeys::E) || Down(EKeys::Gamepad_FaceButton_Left) || Down(EKeys::SpaceBar) || Down(EKeys::Gamepad_FaceButton_Bottom);
+        NestPress=Press(EKeys::F) || Press(EKeys::Gamepad_FaceButton_Right);
         int Steps=FMath::Max(1,FMath::CeilToInt(Dt*60));
         for (int I=0;I<Steps;++I)
-            Advance(Dt/Steps,Stick,Run,I==0 && Leap);
+            Advance(Dt/Steps,Stick,Run,I==0 && Leap,I==0 && Grab,Hold);
     }
     Camera(Dt);
 }
@@ -881,7 +885,8 @@ void APrimalPawn::Camera(double Dt)
     {
         WaterTrail();
         UKismetMaterialLibrary::SetVectorParameterValue(this,Valley->Interaction,TEXT("Chimp"),
-            FLinearColor(Pos.X,Pos.Y,Pos.Z,Climbing()?1.f:0.f));
+            // Plants bend away from it. The branches of its nest should not.
+            FLinearColor(Pos.X,Pos.Y,Pos.Z+(NestAt==INDEX_NONE?0.:75.),Climbing()?1.f:0.f));
         // Soft local occlusion falls away as a limb leaves the terrain.
         static const FName Pads[]={"HandL","HandR","FootL","FootR"};
         if (Valley->Interaction->GetParameterId(Pads[0]).IsValid())
@@ -914,7 +919,7 @@ void APrimalPawn::Camera(double Dt)
     }
     const FVector At=FollowPoint(Dt);
     View->SetWorldLocationAndRotation(At,(Focus-At).Rotation());
-    const double Angle=Mode==EPrimalMotion::Sprint?74.:Climbing()?68.:63.;
+    const double Angle=Mode==EPrimalMotion::Sprint?74.:Climbing()?68.:Hanging()?FMath::Lerp(67.,76.,FMath::SmoothStep(150.,420.,Speed.Size())):63.;
     View->FieldOfView+=(Angle-View->FieldOfView)*(1-FMath::Exp(-6*Dt));
     FollowFocus();
     WetLens(Dt);

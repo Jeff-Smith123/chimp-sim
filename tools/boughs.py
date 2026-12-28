@@ -224,6 +224,7 @@ class Bough:
         end = int(np.searchsorted(p[:, 2], reach))+1
         self.path, self.radius = p[:end], r[:end]
         hand = 1 if u() < .5 else -1
+        self.forks = []
         for j, f in enumerate(forks):
             i = int(np.searchsorted(self.path[:, 2], f*reach))
             hand = -hand
@@ -249,6 +250,10 @@ class Bough:
             width = thick*(1-.42*q[:, 0])*(1-.38*np.clip((q[:, 0]-.72)/.28, 0, 1))*flare(q[:, 0]*long-.85*bark, 2.1, .36*bark)
             line, width, shoot, way = tail(line, width, .16, (.2, .4, .6, .625, .65))
             p, r = bark_tube(self.wood, line, width, rng, kind, sides=36, rows=84, moss=.6, seat=saddle, blend=.15+1.5*bark)
+            # As far as the wood is thick enough for the hands and feet.
+            last = min(np.linalg.norm(p-shoot, axis=1).argmin(), np.flatnonzero(r > .06)[-1])
+            some = np.linspace(0, last, 10).astype(int)
+            self.forks.append(np.column_stack([p[some], r[some]]))
             self.tips.append((shoot, way, r[np.linalg.norm(p-shoot, axis=1).argmin()]))
         # Seats for ferns and moss gardens: on top, off the middle.
         self.seats = []
