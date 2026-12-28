@@ -15,7 +15,7 @@ Use separate folders for the two versions. Choose the branch containing the issu
 
 ## Edit and test characters
 
-Clone the matching branch into its own folder. Unreal loads the adult male by default. Press P, then 1, 2 or 3 and Enter to inspect the male, female and juvenile. Use -LegacyChimp for SK_Adult or -ProceduralChimp for the built-in mesh.
+Clone the matching branch into its own folder. Unreal loads the adult male by default. Open Choose your chimp in the menu to inspect the male, female and juvenile. Use -LegacyChimp for SK_Adult or -ProceduralChimp for the built-in mesh.
 
 The Unreal assets live in unreal/Content/Primal/Character. The Blender files, rig data and source maps live in capture/out/ChimpModels. The earlier adult FBX and textures are in assets. Agree on who edits each binary before starting. Save backups outside the checkout.
 

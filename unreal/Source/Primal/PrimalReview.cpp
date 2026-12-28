@@ -1107,7 +1107,7 @@ void APrimalPawn::CaptureReview()
             bool Steady=true;
             for (int J=0;J<FPrimalLook::Count;++J)
             {
-                NextLook();
+                SetLook((LookIndex+1)%FPrimalLook::Count);
                 const float Bias=PP.AutoExposureBias, Aperture=PP.DepthOfFieldFstop;
                 TogglePhoto();
                 Steady &= Photo && PP.bOverride_DepthOfFieldFocalDistance;
@@ -1304,7 +1304,7 @@ void APrimalPawn::CaptureReview()
         if (F==0 && !GIsEditor && FParse::Param(FCommandLine::Get(),TEXT("TestGraphics")))
         {
             // Exercise the same live changes as the menu, including the return to Balanced.
-            if (Which>0) CycleGraphics();
+            if (Which>0) MenuChange(EPrimalItem::Graphics,1);
             const bool Lumen=View->PostProcessSettings.ReflectionMethod==EReflectionMethod::Lumen;
             if (Lumen!=(Graphics!=EPrimalGraphics::Balanced)) ++Failures;
         }
@@ -1449,7 +1449,7 @@ void APrimalPawn::CaptureReview()
     if (Frame==171 || Frame==176 || Frame==180)
         Picture(FString::Printf(TEXT("Stride%d.png"),Frame),false,false);
     if (Frame==345) { Fly=true; Time=24; Camera(1./60); }
-    if (Frame==385) { ResetPlayer(); Menu=true; }
+    if (Frame==385) { ResetPlayer(); ToggleMenu(); UI.PageAge=1; }
     if (Frame==391) Picture(TEXT("PrimalMenu.png"),true,false);
     if (Frame==42 || Frame==91 || Frame==144 || Frame==330 || Frame==380)
         Picture(FString::Printf(TEXT("Primal%d.png"),Frame),false,false);
