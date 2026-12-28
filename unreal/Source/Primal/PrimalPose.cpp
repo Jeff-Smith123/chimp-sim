@@ -459,6 +459,9 @@ void APrimalPawn::Animate(double Dt,double Travel)
             Goal.Y+=Side*(Front?1.5:-3.)*FMath::SmoothStep(10.,60.,S)*(1.-Run);
             Goal.X+=FMath::Sin(Lean)*32*Stance;
             Goal.Y-=FMath::Sin(Roll)*46*Stance;
+            // Bring both feet well in front of the hips to sit down, so that the
+            // knees stand up instead of folding under the rump.
+            if (!Front && Western() && Sit>0. && !Moving) Goal.X+=(7.+Side*7.)*(1-Stance)+4.;
             const FStride Gait={T,Contact,AdvancePhase,Stride*FMath::Lerp(.55,1.,Stance)*(1-.38*Braking),Stance,Run,Forward,Moving};
             const FStep Step=StepLimb(I,Dt,Gait,Goal,S,Sit>0.);
             Goal=Step.Pad;
@@ -585,7 +588,7 @@ void APrimalPawn::Animate(double Dt,double Travel)
         Pole=FMath::Lerp(Pole,Front?FVector(-.6,Side*.9,-.12):FVector(.8,Side*.75,.1),SwimBlend);
         // Seated knees point up and out, whichever foot is further ahead,
         // and the elbows hang beside the ribs.
-        Pole=FMath::Lerp(Pole,Front?FVector(-.42,Side*.42,-.85):FVector(.42,Side*.16,.95),Seat);
+        Pole=FMath::Lerp(Pole,Front?FVector(-.42,Side*.42,-.85):FVector(.7,Side*.2,.85),Seat);
         Pole=(Pole-Dir*(Pole|Dir)).GetSafeNormal(UE_SMALL_NUMBER,FVector::RightVector);
         double Mid=(AB.SizeSquared()-BC.SizeSquared()+Len*Len)/(2*Len);
         FVector Elbow=Root+Dir*Mid+Pole*FMath::Sqrt(FMath::Max(0.,AB.SizeSquared()-Mid*Mid));

@@ -154,6 +154,8 @@ APrimalPawn::FStep APrimalPawn::StepLimb(int I,double Dt,const FStride& Gait,FVe
             const bool Free=!Lifted || (Lifted==1 && !Planted[Diagonal]);
             if (Overreach[I]>1.5 || (Free && (Stray>(Lifted?5.5:7.5) || Twisted>14.))) Leave=Early[I]=true;
         }
+        // Shuffle the feet forward one at a time while the hips come down.
+        else if (!Front && Planted[5-I] && (Held-Track).Size2D()>5.) Leave=Early[I]=true;
         if (Leave)
         {
             Planted[I]=false;
