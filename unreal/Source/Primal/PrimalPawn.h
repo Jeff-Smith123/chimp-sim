@@ -96,6 +96,7 @@ public:
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
     virtual void Tick(float Dt) override;
     virtual void SetupPlayerInputComponent(UInputComponent* Input) override;
+    virtual void CalcCamera(float Dt,struct FMinimalViewInfo& Out) override;
     UPROPERTY(VisibleAnywhere) TObjectPtr<UPoseableMeshComponent> Body;
     UPROPERTY(VisibleAnywhere) TObjectPtr<UCameraComponent> View;
     UPROPERTY(VisibleAnywhere) TObjectPtr<URectLightComponent> CanopyLight;
@@ -214,8 +215,45 @@ private:
     void RunChecks();
     void CaptureReview();
     void Release(double Speed);
-    // What hands and feet stand on, and how far rocks raise the body.
+    // The canopy. LimbUnderfoot is the limb underfoot, or INDEX_NONE on the soil.
+    // See PrimalLimbs.inl.
     double Footing(FVector P) const;
+    FVector FootingSlope(FVector P) const;
+    FVector Narrow(FVector P) const;
+    void FindPerch();
+    void LeapTo(int32 Goal,FVector Target);
+    FVector BesideLimbs(FVector Radial,double Height);
+    bool StepOntoLimb(double Up,double& Aside);
+    FVector AlongLimb(FVector Wish,double Dt);
+    void KeepBalance(FVector Wish,double Dt);
+    void RunLimbChecks();
+    bool StartLimbRoute();
+    void StepLimbRoute();
+    int32 LimbUnderfoot=INDEX_NONE, LeftLimb=INDEX_NONE, LeapFrom=INDEX_NONE, LeapGoal=INDEX_NONE;
+    double EdgeTime=0;
+    // The pull from a trunk up onto a limb, see Haul().
+    void StartHaul(int32 Goal,FVector Target);
+    void Haul(double Dt);
+    FVector HaulLimb(int I,FQuat& Grip);
+    double HaulGrip(int I) const;
+    double HaulLeft=0, HaulTime=1, HaulYaw=0, HaulTurn=0, HaulArc=0, HaulSide=1;
+    // How freely it can climb on below a limb, from 0 to 1.
+    double ClimbRoom=1, ClimbStuck=0, ClimbSide=0;
+    FVector HaulFrom, HaulTo, HaulHold[2], HaulRest[4];
+    bool Leaping=false, CarryOut=false;
+    TArray<int32> Around;
+    // The follow camera, see PrimalView.inl. Orbit is how far it has stepped
+    // round something behind the chimp, in degrees.
+    FVector FollowPoint(double Dt);
+    FVector FollowTarget(double Look,double Clearance) const;
+    void StepAround(double Dt,double Turned);
+    double OpenView(FVector From,FVector Back,double Full,double Margin,bool& Solid) const;
+    double Orbit=0, LookYaw=0;
+    TArray<int32> Overhead;
+    // The soil without its rocks or else the limb, how far rocks raise the
+    // body, and what the body stands on.
+    double Bare(FVector P) const;
+    double Ride() const;
     void StandOnRocks(double Dt);
     double Boulder=0, StepTo[4]={}, StepOver[4]={};
     FVector Pos, Speed, Outward, Focus;
@@ -297,6 +335,7 @@ private:
     int32 Frame=0, Failures=0;
     struct FRouteSample { double Tick,Gpu,Game,Render; };
     TArray<FRouteSample> RouteSamples;
+    int Trips=0;
     int32 SwimFrames=0;
     double NoseClearance=0, PeakWet=0, CrownWet=0;
 };

@@ -126,7 +126,7 @@ static void Dress(FStudio& S,APrimalPawn* P,const std::string& View,bool Flesh)
         for (size_t I=0;I<V.size();++I)
         {
             FVector Q,M; for (int J=0;J<4;++J) if (const float W=C.W[4*I+J];W>0){ const int A=C.J[4*I+J]; Q+=P->Pose[A].TransformPosition(C.P[I]-P->Bind[A])*W; M+=P->Pose[A].Q.RotateVector(C.N[I])*W; }
-            V[I]=P->Actor.TransformPosition(Q); N[I]=P->Actor.Q.RotateVector(M).GetSafeNormal();
+            V[I]=P->ActorPose.TransformPosition(Q); N[I]=P->ActorPose.Q.RotateVector(M).GetSafeNormal();
             if (Flesh){ const auto E=Displace(P->MuscleMap,C.P[I],N[I],K); static const double Ga=Env("GAIN",1),Ti=Env("TILT",1.5); V[I]+=E.Push*Ga; N[I]=(N[I]+E.Tilt*(Ga*Ti)).GetSafeNormal(); const FVector Sky=(FVector(0,0,1)+(S.Eye-V[I]).GetSafeNormal()*.6).GetSafeNormal(); Dark[I]=float(FMath::Clamp((1+.045*E.Crown*Ga)*std::exp2(1.15*Ga*(E.Tilt|Sky)),.82,1.38)); }
         }
         for (size_t I=0;I<C.T.size();I+=3)
@@ -174,14 +174,15 @@ static int FleshCheck(APrimalPawn* P)
     int Bad=0;
     for (auto& [Scene,_]:Scenes())
     {
-        double Peak=0,Pad=0,Sway=0,Jump=0; int JumpAt=0,JumpM=0; std::vector<double> Lo(Count,1e9),Hi(Count,0); bool Finite=true; FVector Last[Count];
+        double Peak=0,Pad=0,Sway=0,Jump=0; int JumpAt=0,JumpM=0,Frames=0; std::vector<double> Lo(Count,1e9),Hi(Count,0); bool Finite=true; FVector Last[Count];
         Play(P,Scene,[&](int F)
         {
+            ++Frames;
             for (float V:P->MuscleMap) Finite&=std::isfinite(V);
             for (int M=0;M<Count;++M)
             {
                 const FVector Push=FVector(P->MuscleMap[M*16+8],P->MuscleMap[M*16+9],P->MuscleMap[M*16+10])/P->BodyScale;
-                const FVector Local=P->Pose[P->Muscles[M].Bone].Q.UnrotateVector(P->Actor.Q.UnrotateVector(Push));
+                const FVector Local=P->Pose[P->Muscles[M].Bone].Q.UnrotateVector(P->ActorPose.Q.UnrotateVector(Push));
                 Sway=std::max(Sway,P->Muscles[M].Sway.Size()); Lo[M]=std::min(Lo[M],Push.Size()); Hi[M]=std::max(Hi[M],Push.Size());
                 if (F && (Local-Last[M]).Size()>Jump){ Jump=(Local-Last[M]).Size(); JumpAt=F; JumpM=M; } Last[M]=Local;
             }
@@ -189,6 +190,8 @@ static int FleshCheck(APrimalPawn* P)
             for (size_t I=0;I<Skin.P.size();I+=11) Peak=std::max(Peak,Displace(P->MuscleMap,Skin.P[I],FVector(0,0,1),P->BodyScale).Push.Size()/P->BodyScale);
             for (int I:Pads) Pad=std::max(Pad,Displace(P->MuscleMap,Skin.P[I],FVector(0,0,1),P->BodyScale).Push.Size()/P->BodyScale);
         });
+        // The route through the limbs needs a level with the canopy, see LEVEL.
+        if (!Frames && Scene=="canopy") { std::printf("SKIP %-9s %s, not on this level\n",Names[P->ChimpIndex],Scene.c_str()); continue; }
         const bool Pass=Finite && Pad<.05 && Peak>1.5 && Peak<11. && Jump<2.5; Bad+=!Pass;
         std::printf("%s %-9s %-8s skin moves %.1f cm, hands, feet and face %.3f, sway %.1f, quickest %.2f a frame @%d/%d\n",Pass?"PASS":"FAIL",Names[P->ChimpIndex],Scene.c_str(),Peak,Pad,Sway,Jump,JumpAt,JumpM);
         if (getenv("DETAIL")) { for (int M=0;M<Count;++M) std::printf(" %d:%.1f-%.1f",M,Lo[M],Hi[M]); std::printf("\n"); }

@@ -1,16 +1,19 @@
 """Run the game's movement and animation code without Unreal.
 
     python tests/motion/run.py                          the RunChecks() tests, three chimps
+    python tests/motion/run.py limbs                    only the checks of walking on limbs
     python tests/motion/run.py measure                  sliding, sinking and jumps in the pose
     python tests/motion/run.py trace 0 walk             the state of every limb, frame by frame
     python tests/motion/run.py muscles                  how far the flesh moves, and that hands and feet don't
     python tests/motion/run.py flesh 0 walk side out.mp4 the fur without and with muscles, side by side
     python tests/motion/run.py film 0 walk side out.mp4 a plain preview film
     python tests/motion/run.py sheet 0 walk side out.png evenly spaced frames of it
+    python tests/motion/run.py film 0 canopy lens out.mp4 the route through the limbs as the player sees it
 
 Needs g++ or clang++ and zlib, plus ffmpeg for films. It compiles the real
 PrimalMotion.cpp, PrimalPose.cpp and PrimalForest.cpp against Unreal.h, a small
-stand-in for the engine's maths. It does not replace a build and ReviewCharacters
+stand-in for the engine's maths. LEVEL=path/to/scene.bin picks another level,
+such as a fresh one from tools/valley.py. It does not replace a build and ReviewCharacters
 in Unreal, and its films show neither fur nor materials.
 """
 from pathlib import Path
@@ -42,7 +45,8 @@ def build():
     # The packages that exist here are the three rigs in tests/characters.
     text = re.sub(r'USkeletalMesh\* Mesh=.*?;', 'USkeletalMesh* Mesh=LoadChimp(FString(Names[Choice]).substr(11));', text, flags=re.S)
     text = re.sub(r'const FString Path=.*?;', '', text)
-    text += function('RunChecks', (src/'PrimalReview.cpp').read_text())
+    review = (src/'PrimalReview.cpp').read_text()
+    text += function('RunChecks', review)+function('RunLimbChecks', review)+function('StartLimbRoute', review)+function('StepLimbRoute', review)
     (stubs/'Extracted.inl').write_text('USkeletalMesh* LoadChimp(const std::string& Name);\n'+text)
     # The forest's own constructor makes engine objects.
     forest = (src/'PrimalForest.cpp').read_text()
@@ -53,9 +57,10 @@ def build():
         return exe
     compiler = os.environ.get('CXX') or shutil.which('g++') or 'clang++'
     objects, jobs = [], []
+    # The Windows compiler refuses a local name that hides another one.
     for f in [sources[0], sources[1], stubs/'Forest.cpp', here/'motion.cpp']:
         objects.append(out/(f.stem+'.o'))
-        jobs.append(subprocess.Popen([compiler, '-std=c++20', '-O2', '-w', '-c', f'-I{stubs}', f'-I{here}', f'-I{src}',
+        jobs.append(subprocess.Popen([compiler, '-std=c++20', '-O2', '-fmax-errors=20', '-Wshadow', '-Werror=shadow', '-c', f'-I{stubs}', f'-I{here}', f'-I{src}',
                                       str(f), '-o', str(objects[-1])]))
     if any([j.wait() for j in jobs]):
         sys.exit('compile failed')
@@ -66,7 +71,7 @@ def build():
 if __name__ == '__main__':
     args = sys.argv[1:] or ['checks']
     exe = build()
-    if args[0] in ('checks', 'measure', 'muscles'):
+    if args[0] in ('checks', 'measure', 'limbs', 'route', 'muscles'):
         sys.exit(subprocess.run([exe, root, args[0]]).returncode)
     if args[0] == 'trace':
         sys.exit(subprocess.run([exe, root, *args]).returncode)

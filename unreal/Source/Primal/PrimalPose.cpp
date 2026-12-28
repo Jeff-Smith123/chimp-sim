@@ -104,6 +104,7 @@ void APrimalPawn::ClimbContacts(double Dt)
             const auto& Tr=Valley->Trees[Tree];
             const double Arc=FMath::Clamp(Lane/Radius,-1.21,1.21);
             Normal=Outward.RotateAngleAxis(-FMath::RadiansToDegrees(Arc),FVector::UpVector);
+            if (Hand) Normal=BesideLimbs(Normal,HoldHeight()+Level);
             Target=Tr.Base+Normal*Surface(Normal,HoldHeight()+Level,Hand);
             Target.Z=HoldHeight()+Level;
         }
@@ -227,7 +228,7 @@ void APrimalPawn::Animate(double Dt,double Travel)
     else if (!Airborne()) Phase=.75; // Step off with the trailing foot and the opposite hand.
     Phase=FMath::Frac(Phase);
     double Wave=FMath::Sin(Phase*2*PI);
-    FVector G=GetActorQuat().UnrotateVector(Valley->Gradient(Pos));
+    FVector G=GetActorQuat().UnrotateVector(FootingSlope(Pos));
     double C=ClimbBlend, Ground=(1-C)*(1-AirBlend)*(1-SwimBlend);
     // The muzzle leads the pelvis downhill, especially on the shorter
     // animal. Unload the forward lean as the water reaches the shoulders,
@@ -431,10 +432,10 @@ void APrimalPawn::Animate(double Dt,double Travel)
         }
         else if (Airborne())
         {
-            Goal=AirLimb(I,Dt);
             // Trailing feet point back, and wrists hang loose until the reach.
             const double Up=FMath::SmoothStep(-150.,300.,Lift);
             Grip=Torso*Bend(Front?.55*Up:.75*Up);
+            Goal=HaulLeft>0.?HaulLimb(I,Grip):AirLimb(I,Dt);
         }
         else if (Swimming)
         {
@@ -706,21 +707,23 @@ void APrimalPawn::Animate(double Dt,double Travel)
             const bool Thumb=D>=8;
             const double Curl=(.48+.025*(D/2))*Ground;
             const FVector* Pad=FingerPads.Find(Tip);
-            if ((Tree>=0 || (!Climbing() && ClimbTransition>0.)) && C>0. && Pad)
+            // A hand that pulls the body up onto a limb hooks on its own.
+            const double Hook=HaulLeft>0.?HaulGrip(D%2):C;
+            if ((Tree>=0 || HaulLeft>0. || (!Climbing() && ClimbTransition>0.)) && Hook>0. && Pad)
             {
                 // Hook the fingers: the knuckles stand off and the tips press in.
-                const double Proximal=Thumb?0.:(-1.35-.12*Reach)*C;
-                const double Medial=Thumb?0.:(-2.60-.14*Reach)*C;
-                const double Distal=Thumb?0.:(-2.85-.19*Reach)*C+Curl;
+                const double Proximal=Thumb?0.:(-1.35-.12*Reach)*Hook;
+                const double Medial=Thumb?0.:(-2.60-.14*Reach)*Hook;
+                const double Distal=Thumb?0.:(-2.85-.19*Reach)*Hook+Curl;
                 // The socket lies on the skin of the terminal pad. Rotate
                 // the entire finger about its base, retaining its joint
                 // angles. Keep a soft limit on wrapping around sharp flutes.
                 const FVector Arm=Bend(Proximal).RotateVector(Bind[Middle]-Bind[Base])+
                     Bend(Medial).RotateVector(Bind[Tip]-Bind[Middle])+Bend(Distal).RotateVector(*Pad);
                 const FVector Root=Origin(Base);
-                const double Touch=FMath::SmoothStep(.79,.998,C)*(1.-FMath::SmoothStep(0.,.62,Reach));
+                const double Touch=FMath::SmoothStep(.79,.998,Hook)*(1.-FMath::SmoothStep(0.,.62,Reach));
                 // Spread the fingers a little over the bark.
-                const FQuat Fan=Palm*FQuat((Arm^FVector::RightVector).GetSafeNormal(),Thumb?0.:(D%2?-1.:1.)*.085*(D/2-1.5)*C);
+                const FQuat Fan=Palm*FQuat((Arm^FVector::RightVector).GetSafeNormal(),Thumb?0.:(D%2?-1.:1.)*.085*(D/2-1.5)*Hook);
                 double Flex=0.;
                 if (Tree>=0 && Touch>0.)
                 {
@@ -741,7 +744,7 @@ void APrimalPawn::Animate(double Dt,double Travel)
             }
             else if (!Thumb)
             {
-                const double Open=FMath::Min(1.,SwimBlend+(.73+.23*Reach)*C);
+                const double Open=FMath::Min(1.,SwimBlend+(.73+.23*Reach)*Hook);
                 Child(Base,Palm*Bend(-1.12*Open));
                 Child(Middle,Palm*Bend(-2.32*Open));
                 Child(Tip,Palm*Bend(Curl-2.51*Open));

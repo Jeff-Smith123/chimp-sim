@@ -41,7 +41,8 @@ def task(key):
             if hashlib.md5(data).hexdigest()!=item['md5']: raise ValueError(name)
             path.write_bytes(data)
             print(name,len(data),flush=True)
-        return
+        # The leaf atlas also crops single leaves out of the 1k sheets.
+        if key not in plants: return
     if key in scans or key in leaf_scans:
         model=d['gltf']['2k']['gltf']
         folder=root/key

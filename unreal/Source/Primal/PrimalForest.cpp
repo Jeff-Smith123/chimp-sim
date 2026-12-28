@@ -24,6 +24,62 @@ double APrimalForest::HeightAt(FVector P) const
     return HeightOnGrid(P,Heights);
 }
 
+APrimalForest::FPerch APrimalForest::OnLimb(int32 Limb,FVector P) const
+{
+    FPerch Out;
+    if (!Lines.IsValidIndex(Limb)) return Out;
+    const auto& Line=Lines[Limb];
+    double Nearest=1.e12, Travel=0;
+    for (int I=0;I+1<Line.Num();++I)
+    {
+        const FVector A(Line[I].X,Line[I].Y,Line[I].Z), B(Line[I+1].X,Line[I+1].Y,Line[I+1].Z);
+        const FVector Way=B-A;
+        const double Flat=Way.Size2D();
+        if (Flat<.01) continue;
+        const double T=FMath::Clamp(((P.X-A.X)*Way.X+(P.Y-A.Y)*Way.Y)/(Flat*Flat),0.,1.);
+        const FVector M=A+Way*T;
+        const double Aside=FVector::Dist2D(M,P);
+        if (Aside<Nearest)
+        {
+            Nearest=Aside;
+            Out.Limb=Limb;
+            Out.Middle=M;
+            Out.Along=FVector(Way.X/Flat,Way.Y/Flat,0);
+            Out.Radius=FMath::Lerp(double(Line[I].W),double(Line[I+1].W),T);
+            Out.Aside=Aside;
+            Out.Travel=Travel+T*Flat;
+            // A vertical line cuts a sloping limb in a longer ellipse.
+            const double Edge=FMath::Min(Aside,Out.Radius*.86);
+            Out.Top=M.Z+FMath::Sqrt(Out.Radius*Out.Radius-Edge*Edge)*Way.Size()/Flat;
+        }
+        Travel+=Flat;
+    }
+    Out.Length=Travel;
+    return Out;
+}
+
+void APrimalForest::LimbsNear(FVector P,double Range,TArray<int32>& Out) const
+{
+    Out.Reset();
+    const FIntPoint A=Cell(P-FVector(Range,Range,0)), B=Cell(P+FVector(Range,Range,0));
+    for (int X=A.X;X<=B.X;++X)
+        for (int Y=A.Y;Y<=B.Y;++Y)
+            if (auto* List=LimbGrid.Find(FIntPoint(X,Y)))
+                for (int32 I:*List) Out.AddUnique(I);
+}
+
+APrimalForest::FPerch APrimalForest::LimbUnder(FVector P,double Lowest,double Highest,double Margin) const
+{
+    FPerch Best;
+    if (auto* List=LimbGrid.Find(Cell(P)))
+        for (int32 I:*List)
+        {
+            const FPerch On=OnLimb(I,P);
+            if (On && On.Aside<=On.Radius+Margin && On.Top>=Lowest && On.Top<=Highest && (!Best || On.Top>Best.Top)) Best=On;
+        }
+    return Best;
+}
+
 double APrimalForest::River(FVector P) const
 {
     const float CellLevel=Water[FMath::Clamp(int(128-P.Y/150),0,255)+256*FMath::Clamp(int(128+P.X/150),0,255)];
@@ -102,6 +158,23 @@ void APrimalForest::IndexTrees()
 {
     Grid.Reset();
     for (int32 I=0; I<Trees.Num(); ++I) Grid.FindOrAdd(Cell(Trees[I].Base)).Add(I);
+    LimbGrid.Reset();
+    Lines.Reset();
+    Lines.SetNum(Limbs.Num());
+    for (int32 I=0; I<Limbs.Num(); ++I)
+    {
+        const auto& L=Limbs[I];
+        if (!Boughs.IsValidIndex(L.Bough)) continue;
+        const double Size=L.Instance.GetScale3D().Y;
+        for (const auto& Q:Boughs[L.Bough].Line)
+        {
+            const FVector W=L.Instance.TransformPosition(FVector(Q.X,Q.Y,Q.Z));
+            Lines[I].Add(FVector4(W.X,W.Y,W.Z,Q.W*Size));
+            // Up to a metre beside the bark still finds the limb.
+            for (int X=-1;X<=1;++X) for (int Y=-1;Y<=1;++Y)
+                LimbGrid.FindOrAdd(Cell(W+FVector(X,Y,0)*(100+Q.W*Size))).AddUnique(I);
+        }
+    }
 }
 
 void APrimalForest::Query(FVector P, TArray<int32>& Out) const

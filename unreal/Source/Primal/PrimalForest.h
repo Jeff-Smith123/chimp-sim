@@ -26,6 +26,24 @@ struct FPrimalBole
     UPROPERTY() TArray<FVector3f> Rings;
 };
 
+// The middle of one kind of limb, from the trunk outwards. X, Y, Z and radius.
+USTRUCT()
+struct FPrimalBough
+{
+    GENERATED_BODY()
+    UPROPERTY() TArray<FVector4f> Line;
+};
+
+// A limb of a giant tree. It is ground for a chimp that stands on it.
+USTRUCT()
+struct FPrimalLimb
+{
+    GENERATED_BODY()
+    UPROPERTY() int32 Tree=INDEX_NONE;
+    UPROPERTY() int32 Bough=INDEX_NONE;
+    UPROPERTY() FTransform Instance=FTransform::Identity;
+};
+
 UCLASS()
 class APrimalForest : public AActor
 {
@@ -45,6 +63,23 @@ public:
     UPROPERTY() TArray<FPrimalTree> Trees;
     UPROPERTY() TArray<FPrimalBole> Boles;
     UPROPERTY() TArray<FVector> Flight;
+    UPROPERTY() TArray<FPrimalBough> Boughs;
+    UPROPERTY() TArray<FPrimalLimb> Limbs;
+    // The nearest place on the middle of a limb, seen from above.
+    struct FPerch
+    {
+        int32 Limb=INDEX_NONE;
+        FVector Middle=FVector::ZeroVector; // on the centre line
+        FVector Along=FVector::ForwardVector; // level, away from the trunk
+        double Radius=0, Aside=0, Travel=0, Length=0;
+        double Top=0; // of the bark straight above or below the point
+        explicit operator bool() const { return Limb!=INDEX_NONE; }
+    };
+    FPerch OnLimb(int32 Limb,FVector P) const;
+    // The highest limb under a point, with its top between two heights.
+    FPerch LimbUnder(FVector P,double Lowest,double Highest,double Margin=0) const;
+    // Limbs with any part closer than Range, seen from above.
+    void LimbsNear(FVector P,double Range,TArray<int32>& Out) const;
     double HeightAt(FVector P) const;
     double River(FVector P) const;
     double BarkRadius(int32 Tree,FVector Outward,double WorldZ) const;
@@ -57,8 +92,10 @@ public:
     void AddRocks(const TArray<FVector3f>& Points,const TArray<uint32>& Corners,const TArray<FTransform>& Instances);
     void Query(FVector P, TArray<int32>& Out) const;
     static FIntPoint Cell(FVector P);
+    // Centre line of every limb in the world, with its radius in W.
+    TArray<TArray<FVector4>> Lines;
 private:
-    TMap<FIntPoint,TArray<int32>> Grid;
+    TMap<FIntPoint,TArray<int32>> Grid,LimbGrid;
     struct FRockShape { TArray<FVector3f> Points; TArray<uint32> Corners; };
     struct FRock { int32 Shape; FTransform Instance; };
     TArray<FRockShape> RockShapes;

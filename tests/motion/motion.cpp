@@ -10,15 +10,15 @@
 #include "Extracted.inl"
 
 APrimalPawn::APrimalPawn(){} void APrimalPawn::BeginPlay(){} void APrimalPawn::EndPlay(const EEndPlayReason::Type){} void APrimalPawn::Tick(float){}
-void APrimalPawn::SetupPlayerInputComponent(UInputComponent*){} void APrimalHUD::DrawHUD(){}
+void APrimalPawn::CalcCamera(float,FMinimalViewInfo&){} void APrimalPawn::SetupPlayerInputComponent(UInputComponent*){} void APrimalHUD::DrawHUD(){}
 void APrimalPawn::ShowMuscles(){} void APrimalPawn::DressMuscles(){}
 APrimalForest::APrimalForest(){} void APrimalPawn::ToggleMenu(){ Menu=!Menu; }
 // Only the parts of the follow camera that feed back into the controls.
 void APrimalPawn::Camera(double Dt)
 {
-    Time+=Dt; Delay-=Dt;
+    Time+=Dt;
     if (Fly) { View->At=Valley->Flight[(int(Time*30)*2)%Valley->Flight.Num()]; return; }
-    if (Delay<0 && Tree>=0) Yaw+=FMath::FindDeltaAngleDegrees(Yaw,Heading)*(1-FMath::Exp(-5*Dt));
+    View->At=FollowPoint(Dt);
 }
 
 static FVector V(const float* P){ return FVector(P[2],-P[0],P[1]); }
@@ -35,6 +35,42 @@ struct FReader
     template<class T> std::vector<T> Read(){ int N=Int(); std::vector<T> O(N/sizeof(T)); memcpy(O.data(),B.data()+C,N); C+=N; return O; }
     std::string Label(){ auto S=Read<char>(); return std::string(S.begin(),S.end()); }
 };
+
+// The committed level is older than the canopy. Give it two limbs whose ends
+// pass each other.
+static void GrowPair(APrimalForest* F)
+{
+    auto& Line=F->Boughs.AddDefaulted_GetRef().Line;
+    for (int I=0;I<25;++I)
+    {
+        const double U=I/24.;
+        Line.Add(FVector4(1000*U,30*std::sin(5*U),150*(1-std::exp(-4*U)),34*(1+.7*std::exp(-24*U))*(1-.6*U)));
+    }
+    // The first tall trunk with twenty clear metres on one side.
+    for (int N=0;N<F->Trees.Num();++N) for (int D=0;D<16;++D)
+    {
+        const auto& T=F->Trees[N];
+        const double Angle=D*PI/8;
+        const FVector X(std::cos(Angle),std::sin(Angle),0), Y(-X.Y,X.X,0), Base=T.Base+FVector(0,0,900);
+        bool Clear=T.Height>1800 && T.Radius>60 && Base.Size2D()<15000;
+        for (int K=1;K<8;++K) Clear&=F->HeightAt(Base+X*(K*300))<Base.Z-400;
+        for (auto& O:F->Trees)
+        {
+            const FVector Gap=O.Base-T.Base;
+            if (&O!=&T && (Gap|X)>-300 && (Gap|X)<2300 && std::abs(Gap|Y)<O.Radius+170) Clear=false;
+        }
+        if (!Clear) continue;
+        for (int I=0;I<2;++I)
+        {
+            const double S=I?-1:1;
+            FPrimalLimb L; L.Tree=N; L.Bough=0;
+            L.Instance=FTransform(FMatrix(X*S,Y*S,FVector(0,0,1),I?Base+X*1900+Y*60+FVector(0,0,20):Base));
+            F->Limbs.Add(L);
+        }
+        return;
+    }
+    check(false);
+}
 
 static APrimalForest* LoadForest(const std::string& Path)
 {
@@ -83,6 +119,23 @@ static APrimalForest* LoadForest(const std::string& Path)
         if (Rock) F->AddRocks(Points,Corners,Placed);
     }
     auto Fl=R.Read<float>(); for (size_t I=0;I<Fl.size();I+=3) F->Flight.Add(V(&Fl[I])*100);
+    if (R.C<R.B.size())
+    {
+        // Same frames as Populate() in PrimalBakeCommandlet.cpp.
+        for (int N=R.Int();N--;)
+        {
+            auto Q=R.Read<float>(); auto& Line=F->Boughs.AddDefaulted_GetRef().Line;
+            for (size_t I=0;I<Q.size();I+=4) Line.Add(FVector4(Q[I+2]*100,-Q[I]*100,Q[I+1]*100,Q[I+3]*100));
+        }
+        auto Owner=R.Read<int32>(), Shape=R.Read<int32>(); auto M=R.Read<float>();
+        for (size_t I=0;I<Owner.size();++I)
+        {
+            const float* Q=&M[12*I]; auto Axis=[Q](int A){ const float L[]={Q[A],Q[4+A],Q[8+A]}; return V(L); };
+            FPrimalLimb L; L.Tree=Owner[I]; L.Bough=Shape[I]; L.Instance=FTransform(FMatrix(Axis(2),-Axis(0),Axis(1),Axis(3)*100)); F->Limbs.Add(L);
+        }
+    }
+    else GrowPair(F);
+    F->IndexTrees();
     check(R.C==R.B.size());
     return F;
 }
@@ -138,7 +191,8 @@ int main(int Argc,char** Argv)
 {
     Root=Argv[1]; const std::string What=Argv[2];
     if (What=="film" || What=="flesh") LogFile=stderr;
-    auto* Forest=LoadForest(Root+"/tests/valley/scene.bin");
+    const char* Level=getenv("LEVEL");
+    auto* Forest=LoadForest(Level?Level:Root+"/tests/valley/scene.bin");
     auto Spawn=[&](int Which)
     {
         auto* P=new APrimalPawn; P->Body=new UPoseableMeshComponent; P->View=new UCameraComponent; P->Valley=Forest;
@@ -150,7 +204,59 @@ int main(int Argc,char** Argv)
     if (What=="measure"){ for (int I=0;I<3;++I) Measure(Spawn(I)); return 0; }
     if (What=="trace") return Trace(Spawn(atoi(Argv[3])),Argv[4]);
     int Failures=0;
-    for (int I=0;I<3;++I){ auto* P=Spawn(I); P->RunChecks(); Failures+=P->Failures; }
+    if (What=="route")
+    {
+        // The filmed route through the canopy, twenty seconds of it.
+        for (int I=0;I<3;++I)
+        {
+            auto* P=Spawn(I);
+            check(P->StartLimbRoute());
+            // How close the lens comes and how deep the body sits in the wood.
+            int Close=0, Inside=0, Deep=0; double Turn=0, Jolt=0, Worst=0, LastBoom=P->Boom; FVector LastBack=(P->View->At-P->Focus).GetSafeNormal();
+            for (int F=0;F<1200;++F)
+            {
+                const int Was=P->Trips;
+                P->StepLimbRoute(); P->Camera(1./60);
+                const FVector Back=(P->View->At-P->Focus).GetSafeNormal();
+                Turn=std::max(Turn,std::acos(FMath::Clamp(Back|LastBack,-1.,1.))*180/PI); LastBack=Back;
+                Jolt=std::max(Jolt,std::abs(P->Boom-LastBoom)); LastBoom=P->Boom;
+                Close+=P->Boom<150*P->BodyScale;
+                for (int N:P->Nearby) { FVector G=P->View->At-P->Valley->Trees[N].Base; Inside+=G.Size2D()<P->Valley->Trees[N].Radius && G.Z<P->Valley->Trees[N].Height; }
+                double In=0; std::string Where;
+                P->Valley->LimbsNear(P->Pos,150,P->Around);
+                for (const char* Bone:{"hips","lumbar","thorax","neck","head"})
+                {
+                    if (!P->Id.Contains(Bone)) continue;
+                    const FVector At=P->GetActorTransform().TransformPosition(P->Pose[P->Id.FindChecked(Bone)].GetLocation());
+                    for (int L:P->Around)
+                    {
+                        const auto On=P->Valley->OnLimb(L,At);
+                        const double In2=On.Radius+9*P->BodyScale-std::hypot(On.Aside,At.Z-On.Top+On.Radius);
+                        if (In2>In) { In=In2; Where=Bone; }
+                    }
+                    for (int N:P->Nearby)
+                    {
+                        const auto& T=P->Valley->Trees[N]; const FVector G=At-T.Base;
+                        const double In2=G.Z<T.Height?T.Radius+7*P->BodyScale-G.Size2D():0;
+                        if (In2>In) { In=In2; Where=std::string(Bone)+" in trunk"; }
+                    }
+                }
+                Deep+=In>4; Worst=std::max(Worst,In);
+                if (getenv("DETAIL") && (In>4 || P->Boom<150*P->BodyScale) && F%4==0) std::printf("  %d: %s %.0f cm deep, boom %.0f, swerve %.0f, yaw %.0f, haul %.2f, mode %d, limb %d\n",F,Where.c_str(),In,P->Boom,P->Orbit,P->Yaw,P->HaulLeft,int(P->Mode),P->LimbUnderfoot);
+                if (P->Trips!=Was || F%120==0) std::printf("PRIMAL route %d: frame %d mode %d tree %d limb %d, %.1f m up\n",I,F,int(P->Mode),P->Tree,P->LimbUnderfoot,(P->Pos.Z-P->Valley->HeightAt(P->Pos))*.01);
+            }
+            std::printf("PRIMAL route %d: lens close %d frames, in a trunk %d, turns %.1f degrees and moves %.0f cm a frame at most; body in wood %d frames, %.0f cm at most\n",I,Close,Inside,Turn,Jolt,Deep,Worst);
+            std::printf("PRIMAL route %d ends in mode %d, %.1f m up, %d limbs\n",I,int(P->Mode),(P->Pos.Z-P->Valley->HeightAt(P->Pos))*.01,P->Trips);
+        }
+        return 0;
+    }
+    if (What=="limbs")
+    {
+        for (int I=0;I<3;++I){ auto* P=Spawn(I); P->RunLimbChecks(); Failures+=P->Failures; }
+        std::printf("PRIMAL LIMB failures=%d\n",Failures);
+        return Failures!=0;
+    }
+    for (int I=0;I<3;++I){ auto* P=Spawn(I); P->RunChecks(); P->ResetPlayer(); P->RunLimbChecks(); Failures+=P->Failures; }
     std::printf("PRIMAL REVIEW failures=%d\n",Failures);
     return Failures!=0;
 }

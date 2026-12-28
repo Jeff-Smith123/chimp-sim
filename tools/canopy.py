@@ -91,7 +91,8 @@ def surface_roots(m,angles,lengths,base,colour,rng):
             runner(m,arm,low,wide[k-1]*(.12+.68*(1-q)),colour,phase+1.7*j+1.)
 
 # Thickness of a trunk along its twenty clear metres and into the crown.
-girth=([-1,0,1,2.5,6,11,16,19,21.5,23.65,25.84],
+# It closes soon above the crown's own trunk, so that no bare spire stands up.
+girth=([-1,0,1,2.5,6,11,16,19,21.5,22.2,22.7],
        [1.4,1.19,1.07,1.,.989,.98,.965,.938,.72,.42,.06])
 
 def bole(mesh,h,base,centre,colour,idx,small):
@@ -99,7 +100,7 @@ def bole(mesh,h,base,centre,colour,idx,small):
     Keep ridges shallow where a climbing chimp rests against the trunk.
     """
     count=14 if small else 32
-    y=np.array([-.95,0,.21,.46,.82,1.4,2.2,3.1,4.55,6.6,8.2,10.,12.7,15.,17.3,19.2,20.65,21.7,22.8,23.9,25.84])
+    y=np.array([-.95,0,.21,.46,.82,1.4,2.2,3.1,4.55,6.6,8.2,10.,12.7,15.,17.3,19.2,20.65,21.5,21.9,22.3,22.7])
     f=np.interp(y,*girth)
     a=np.linspace(0,tau,count+1)[None,:]
     t=y[:,None]
@@ -148,72 +149,18 @@ def on_bark(rings,height,angle):
         if u*v<0.: return left+(right-left)*(u/(u-v))
     raise ValueError('Missing trunk surface under climbing vine')
 
-def galleries(m,plants,centre,idx,radius):
-    # Healed knots where the tree dropped a limb, and tufts of fern.
+def knots(m,centre,idx,radius):
+    # Healed knots where the tree dropped a limb.
     rnd=np.random.default_rng(476+idx)
     r=rnd.uniform
-    for j in range(5+idx%3):
+    for j in range(3+idx%2):
         angle=r(0,tau)
         v=radial(angle)
         y=r(3.,16.8)
         joint=centre(y)+v*radius*.62
-        if j%2==0:
-            girth=radius*r(.17,.31)
-            m.tube([joint,joint+v*radius*.33,joint+v*(radius*.36+girth*.55),joint+v*(radius*.36+girth*.62)],
-                   girth*np.array([1.7,1.08,.62,.05]),14,.70,.05)
-            continue
-        p=joint+v*radius*.36
-        for i in range(16):
-            t=i/16
-            dr=radial(angle+r(-1.5,1.5))*r(.32,.93)*(1-.56*t)
-            plants.frond(p,dr+up*(t-.5),r(.14,.27),.29,i%4,4,r(.52,1.),r(-.74,.74))
-
-def lower_forks(wood,brush,centre,idx,base,seed):
-    """Low asymmetrical forks and lianas break up the long gaps between
-    climbable boles. Keep the load-bearing core and its radius unchanged.
-    """
-    rng=np.random.default_rng(seed+26130+idx)
-    r=rng.uniform
-    # Different species carry their first fork at quite different heights.
-    # A few straight emergents keep long sightlines beneath the big crowns.
-    starts=((6.5,), (4.3,9.2), (9.7,), (), (6.1,10.8),
-            (6.2,), (4.8,8.8), (6.9,), (), (5.6,8.2))
-    forks=[]
-    for j,y in enumerate(starts[idx]):
-        angle=(idx*1.82+j*2.42+r(-.36,.36))%tau
-        v,s=radial(angle),radial(angle+np.pi/2)
-        start=centre(y)+v*base*.41
-        length=r(2.73,4.56)
-        rise=r(1.3,3.95)
-        curl=r(-1.1,1.1)
-        t=np.linspace(0,1,10)[:,None]
-        path=start+v*length*(t**1.17)+s*(curl*t+.23*np.sin(t*7))
-        path+=up*(rise*t+.47*np.sin(t*5.4)+.08*np.sin(t*14))
-        radius=base*r(.31,.49)
-        wood.tube(path,radius*(.08+.97*(1-t[:,0])**1.3),9,.79,.15)
-        # The scanned foliage at the end takes over from the bare fork.
-        ahead=normalize(path[-1]-path[-3])
-        forks.append((path[-2],ahead,radius))
-        if (idx+j)%3==0:
-            continue
-        # Cable between the inner fork and a second point on the bole.
-        # Vary sag and length. A trailing shoot still attaches to the cable.
-        t=np.linspace(0,1,21)[:,None]
-        p=path[7]
-        q=centre(y+2.8)+v*base*.83
-        sag=min(y*.82,r(2.35,5.85))
-        curve=p*(1-t)+q*t-up*(4*t*(1-t)*sag)+s*.23*np.sin(t*7.)
-        wood.tube(curve,np.linspace(.039,.021,len(t)),6,.57,.08,smooth=36)
-        for n in (3,5,7,9):
-            a=curve[n]
-            reach=r(.61,1.88)
-            drop=a-up*t*reach+s*.083*np.sin(t*9.)+v*.055*np.sin(t*14.)
-            wood.tube(drop[::4],np.linspace(.017,.003,6),4,.62,smooth=18)
-            for i in range(1,20,2):
-                arm=(radial(angle+(-1)**(i//2)*1.2+i*1.64)*r(.11,.25)-up*r(.11,.28))*(1-i*.027)
-                brush.frond(drop[i],arm,r(.09,.18),.042,6+i%3,2,r(.75,1.19),r(-.68,.68))
-    return forks
-
+        girth=radius*r(.09,.15)
+        m.tube([joint,joint+v*radius*.33,joint+v*(radius*.36+girth*.55),joint+v*(radius*.36+girth*.62)],
+               girth*np.array([1.7,1.08,.62,.05]),14,.70,.05)
 
 def fig_roots(detail,brush,centre,idx,base,seed):
     """Interlaced aerial roots in a sector of selected older trees.
@@ -256,8 +203,8 @@ def fig_roots(detail,brush,centre,idx,base,seed):
 
 # Scanned crown and kind of bark for each trunk prototype. Barks: 0 rough
 # plates, 1 fibrous with lichen, 2 smooth and grey, 3 deep furrows.
-species={False:[('jacaranda_tree',2),('tree_small_02',0),('jacaranda_tree',1),('island_tree_01',2),('jacaranda_tree',0),
-                ('tree_small_02',2),('jacaranda_tree',3),('jacaranda_tree',1),('island_tree_01',2),('tree_small_02',1)],
+species={False:[('jacaranda_tree',2),('jacaranda_tree',0),('jacaranda_tree',1),('island_tree_01',2),('jacaranda_tree',0),
+                ('jacaranda_tree',2),('jacaranda_tree',3),('jacaranda_tree',1),('island_tree_01',2),('jacaranda_tree',1)],
          True:[('tree_small_02',1),('island_tree_01',2),('tree_small_02',0),('jacaranda_tree',1)]}
 
 def tree(Model,small,idx,seed):
@@ -287,37 +234,10 @@ def tree(Model,small,idx,seed):
             bearings.append(a)
             lengths.append(length)
     if bearings: surface_roots(detail,bearings,lengths,base,colour,np.random.default_rng(seed+9051+idx+100*small))
-    # The crown itself is a scan, see crowns(). Lianas start among its forks.
-    spread=(2.04 if small else 5.04)*[1.24,.93,1.09,.85][style]
-    limb_count=(5 if small else 8)+(idx%3)
+    # The crown itself is a scan, see crowns(), and the limbs are in boughs.py.
     boughs=Model()
-    forks=[]
-    hooks=[centre((1.09+.13*r(0,1))*h)+radial(j*2.4+r(-.31,.31))*spread*r(.16,.46) for j in range(limb_count)]
     if not small:
-        galleries(boughs,plants,centre,idx,base)
-        # Catenaries grow between two real branch crotches. A few loose
-        # ends and attached ferns break up the vertical lines in the shade.
-        for j in range(2+idx%3):
-            start=hooks[j]
-            end=hooks[(j+3)%len(hooks)]
-            swing=radial(r(0,tau))
-            t=np.linspace(0.,1.,23)[:,None]
-            path=(1.-t)*start+t*end-up*4*t*(1.-t)*r(4.,15.)+swing*.225*np.sin(t*10)
-            path[:,1]=np.maximum(path[:,1],1.)
-            boughs.tube(path,np.linspace(.046,.022,len(path)),4,.62)
-            if j%2:
-                path=start+t*(swing*.83-up*r(9.,17.))+swing*.23*np.sin(t*12)
-                boughs.tube(path,np.linspace(.062,.009,len(path)),4,.59)
-            for z in range(8,19,3):
-                plants.frond(path[z],radial(a+z)*.35-up*.29,.24,.05,7,2,.77,.39)
-        for j in range(4+idx%5):
-            a=r(0,tau)
-            y=r(2.1,17.)
-            p=centre(y)+radial(a)*base*.94
-            for k in range(14):
-                t=k/14
-                vec=radial(a+r(-1.55,1.55))*r(.31,.86)*(1.-.62*t)+up*(1.29*t-.61)
-                plants.frond(p,vec,r(.13,.26),r(.18,.41),k%4,4,r(.69,1.14),r(-.72,.72))
+        knots(boughs,centre,idx,base)
         for j in range(1+idx%3):
             a=r(0,tau)
             y=r(5.,18.)
@@ -338,16 +258,13 @@ def tree(Model,small,idx,seed):
             # Match the scale of the trunk grain on a narrow cross-section.
             for coord in detail.uv[first:]:
                 coord[0]=.26+.19*j+.085*coord[0]
-        forks=lower_forks(boughs,plants,centre,idx,base,seed)
         fig_roots(detail,plants,centre,idx,base,seed)
     # Vertex alpha picks the kind of bark, the same on every part of a tree.
     for m in (wood,detail,boughs):
         if m.p: m.color=np.column_stack([np.asarray(m.color)[:,:3],np.full(len(m.p),species[small][idx][1]/3.)])
-    return wood,detail,plants,boughs,forks,centre
+    return wood,detail,plants,boughs,centre
 
-climb_view=(4.6,3.2) # world X and Z, metres
-
-def crowns(grove,rows,small,idx,centre,forks,h,seed):
+def crowns(grove,rows,small,idx,centre,h,seed):
     """Seat a scanned crown on each trunk where the two are equally thick."""
     asset=species[small][idx][0]
     cut=grove.cuts[asset][1]
@@ -356,14 +273,14 @@ def crowns(grove,rows,small,idx,centre,forks,h,seed):
     girthwise,upward=np.hypot(rows[:,0],rows[:,8]),rows[:,5]
     radius=girthwise*(.23 if small else .72)
     if small: scale={'tree_small_02':1.75,'island_tree_01':1.15,'jacaranda_tree':.36}[asset]*(radius/.22)**.6
-    else: scale={'tree_small_02':3.1,'island_tree_01':2.5,'jacaranda_tree':.66}[asset]*(radius/.70)**.72
+    else: scale={'tree_small_02':3.1,'island_tree_01':2.5,'jacaranda_tree':.90}[asset]*(radius/.70)**.6
     scale=scale*r(.72,1.16,n)
     # A crown is never thicker than the trunk below it. That puts every joint
     # above the clear bole.
-    scale=np.minimum(scale,.92*radius/cut)
+    scale=np.clip(scale,.74*radius/cut,.92*radius/cut)
     level=np.interp(-scale*cut/radius,-np.array(girth[1][3:]),girth[0][3:])
     # Start inside the trunk, so that the joint shows no edge.
-    level=np.minimum(level,24.6)-.35
+    level=np.minimum(level,22.)-.35
     axis=np.array([centre(y*h/20.) for y in level])
     yaw=np.arctan2(rows[:,2],rows[:,0])
     x=rows[:,3]+rows[:,0]*axis[:,0]+rows[:,2]*axis[:,2]
@@ -371,19 +288,6 @@ def crowns(grove,rows,small,idx,centre,forks,h,seed):
     y=rows[:,7]+upward*axis[:,1]
     # Flat umbrellas, tall domes and everything between, from one scan.
     grove.tree(asset,x,y,z,r(0,tau,n),scale,r(0,.07,n),r(0,tau,n),crown=True,stretch=r(.74,1.32,n))
-    for joint,ahead,width in forks:
-        # A leafy bough grows out of the end of each low fork.
-        x=rows[:,3]+rows[:,0]*joint[0]+rows[:,2]*joint[2]
-        z=rows[:,11]+rows[:,8]*joint[0]+rows[:,10]*joint[2]
-        y=rows[:,7]+upward*joint[1]
-        towards=np.arctan2(ahead[0],ahead[2])+yaw
-        tilt=np.arccos(np.clip(ahead[1],-1,1))*r(.62,.85,n)
-        kind='island_tree_01' if asset=='island_tree_01' else 'tree_small_02'
-        size=np.clip(width*girthwise*.42/grove.cuts[kind][1],.55,1.35) if kind=='tree_small_02' else np.clip(girthwise,.6,1.2)*.8
-        # The opening climb looks along the south face of the first tree from
-        # here. Boughs of its neighbours stay short of the camera.
-        size=size*np.where(np.hypot(x-climb_view[0],z-climb_view[1])<6.5,.42,1.)
-        grove.tree(kind,x,y,z,r(0,tau,n),size*r(.85,1.15,n),tilt,towards,crown=True)
 
 def midstorey(Model,add,grove,seed,ground,bank,spawn,kd,trees,water):
     """Shade saplings interspersed with pinnate palms in damp hollows."""
@@ -429,8 +333,8 @@ def midstorey(Model,add,grove,seed,ground,bank,spawn,kd,trees,water):
         add('palm',green,x,y,z,angle,scale,height_scale,scale)
     # Whole scanned trees make up the storey below the canopy. Few of them
     # are half grown. Stands of one species leave open floor between them.
-    for asset,count,lo,hi,sink,lean in [('tree_small_02',3400,.62,2.1,.03,.10),('island_tree_01',2100,.75,2.3,.13,.07),
-                                        ('jacaranda_tree',1500,.17,.52,.05,.05)]:
+    for asset,count,lo,hi,sink,lean in [('tree_small_02',2300,.62,1.7,.03,.10),('island_tree_01',1300,.75,1.7,.13,.07),
+                                        ('jacaranda_tree',900,.17,.42,.05,.05)]:
         x,y,z,bed=sites(count,1.6,.3)
         phase={'tree_small_02':0.,'island_tree_01':2.1,'jacaranda_tree':4.2}[asset]
         stand=np.sin(.051*x+phase+1.3*np.sin(.037*z))+np.sin(.047*z-.021*x+1.7*phase)

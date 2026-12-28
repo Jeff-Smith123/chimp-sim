@@ -98,6 +98,23 @@ def check_crowns(clusters):
     assert (gap < .16*tall+.75).all(), 'Trunk without a crown'
 
 
+def check_limbs(clusters, lines, tree, shape, frames):
+    """The walkable centre lines belong to the limbs that are drawn."""
+    drawn = np.concatenate(clusters['bough'])
+    assert len(drawn)==len(frames)==len(tree)==len(shape)
+    gap, _ = cKDTree(drawn[:,[3,7,11]]).query(frames[:,[3,7,11]])
+    assert gap.max() < .001, 'Limb without a mesh'
+    start = frames[:,[3,7,11]]
+    owner = valley.trees[tree]
+    aside = np.hypot(*(start-owner[:,:3])[:,[0,2]].T)
+    assert (aside < owner[:,3]*1.6+.6).all(), 'Limb not on its trunk'
+    ends = np.array([lines[s][-1,:3]@m.reshape(3,4)[:,:3].T+m.reshape(3,4)[:,3] for s,m in zip(shape,frames)])
+    clear = ends[:,1]-valley.floor_at(ends[:,0],ends[:,2])
+    apart, near = cKDTree(ends).query(ends,k=2)
+    print(len(frames),'limbs, ends %.1f to %.1f m up, next end within %.1f m for 95%% of them'%(clear.min(),clear.max(),np.percentile(apart[:,1],95)))
+    assert clear.min() > 3., 'Limb in the ground'
+
+
 def read_bake(path, validate_plot=False):
     raw = path.read_bytes()
     data = zlib.decompress(raw[4:])
@@ -161,7 +178,9 @@ def read_bake(path, validate_plot=False):
         counts[name] += len(rows)
         clusters[name].append(rows)
         tris[name] += len(f)
-    assert blob() == valley.flight and not stream.read()
+    assert blob() == valley.flight
+    if 'bough' in counts: check_limbs(clusters,[array(4) for _ in range(number())],array(1,'<i4')[:,0],array(1,'<i4')[:,0],array(12))
+    assert not stream.read()
     assert counts['trunk'] == len(valley.trees)
     if validate_plot:
         assert all(counts[k]==1 for k in ('figwood','figcord','figtwig','figform','figleaf','figfall'))
@@ -211,6 +230,7 @@ if __name__ == '__main__':
         valley.out = valley.root/'tests/valley'
         valley.kibale.fall_rows, valley.kibale.fall_cols = 12, 5
         valley.surface_at = valley.floor_at
+        valley.trees, valley.kibale.fig = valley.every_tree, 1616
         print('No local bake. Underfoot.png and Land.png are not tested.')
     print('Testing', valley.out)
     river, current = read_bake(valley.out/'scene.bin',validate_plot=True)

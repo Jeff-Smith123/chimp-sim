@@ -55,6 +55,8 @@ UPrimalBakeCommandlet::UPrimalBakeCommandlet()
 #include "ImageUtils.h"
 #include "ImageCore.h"
 #include "Materials/MaterialExpressionCustom.h"
+#include "Materials/MaterialExpressionDDX.h"
+#include "Materials/MaterialExpressionDDY.h"
 #include "Materials/MaterialExpressionTextureCoordinate.h"
 #include "Materials/MaterialExpressionTime.h"
 #include "Materials/MaterialExpressionSceneTexture.h"
@@ -1110,7 +1112,8 @@ void Populate(UWorld* World)
     {
         FString Kind=R.Label();
         FString Label=FString::Printf(TEXT("%s_%02d"),*Kind,I);
-        bool Wood=Kind==TEXT("trunk")||Kind==TEXT("log")||Kind==TEXT("root")||
+        const bool Bough=Kind==TEXT("bough");
+        bool Wood=Bough||Kind==TEXT("liana")||Kind==TEXT("trunk")||Kind==TEXT("log")||Kind==TEXT("root")||
             Kind==TEXT("figcord") || Kind==TEXT("figtwig");
         const bool Ridge=Kind==TEXT("ridge");
         const bool Sapling=Kind==TEXT("sapling");
@@ -1148,7 +1151,8 @@ void Populate(UWorld* World)
         if (Kind==TEXT("dry_branches_medium_01")) Range=2250;
         if (Kind.StartsWith(TEXT("pachira"))) Range=6200;
         // A crown never outlives the trunk that carries it.
-        if (Woody || Kind==TEXT("trunk")) Range=62000;
+        if (Woody || Bough || Kind==TEXT("trunk")) Range=62000;
+        if (Kind==TEXT("liana")) Range=16000;
         if (const float Far=PlantReach(Kind)) Range=FMath::RoundToInt(Far);
         if (Sapling || Kind==TEXT("palm")) Range=6200;
         if (Ridge) Range=0;
@@ -1190,6 +1194,33 @@ void Populate(UWorld* World)
     auto Flight=R.Read<float>();
     for (const auto& Tr:Forest->Trees) check(Forest->Boles.IsValidIndex(Tr.Profile));
     for (int I=0;I<Flight.Num();I+=3) Forest->Flight.Add(ReadVec(&Flight[I])*100);
+    // The limbs of tools/boughs.py, with the frame of an instance above.
+    const int Boughs=R.Int();
+    for (int I=0;I<Boughs;++I)
+    {
+        auto& Line=Forest->Boughs.AddDefaulted_GetRef().Line;
+        const auto Points=R.Read<float>();
+        for (int K=0;K<Points.Num();K+=4)
+        {
+            const FVector P(Points[K+2],-Points[K],Points[K+1]);
+            Line.Add(FVector4f(FVector3f(P*100),Points[K+3]*100));
+        }
+    }
+    const auto Owners=R.Read<int32>();
+    const auto Shapes=R.Read<int32>();
+    const auto Frames=R.Read<float>();
+    check(Owners.Num()==Shapes.Num() && Frames.Num()==Owners.Num()*12);
+    for (int I=0;I<Owners.Num();++I)
+    {
+        const float* P=&Frames[12*I];
+        auto Axis=[P](int A){ return V(P[A],P[4+A],P[8+A]); };
+        auto& Limb=Forest->Limbs.AddDefaulted_GetRef();
+        Limb.Tree=Owners[I];
+        Limb.Bough=Shapes[I];
+        Limb.Instance=FTransform(FMatrix(Axis(2),-Axis(0),Axis(1),Axis(3)*100));
+        check(Forest->Trees.IsValidIndex(Limb.Tree) && Forest->Boughs.IsValidIndex(Limb.Bough));
+    }
+    Forest->IndexTrees();
     R.Finish();
     World->SpawnActor<APlayerStart>(Forest->Spawn+FVector(0,0,100),FRotator::ZeroRotator);
     PlantSaplings(Forest,Scans.FindChecked(TEXT("figtwig")),Scans.FindChecked(TEXT("figleaf")));

@@ -1,9 +1,9 @@
 """Build instanced valley geometry from the playable height grid and Poly Haven maps."""
 from pathlib import Path
 if __package__:
-    from . import canopy, river_grove, kibale
+    from . import boughs, canopy, river_grove, kibale
 else:
-    import canopy, river_grove, kibale
+    import boughs, canopy, river_grove, kibale
     import trees as scanned
 import struct, zlib, io, json
 import numpy as np
@@ -32,6 +32,12 @@ for _ in range(read()):
     for j in range(read()):block()
 flight=block()
 assert not stream.read()
+# The archive has a trunk every five metres. Keep those that make an open
+# canopy, and always the two at the starting bank that the checks climb.
+every_tree=trees
+kept,giant=boughs.thin(every_tree,spawn[[0,2]],(1616,1617))
+trees=every_tree[kept]
+kibale.fig=int(np.searchsorted(kept,1616))
 rng=np.random.default_rng(seed)
 
 # Assemble the foliage masks into one mipmapped atlas. Precompose thousands
@@ -718,17 +724,26 @@ def build():
                 grove.place(asset,part,variant,x[some],y[some]-sink*s,z[some],yaw,s,lean,towards,stretch=r(.8,1.2,len(s)))
     # Keep tree variation independent of changes to ground scatter.
     tree_rng=np.random.default_rng(seed+22)
+    axes,bores,bark={},{},{}
     for small in [True,False]:
-        group=trees[(trees[:,4]<10)==small]
+        group=np.flatnonzero((every_tree[:,4]<10)==small)
         for idx,part in enumerate(np.array_split(tree_rng.permutation(group),4 if small else 10)):
-            x,y,z,r,h,top=part.T
-            rot=tree_rng.uniform(0,tau,len(x))
+            # Every tree keeps the shape and turn it had among all of them.
+            rot=tree_rng.uniform(0,tau,len(part))
+            here=np.isin(part,kept)
+            part,rot=part[here],rot[here]
+            x,y,z,r,h,top=every_tree[part].T
             size=r/(.23 if small else .72)
-            *parts,forks,centre=canopy.tree(Model,small,idx,seed)
+            *parts,centre=canopy.tree(Model,small,idx,seed)
             for k,m in zip(['trunk','root','creeper','limb'],parts):
                 if m.p: add(k,m,x,y,z,rot,size,h/(5 if small else 20),size)
             rows=next(rows for k,m,rows in models if m is parts[0])
-            canopy.crowns(grove,rows,small,idx,centre,forks,5. if small else 20.,seed)
+            canopy.crowns(grove,rows,small,idx,centre,5. if small else 20.,seed)
+            for i,row in zip(np.searchsorted(kept,part),rows):
+                axes[i]=lambda level,m=row[:12].reshape(3,4),c=centre: m[:,:3]@c((level-m[1,3])/m[1,1])+m[:,3]
+                bores[i]=lambda level,m=row,r=every_tree[kept[i],3]: r*np.interp((level-m[7])/m[5]*(4. if small else 1.),*canopy.girth)
+                bark[i]=canopy.species[small][idx][1]
+    shapes,limbs=boughs.grow(Model,lambda kind,mesh,rows:models.append((kind,mesh,rows)),grove,trees,giant[kept],axes,bores,bark,seed,floor_at)
     # Preserve the 1337 valley's understory beneath the new trees.
     if seed==1337:
         rng.bit_generator.state=dict(bit_generator='PCG64',has_uint32=1,uinteger=4162517771,
@@ -847,9 +862,16 @@ def build():
         for i,a in enumerate(m.arrays()):array(a,'<i4' if i==3 else '<f4')
         integer(1);array(rows)
     emit(flight)
+    # The centre lines and radii of the limbs, for climbing and walking.
+    integer(len(shapes)*len(shapes[0]))
+    for bough in sum(shapes,[]): array(bough.line)
+    array([tree for tree,_,_ in limbs],'<i4')
+    array([shape for _,shape,_ in limbs],'<i4')
+    array(np.array([m for _,_,m in limbs]).reshape(-1,12))
     raw=data.getvalue()
     with (out/'scene.bin').open('wb') as f:
         f.write(struct.pack('<I',len(raw))+zlib.compress(raw,2))
+    print(len(trees),'trees,',int(giant.sum()),'giants,',len(limbs),'limbs')
     print(len(models),'prototypes',sum(len(rows) for _,_,rows in models),'instances',len(raw),'bytes')
 if __name__=='__main__':build()
 

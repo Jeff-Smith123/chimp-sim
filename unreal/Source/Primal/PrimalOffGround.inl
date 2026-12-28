@@ -62,7 +62,7 @@ void APrimalPawn::UpdateOffGround(double Dt)
     Ease(ShakePower,ShakeTime<ShakeLength && Standing?FMath::Square(FMath::Sin(PI*ShakeTime/ShakeLength)):0.,16.);
 
     // Stand up where the water would reach the chest of an animal on all fours.
-    const double Depth=(Valley->River(Pos)-Valley->HeightAt(Pos))/BodyScale;
+    const double Depth=(Valley->River(Pos)-Bare(Pos))/BodyScale;
     const bool Afoot=Western() && !Swimming && !Climbing() && !Airborne();
     const bool Deep=Afoot && S<260. && Depth>(Wading>.5?21.:27.);
     Wading=FMath::Clamp(Wading+Dt*(Deep?2.1:Afoot?-1.7:-5.),0.,1.);
@@ -199,4 +199,119 @@ void APrimalPawn::WadingHand(int I,FVector& Pad,FQuat& Grip)
     const double Take=FMath::SmoothStep(.15,1.,Wading);
     Grip=FQuat::Slerp(Grip,Loose,Take);
     Pad=FMath::Lerp(Pad,Wrist+Loose.RotateVector(ContactPoint(I,true)),Take);
+}
+
+// Take hold of a limb beside the trunk and climb over its edge.
+void APrimalPawn::StartHaul(int32 Goal,FVector Target)
+{
+    const auto& T=Valley->Trees[Tree];
+    const auto On=Valley->OnLimb(Goal,Target);
+    HaulFrom=Pos;
+    HaulTo=Target;
+    HaulYaw=Heading;
+    HaulTurn=FMath::FindDeltaAngleDegrees(Heading,On.Along.Rotation().Yaw);
+    HaulArc=FMath::FindDeltaAngleDegrees((Pos-T.Base).Rotation().Yaw,(Target-T.Base).Rotation().Yaw);
+    // Come round on the side where the limb is.
+    if (FMath::Abs(HaulTurn)>120. && HaulTurn*HaulArc<0.) HaulTurn+=HaulTurn<0.?360.:-360.;
+    HaulTime=HaulLeft=FMath::Lerp(.95,1.20,FMath::SmoothStep(40.,150.,FVector::Dist2D(Pos,Target)))*(ChimpIndex==2?.85:1.);
+    // It passes the limb on the side where it hangs.
+    const auto Beside=Valley->OnLimb(Goal,Pos);
+    const double Off=(Pos-Beside.Middle)|FVector(-Beside.Along.Y,Beside.Along.X,0);
+    HaulSide=FMath::Abs(Off)>5.?FMath::Sign(Off):HaulArc>0.?-1.:1.;
+    LimbUnderfoot=Goal;
+    Tree=-1;
+    Mode=EPrimalMotion::Jump;
+    Lift=0;
+    PushOff=0;
+    Speed=FVector::ZeroVector;
+    // The first hold is the part of the limb that is nearest to the chest.
+    const FTransform End(FRotator(0,HaulYaw+HaulTurn,0).Quaternion(),Target,FVector(BodyScale));
+    const auto Near=Valley->OnLimb(Goal,Pos);
+    for (int I=0;I<4;++I)
+    {
+        HaulRest[I]=Narrow(End.TransformPosition(RestTrack(I,1,0)));
+        HaulRest[I].Z=Footing(HaulRest[I])-.32*BodyScale;
+        if (I>1) continue;
+        // The hand on the side of the trunk holds closer to it.
+        const FVector Left=FRotator(0,Heading,0).Quaternion().RotateVector(FVector::RightVector);
+        const double Along=(I?-1.:1.)*((Left|Near.Along)<0.?-13.:13.)*BodyScale;
+        const double Out=FMath::Max(0.,T.Radius+24.*BodyScale-FVector::Dist2D(Near.Middle,T.Base));
+        FVector Hold=Near.Middle+Near.Along*(Along+Out);
+        Hold+=(Pos-Near.Middle).GetSafeNormal2D()*(.35*Near.Radius);
+        Hold.Z=Footing(Hold);
+        HaulHold[I]=Hold;
+    }
+}
+
+// Pull up on both hands, bring the body over the edge and turn outwards.
+void APrimalPawn::Haul(double Dt)
+{
+    const auto& T=Valley->Trees[Valley->Limbs[LimbUnderfoot].Tree];
+    HaulLeft=FMath::Max(0.,HaulLeft-Dt);
+    const double Done=1.-HaulLeft/HaulTime;
+    const double Over=FMath::SmoothStep(.12,.92,Done), Raise=FMath::SmoothStep(.10,.72,Done);
+    const FVector A=HaulFrom-T.Base, B=HaulTo-T.Base;
+    // It leans in to pull, so the feet stay a little further out.
+    const double Further=20.*BodyScale*FMath::SmoothStep(0.,.12,Done)*(1.-FMath::SmoothStep(.5,.85,Done));
+    const double Far=FMath::Lerp(A.Size2D(),B.Size2D(),Over)+Further;
+    const FVector Way=FRotator(0,A.Rotation().Yaw+HaulArc*Over,0).Vector();
+    Pos=FVector(T.Base.X+Way.X*Far,T.Base.Y+Way.Y*Far,FMath::Lerp(HaulFrom.Z,HaulTo.Z,Raise));
+    // The trunk of the body goes round the wood, not through it.
+    const auto On=Valley->OnLimb(LimbUnderfoot,Pos);
+    const FVector Aside=FVector(-On.Along.Y,On.Along.X,0)*HaulSide;
+    const double Middle=On.Top-On.Radius, Keep=On.Radius+18.*BodyScale;
+    const double Height=FMath::Clamp(Middle,Pos.Z+32.*BodyScale,Pos.Z+100.*BodyScale)-Middle;
+    const double Need=FMath::Sqrt(FMath::Max(0.,Keep*Keep-Height*Height));
+    Pos+=Aside*(FMath::Max(0.,Need-((Pos-On.Middle)|Aside))*FMath::SmoothStep(0.,.16,Done));
+    Heading=HaulYaw+HaulTurn*FMath::SmoothStep(.18,.92,Done);
+    Energy-=Dt*.065;
+    if (HaulLeft>0.) return;
+    Mode=EPrimalMotion::Idle;
+    Pos=HaulTo;
+    Leaping=false;
+}
+
+// The hands take hold one after the other and later step to where they carry
+// the body on the limb. The feet push off the bark and step up last.
+FVector APrimalPawn::HaulLimb(int I,FQuat& Grip)
+{
+    const FTransform& Actor=GetActorTransform();
+    const double Done=1.-HaulLeft/HaulTime;
+    // The hand on the side of the limb goes first, the foot there last.
+    const bool First=(HaulArc>0.)==(I%2==0);
+    auto Reach=[&](FVector From,FVector To,double Start,double End,double Arc)
+    {
+        const double U=FMath::Clamp((Done-Start)/(End-Start),0.,1.);
+        return FMath::Lerp(From,To,FMath::SmoothStep(0.,1.,U))+FVector(0,0,Arc*BodyScale*FMath::Square(FMath::Sin(PI*U)));
+    };
+    const double Side=I%2?-1.:1.;
+    const FQuat Rest=Twist(-Side*(I<2?.18:.02));
+    const FQuat Bark=Actor.InverseTransformRotation(Holds[I].Rotation);
+    FVector World;
+    if (I<2)
+    {
+        const double Start=First?0.:.13;
+        World=Reach(Holds[I].Point,HaulHold[I],Start,Start+.26,13.);
+        if (Done>.5) World=Reach(HaulHold[I],HaulRest[I],First?.52:.70,First?.76:.94,9.);
+        Grip=FQuat::Slerp(Bark,Rest,FMath::SmoothStep(Start,Start+.24,Done));
+    }
+    else
+    {
+        const double Start=First?.36:.52;
+        World=Reach(Holds[I].Point,HaulRest[I],Start,First?.80:.98,15.);
+        Grip=FQuat::Slerp(Bark,Rest,FMath::SmoothStep(Start,Start+.3,Done));
+    }
+    return AirPad[I]=Actor.InverseTransformPosition(World);
+}
+
+// How far the fingers of a hand are hooked during the pull. They open to let
+// go of the bark, close over the edge of the limb and open again at the top.
+double APrimalPawn::HaulGrip(int I) const
+{
+    const double Done=1.-HaulLeft/HaulTime;
+    const bool First=(HaulArc>0.)==(I%2==0);
+    const double Start=First?0.:.13, Off=First?.52:.70;
+    const double OnBark=1.-FMath::SmoothStep(Start,Start+.09,Done);
+    const double OnLimb=FMath::SmoothStep(Start+.13,Start+.26,Done)*(1.-FMath::SmoothStep(Off-.03,Off+.10,Done));
+    return FMath::Max(FMath::Max(OnBark,.85*OnLimb),.25);
 }
