@@ -1476,6 +1476,50 @@ void APrimalPawn::CaptureReview()
     }
     // Optional fixed-step tracking shot across a clear patch of the valley.
     // Capture full cycles, including the change of gait and braking.
+    // Ground movement in one take, at 30 frames a second: stand, walk, sprint,
+    // stop, turn back, sprint, jump, stop, then sit down to rest.
+    // -OnGround=0, 1 or 2 picks the animal; -FrontView films along the path.
+    int OnGroundReel=0;
+    if (FParse::Value(FCommandLine::Get(),TEXT("OnGround="),OnGroundReel))
+    {
+        constexpr int Length=1140;
+        const int F=Frame-25;
+        if (Frame==1)
+        {
+            if (!SelectChimp(OnGroundReel)) { FPlatformMisc::RequestExitWithStatus(false,1); return; }
+            ResetPlayer();
+            Pos=FVector(8700,6750,0);
+            Pos.Z=Valley->HeightAt(Pos);
+            for (int J=0;J<60;++J) Advance(1./60,FVector::ZeroVector,false,false);
+            RestInReview=true;
+        }
+        const bool Out=F>=45 && F<315, Back=F>=375 && F<600;
+        const FVector Stick=Out?FVector::ForwardVector:Back?-FVector::ForwardVector:FVector::ZeroVector;
+        if (F>=0) Advance(1./60,Stick,(Out && F>=225) || (Back && F>=465),F==540);
+        Camera(1./60);
+        const bool FrontView=FParse::Param(FCommandLine::Get(),TEXT("FrontView"));
+        // Close enough to stay inside the line of trunks beside the path.
+        FVector At=Pos+(FrontView?FVector(330,60,70):FVector(20,235,60))*BodyScale;
+        FVector Target=Pos+FVector(0,0,50)*BodyScale;
+        if (Airborne())
+        {
+            // Hold the height so that the jump reads against the ground.
+            const double Lift=Pos.Z-Valley->HeightAt(Pos);
+            At.Z-=Lift;
+            Target.Z-=Lift*.5;
+        }
+        At.Z=FMath::Max(At.Z,Valley->HeightAt(At)+25.);
+        View->SetWorldLocationAndRotation(At,(Target-At).Rotation());
+        View->FieldOfView=FrontView?55:72;
+        if (F>=0 && F<Length && F%2==0)
+            Picture(FString::Printf(TEXT("OnGround%d%s_%04d.png"),OnGroundReel,FrontView?TEXT("Front"):TEXT("Side"),F/2),false,false);
+        if (F==Length+1)
+        {
+            UE_LOG(LogTemp,Display,TEXT("PRIMAL REVIEW failures=%d"),Failures);
+            FPlatformMisc::RequestExitWithStatus(false,Failures?1:0);
+        }
+        return;
+    }
     if (FParse::Param(FCommandLine::Get(),TEXT("GaitReel")))
     {
         if (Frame==1)
