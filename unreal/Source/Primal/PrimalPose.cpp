@@ -342,7 +342,7 @@ void APrimalPawn::Animate(double Dt,double Travel)
     // The head and chest lead into a turn and the pelvis follows.
     const double Swerve=Ground*FMath::Clamp(TurnRate,-3.,3.);
     const double PelvisYaw=.045*Swerve+.045*Slant+.12*Drive*(Protraction[2]-Protraction[3])-.16*C*Brace+.07*Stroke*(1.-.7*SwimDrive);
-    const double ChestYaw=-.075*Swerve+.085*Slant+.085*Drive*(Protraction[0]-Protraction[1])+.33*C*Brace-.46*C*FreeArm-.11*Stroke*(1.-.7*SwimDrive);
+    const double ChestYaw=-.115*Swerve+.085*Slant+.085*Drive*(Protraction[0]-Protraction[1])+.33*C*Brace-.46*C*FreeArm-.11*Stroke*(1.-.7*SwimDrive);
     const double ShoulderRoll=Bank-.088*Load-.015*Shift;
     // The Western bind pose already has a pronounced arch. Open the
     // lumbosacral angle and lift the sternum around the loaded arms.
@@ -356,7 +356,7 @@ void APrimalPawn::Animate(double Dt,double Travel)
     // Lead with the head on turns. Hold a glance briefly instead of
     // sweeping at a constant rate from side to side every stride.
     double Scan=.65*FMath::Sin(Clock*1.13)+.35*FMath::Sin(Clock*2.43+.36);
-    double Look=(.23+.13*Resting)*FMath::SmoothStep(.15,.78,FMath::Abs(Scan))*FMath::Sign(Scan)*(1-.83*Motion)*Ground*(1.+.7*Seat)+Bank*1.13-.115*Swerve-.03*Slant;
+    double Look=(.23+.13*Resting)*FMath::SmoothStep(.15,.78,FMath::Abs(Scan))*FMath::Sign(Scan)*(1-.83*Motion)*Ground*(1.+.7*Seat)+Bank*1.13-.19*Swerve-.03*Slant;
     const double Nod=.046*Resting*FMath::Sin(Clock*1.62+.2)+.018*Walk*FMath::Sin(2*ArmPhase-.97);
     Look+=C*(.25*Brace-.42*Search);
     // Watch the way down over one shoulder, and look around while resting.
@@ -364,9 +364,9 @@ void APrimalPawn::Animate(double Dt,double Travel)
     // Lift the neck and point the muzzle forwards to breathe during the
     // stroke. The juvenile has a shorter neck and a more projecting nose.
     const double SurfaceLook=(SwimBlend+.83*Wade)*(ChimpIndex==2?.26:.13);
-    Child(Index(TEXT("neck")),Twist(.42*Look)*Bend(Lean*.56-.56*Seat-.42*Tall-.85*C+.6*Nod+.27*Stroll-SurfaceLook-.40*SwimBlend+
+    Child(Index(TEXT("neck")),Twist(.42*Look)*Bend(Lean*.56-.56*Seat-.42*Tall-.85*C+.6*Nod+.30*Stroll+.07*Walk-SurfaceLook-.40*SwimBlend+
         (Native?-.245*Ground+.117*Walk+.14*Run:.28*Ground+.55*Walk+.38*Run)-.32*PitchCycle));
-    FQuat Gaze=Twist(Look)*Bend(Lean*.29+C*(-.37+.74*Descend+.026*Pull)+Drop*.0065+Nod-.27*Yawn+.24*Stroll-.79*SurfaceLook-.14*SwimBlend+
+    FQuat Gaze=Twist(Look)*Bend(Lean*.29+C*(-.37+.74*Descend+.026*Pull)+Drop*.0065+Nod-.27*Yawn+.30*Stroll+.08*Walk-.79*SurfaceLook-.14*SwimBlend+
         (Native?-.08*Ground+.09*Walk+.06*Run:.16*Ground+.24*Walk+.12*Run)-.28*PitchCycle);
     // A pause to listen follows the slow head turn. Keep the waterline
     // and climbing poses independent of this small lateral tilt.
@@ -451,7 +451,7 @@ void APrimalPawn::Animate(double Dt,double Travel)
             // Wild chimps on a road (Gruber and Zuberbuehler 2013, PLOS ONE,
             // video S1) land the hind foot behind the hand and push off with
             // the leg stretched far behind the rump.
-            if (!Front) Goal.X-=(ChimpIndex==2?9.:13.)*Walk;
+            if (!Front) Goal.X-=(ChimpIndex==2?9.:13.)*Walk+4.*Stroll;
             Goal.X+=FMath::Sin(Lean)*32*Stance;
             Goal.Y-=FMath::Sin(Roll)*46*Stance;
             const FStride Gait={T,Contact,AdvancePhase,Stride*FMath::Lerp(.55,1.,Stance)*(1-.38*Braking),Stance,Run,Forward,Moving};

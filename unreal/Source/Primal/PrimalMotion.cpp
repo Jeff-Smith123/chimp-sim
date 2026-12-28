@@ -243,7 +243,7 @@ void APrimalPawn::Advance(double Dt,FVector Stick,bool Run,bool Jump)
         else if (!Wish.IsZero() || Speed.Size()>12)
         {
             const double Away=FMath::FindDeltaAngleDegrees(Heading,(Wish.IsZero()?Speed:Wish).Rotation().Yaw);
-            const double Most=Dt*FMath::Lerp(320.,250.,FMath::SmoothStep(165.,500.,Speed.Size()));
+            const double Most=Dt*FMath::Lerp(205.,235.,FMath::SmoothStep(165.,500.,Speed.Size()));
             Heading+=FMath::Clamp(Away*Blend(9),-Most,Most);
         }
         double Floor=Valley->HeightAt(Pos), Water=Valley->River(Pos);
