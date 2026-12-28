@@ -51,7 +51,8 @@ static void GrowPair(APrimalForest* F)
         const auto& T=F->Trees[N];
         const double Angle=D*PI/8;
         const FVector X(std::cos(Angle),std::sin(Angle),0), Y(-X.Y,X.X,0), Base=T.Base+FVector(0,0,900);
-        bool Clear=T.Height>1800 && T.Radius>60;
+        bool Clear=T.Height>1800 && T.Radius>60 && Base.Size2D()<15000;
+        for (int K=1;K<8;++K) Clear&=F->HeightAt(Base+X*(K*300))<Base.Z-400;
         for (auto& O:F->Trees)
         {
             const FVector Gap=O.Base-T.Base;
