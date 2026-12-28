@@ -1,5 +1,6 @@
 #include "PrimalPawn.h"
 #include "PrimalForest.h"
+#include "PrimalCoat.h"
 #include "Components/PoseableMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 
@@ -18,6 +19,8 @@ FQuat Aim(FVector From,FVector To)
     return FRotationMatrix::MakeFromXY(To,Side).ToQuat()*FRotationMatrix::MakeFromXY(From,Side).ToQuat().Inverse();
 }
 }
+
+#include "PrimalOffGround.inl"
 
 // Advance the holds in surface distance. A hand reaches before the foot
 // on its side. During support the target stays on the bark, including on
@@ -55,7 +58,7 @@ void APrimalPawn::ClimbContacts(double Dt)
     ClimbPower+=((Step>.001?1.:0.)-ClimbPower)*Ease;
     const double Down=FMath::Max(0.,-ClimbAxis.X*ClimbSign);
     const double Across=FMath::Abs(ClimbAxis.Y);
-    const double Span=BodyScale*(Trunk?FMath::Lerp(95.,45.,Across):78.);
+    const double Span=BodyScale*(Trunk?FMath::Lerp(ChimpIndex==2?101.:110.,48.,Across):78.);
     ClimbPhase=FMath::Frac(1.+ClimbPhase+ClimbSign*Step/Span);
     for (int I=0;I<4;++I)
     {
@@ -80,15 +83,15 @@ void APrimalPawn::ClimbContacts(double Dt)
         }
         const double Lead=Span*((T<Duty || H.FromEnd?0.:1.)+Duty*.5-T);
         const double Lane=Side*(Hand?29.:22.)*BodyScale+Lead*ClimbAxis.Y;
-        const double Level=(Hand?159.+5.*Down:47.)*BodyScale+Lead*ClimbAxis.X;
+        const double Level=(Hand?162.+3.*Down:45.)*BodyScale+Lead*ClimbAxis.X;
         FVector Target,Normal;
         if (Trunk)
         {
             const auto& Tr=Valley->Trees[Tree];
             const double Arc=FMath::Clamp(Lane/Radius,-1.21,1.21);
             Normal=Outward.RotateAngleAxis(-FMath::RadiansToDegrees(Arc),FVector::UpVector);
-            Target=Tr.Base+Normal*Surface(Normal,Pos.Z+Level,Hand);
-            Target.Z=Pos.Z+Level;
+            Target=Tr.Base+Normal*Surface(Normal,HoldHeight()+Level,Hand);
+            Target.Z=HoldHeight()+Level;
         }
         else
         {
@@ -163,16 +166,16 @@ void APrimalPawn::Animate(double Dt,double Travel)
     bool Swimming=Mode==EPrimalMotion::Swim;
     if (Climbing()!=WasClimbing)
     {
-        static const FName Ends[]={"handL","handR","footL","footR"};
-        for (int I=0;I<4;++I) PreviousEnds[I]=Pose[Id.FindChecked(Ends[I])];
+        KeepEnds();
         StartBlend=ClimbBlend;
         ClimbTransition=Climbing() && ClimbBlend>=.999?0.:1.;
     }
     if (Climbing()) ClimbContacts(Dt);
     else ClimbPower=0.;
     WasClimbing=Climbing();
-    ClimbTransition=FMath::Max(0.,ClimbTransition-Dt*(Climbing()?4.6:6.5));
+    ClimbTransition=FMath::Max(0.,ClimbTransition-Dt*(Climbing()?(MountLeft>0?1./MountTime:4.6):Airborne()?6.5:3.7));
     ClimbBlend=FMath::Lerp(Climbing()?1.:0.,StartBlend,FMath::SmoothStep(0.,1.,ClimbTransition));
+    UpdateOffGround(Dt);
     Blend(SwimBlend,Swimming);
     Blend(AirBlend,Airborne());
     const bool Moving=S>12 && !Climbing() && !Airborne() && !Swimming;
@@ -191,7 +194,7 @@ void APrimalPawn::Animate(double Dt,double Travel)
     if (!Moving && !Climbing() && !Swimming && !Airborne()) Gallop=0;
     if (Moving) Phase+=AdvancePhase;
     else if (Climbing()) Phase=ClimbPhase;
-    else if (Swimming) Phase+=Dt*1.15;
+    else if (Swimming) Phase+=Dt*FMath::Lerp(.62,.98,SwimDrive);
     else if (!Airborne()) Phase=.47; // Start on the forward hand and trailing foot.
     Phase=FMath::Frac(Phase);
     double Wave=FMath::Sin(Phase*2*PI);
@@ -262,8 +265,13 @@ void APrimalPawn::Animate(double Dt,double Travel)
     const double Search=ClimbPower*ClimbAxis.Y*ClimbSign;
     const double Descend=ClimbPower*FMath::Max(0.,-ClimbAxis.X*ClimbSign);
     const double BankPitch=Mode==EPrimalMotion::Rock?FMath::Atan(G.Size())-.35:1.174;
-    FQuat Torso=Tilt*Bend((-BankPitch+.057*Pull+.036*Descend)*C+
-        .095*SwimBlend+AirBlend*FMath::Clamp(-Lift*.00045,-.26,.35)+PitchCycle);
+    // On a trunk the shoulder of the reaching arm rises and the hips swing
+    // under the arm that holds. In water the body rolls into each stroke.
+    const double Perched=C*(1.-ClimbPower)*(Tree>=0?1.:0.);
+    const double Stroke=SwimBlend*FMath::Sin(2*PI*(Phase-.02));
+    const double SideLean=C*(-.15*Brace-.13*Search+.035*Perched*FMath::Sin(Clock*.8)-.10*FreeArm)+Stroke*(.13*SwimDrive+.04)+.31*Shake(.05);
+    FQuat Torso=FQuat(FVector::ForwardVector,SideLean)*Tilt*Bend((-BankPitch+.075*Pull+.036*Descend+.10*Perched-.012*Jolt)*C+
+        SwimBlend*(FMath::Lerp(-.66,-.20,SwimDrive)+.035*FMath::Sin(4*PI*Phase))+AirBlend*FMath::Clamp(-Lift*.00045,-.26,.35)+PitchCycle);
     double Bob=(.9-1.35*FMath::Cos(2*ArmPhase))*Walk+Run*((ChimpIndex==2?3.8:6.4)*LaunchWave-4.);
     double Sway=Walk*(2.8*FMath::Sin(ArmPhase-.36)+.8*Wave)+Run*1.65*Wave+Shift;
     const int Pelvis=Id.FindChecked(TEXT("hips"));
@@ -272,8 +280,10 @@ void APrimalPawn::Animate(double Dt,double Travel)
     Height+=(ChimpIndex==2?2.4:3.1)*Extension-Crouch;
     FVector Hips=Tilt.RotateVector(FVector(Bind[Pelvis].X+Run*(2+2*Gather)+.72*Transfer+.38*Shift,Sway,Height));
     const FVector Perch=Mode==EPrimalMotion::Rock?FVector(-22,0,52):FVector(-7,0,61);
-    Hips=FMath::Lerp(Hips,Perch+FVector(3.5*Pull-3.*Descend,5.3*Brace+3.*Search,
-        -2.75*ClimbAxis.X*Pull+.62*Breath),C);
+    Hips=FMath::Lerp(Hips,Perch+FVector(3.5*Pull-3.*Descend-9.*Perched+.45*Jolt,8.5*Brace+4.*Search+Perched*(2.6*FMath::Sin(Clock*.8)+4.*FreeArm),
+        -3.6*ClimbAxis.X*Pull+(.62+.5*Perched)*Breath-6.*Perched+Jolt),C);
+    // Only the head and the top of the shoulders stay above the water.
+    Hips.Z+=SwimBlend*(FMath::Lerp(-46.,-34.,SwimDrive)+1.6*FMath::Sin(4*PI*Phase)+.8*Jolt);
     auto Index=[this](FName N){ return Id.FindChecked(N); };
     const auto& Ref=Valley->Chimp->GetRefSkeleton();
     auto Origin=[&](int I)
@@ -282,13 +292,13 @@ void APrimalPawn::Animate(double Dt,double Travel)
         return Pose[P].TransformPosition(Bind[I]-Bind[P]);
     };
     auto Child=[&](int I,FQuat Q){Pose[I]=FTransform(Q,Origin(I));};
-    const double PelvisYaw=.095*Drive*(Protraction[2]-Protraction[3])-.105*C*Brace;
-    const double ChestYaw=.06*Drive*(Protraction[0]-Protraction[1])+.124*C*Brace;
+    const double PelvisYaw=.095*Drive*(Protraction[2]-Protraction[3])-.16*C*Brace+.07*Stroke;
+    const double ChestYaw=.06*Drive*(Protraction[0]-Protraction[1])+.23*C*Brace-.30*C*FreeArm-.11*Stroke;
     const double ShoulderRoll=Bank-.061*Load-.015*Shift;
     // The Western bind pose already has a pronounced arch. Open the
     // lumbosacral angle and lift the sternum around the loaded arms.
     Pose[Pelvis]=FTransform(Torso*Twist(PelvisYaw)*Bend(.202*Extension-.11*Gather*Run)
-        *FQuat(FVector::ForwardVector,.038*Walk*Wave+.011*Shift),Hips);
+        *FQuat(FVector::ForwardVector,.038*Walk*Wave+.011*Shift+.42*Shake(.13)-.31*Shake(.05)),Hips);
     // Keep some of the drop out of the shoulders and neck.
     Child(Index(TEXT("lumbar")),Torso*Bend(.064*Extension-.019*Crouch+.036*C+.055*Gather*Run+.016*Transfer)*Twist(.35*PelvisYaw));
     FQuat Chest=Torso*Bend(-(.105+.075*Pull)*C-.17*Extension+.023*Transfer-.012*Breath*Ground)
@@ -300,12 +310,14 @@ void APrimalPawn::Animate(double Dt,double Travel)
     double Look=.23*FMath::SmoothStep(.15,.78,FMath::Abs(Scan))*FMath::Sign(Scan)*(1-.83*Motion)*Ground+Bank*1.13;
     const double Nod=.046*Resting*FMath::Sin(Clock*1.62+.2)+.018*Walk*FMath::Sin(2*ArmPhase-.97);
     Look+=C*(.25*Brace-.42*Search);
+    // Watch the way down over one shoulder, and look around while resting.
+    Look+=C*.40*Descend+Perched*(.72*FMath::SmoothStep(.12,.62,FMath::Abs(Scan))*FMath::Sign(Scan)-.35*FreeArm);
     // Lift the neck and point the muzzle forwards to breathe during the
     // stroke. The juvenile has a shorter neck and a more projecting nose.
     const double SurfaceLook=(SwimBlend+.83*Wade)*(ChimpIndex==2?.26:.13);
-    Child(Index(TEXT("neck")),Twist(.42*Look)*Bend(Lean*.56-.85*C+.6*Nod-SurfaceLook+
+    Child(Index(TEXT("neck")),Twist(.42*Look)*Bend(Lean*.56-.85*C+.6*Nod-SurfaceLook-.40*SwimBlend+
         (Native?-.245*Ground+.117*Walk+.14*Run:.28*Ground+.55*Walk+.38*Run)-.32*PitchCycle));
-    FQuat Gaze=Twist(Look)*Bend(Lean*.29+C*(-.37+.74*Descend+.026*Pull)+Drop*.0065+Nod-.79*SurfaceLook+
+    FQuat Gaze=Twist(Look)*Bend(Lean*.29+C*(-.37+.74*Descend+.026*Pull)+Drop*.0065+Nod-.79*SurfaceLook-.14*SwimBlend+
         (Native?-.08*Ground+.09*Walk+.06*Run:.16*Ground+.24*Walk+.12*Run)-.28*PitchCycle);
     // A pause to listen follows the slow head turn. Keep the waterline
     // and climbing poses independent of this small lateral tilt.
@@ -314,6 +326,7 @@ void APrimalPawn::Animate(double Dt,double Travel)
         const double Listen=Resting*Ground*(1.-Wade)*FMath::SmoothStep(.12,.68,FMath::Abs(Scan));
         Gaze=Gaze*FQuat(FVector::ForwardVector,Listen*(.018+.081*FMath::Sin(.83*Clock+.53)));
     }
+    if (ShakePower>0.) Gaze=Gaze*FQuat(FVector::ForwardVector,.85*Shake(0.));
     Child(Index(TEXT("head")),Gaze);
     // Sweep the clavicles independently, giving the arms more reach
     // without lengthening either bone or twisting the whole chest.
@@ -321,6 +334,12 @@ void APrimalPawn::Animate(double Dt,double Travel)
     const double ShoulderReach=.21*C*ClimbPower*FMath::Cos(2*PI*(ClimbPhase+.05))*ClimbAxis.X;
     Child(Index(TEXT("clavL")),Chest*Twist(Drive*.21*Protraction[0]+ShoulderReach)*FQuat(FVector::ForwardVector,SupportLift));
     Child(Index(TEXT("clavR")),Chest*Twist(-Drive*.21*Protraction[1]+ShoulderReach)*FQuat(FVector::ForwardVector,-SupportLift));
+    if (Native && SwimBlend>.001)
+    {
+        const FVector Rise(0,0,FMath::Min(1.,1.7*SwimBlend)*BreathingLift());
+        for (FName N:{FName("hips"),FName("lumbar"),FName("thorax"),FName("neck"),FName("head"),FName("clavL"),FName("clavR")})
+            Pose[Index(N)].AddToTranslation(Rise);
+    }
 
     const double SwimOffsets[]={.75,.25,0,.5};
     auto Joint=[&](int I,const TCHAR* Base){ return Index(FName(*(FString(Base)+(I%2?TEXT("R"):TEXT("L"))))); };
@@ -361,8 +380,12 @@ void APrimalPawn::Animate(double Dt,double Travel)
         }
         else if (Swimming)
         {
-            Goal.Z=34+16*FMath::Sin(T*2*PI);
-            Goal.X+=26*FMath::Cos(T*2*PI);
+            Goal=SwimStroke(I,T,Origin(Joint(I,Front?TEXT("upper"):TEXT("thigh"))),Grip);
+            Goal+=Grip.RotateVector(ContactPoint(I,OnGround));
+            // Brush over the riverbed in the shallows instead of through it.
+            FVector World=Actor.TransformPosition(Goal);
+            World.Z=FMath::Max(World.Z,Valley->HeightAt(World)+3.*BodyScale);
+            Goal=Actor.InverseTransformPosition(World);
         }
         else
         {
@@ -480,12 +503,7 @@ void APrimalPawn::Animate(double Dt,double Travel)
             Pad=Ball+Bend(-ToeRoll).RotateVector(Pad-Ball);
         }
         FVector Wrist=Goal-Grip.RotateVector(Pad);
-        if (ClimbTransition>0 && (Climbing() || !Planted[I]))
-        {
-            const double Tuck=FMath::SmoothStep(0.,1.,ClimbTransition);
-            Wrist=FMath::Lerp(Wrist,PreviousEnds[I].GetLocation(),Tuck);
-            Grip=FQuat::Slerp(Grip,PreviousEnds[I].GetRotation(),Tuck);
-        }
+        BlendEnds(I,Wrist,Grip);
         Limbs[I]={A,B,End,Wrist,Grip,ToeRoll};
         if (OnGround)
         {
@@ -515,7 +533,7 @@ void APrimalPawn::Animate(double Dt,double Travel)
         // gain the entire torso correction on the frame of contact.
         for (int I=0;I<4;++I)
         {
-            if (Holds[I].Locked) continue;
+            if (Holds[I].Locked || (I==1 && FreeArm>0.)) continue;
             const auto& L=Limbs[I];
             const FVector ToHold=L.Wrist-Origin(L.A)-Correction;
             const double Arm=(Bind[L.B]-Bind[L.A]).Size()+(Bind[L.End]-Bind[L.B]).Size();
@@ -527,7 +545,7 @@ void APrimalPawn::Animate(double Dt,double Travel)
         {
             for (int I=0;I<4;++I)
             {
-                if (!Holds[I].Locked) continue;
+                if (!Holds[I].Locked || (I==1 && FreeArm>0.)) continue;
                 const auto& L=Limbs[I];
                 FVector ToHold=L.Wrist-Origin(L.A)-Correction;
                 const double Arm=(Bind[L.B]-Bind[L.A]).Size()+(Bind[L.End]-Bind[L.B]).Size();
@@ -557,6 +575,8 @@ void APrimalPawn::Animate(double Dt,double Travel)
         // splay beside the trunk instead of intersecting the bark.
         FVector Pole=FMath::Lerp(FVector(Front?-1:1,Side*(Front?.18:.14),0),
             Front?FVector(-1.12,Side*.39,-.81):FVector(.18,Side*.84,.94),C);
+        // In the water the elbows stay high and wide, and the knees open.
+        Pole=FMath::Lerp(Pole,Front?FVector(-.6,Side*.9,-.12):FVector(.8,Side*.75,.1),SwimBlend);
         Pole=(Pole-Dir*(Pole|Dir)).GetSafeNormal(UE_SMALL_NUMBER,FVector::RightVector);
         double Mid=(AB.SizeSquared()-BC.SizeSquared()+Len*Len)/(2*Len);
         FVector Elbow=Root+Dir*Mid+Pole*FMath::Sqrt(FMath::Max(0.,AB.SizeSquared()-Mid*Mid));
@@ -612,6 +632,7 @@ void APrimalPawn::Animate(double Dt,double Travel)
         // Facial, twist and digit chains are in parent-first order.
         static const FName Spine1("c_spine1"),Spine3("c_spine3"),Neck2("c_neck2");
         static const FName UpperL("l_eyelidUpr"),UpperR("r_eyelidUpr"),LowerL("l_eyelidLwr"),LowerR("r_eyelidLwr");
+        static const FName Jaw("c_jaw");
         static const FName EyeL("l_eye"),EyeR("r_eye"),BrowL("l_brow"),BrowR("r_brow");
         for (int I=Index(TEXT("soleR"))+1;I<Pose.Num();++I)
         {
@@ -620,6 +641,7 @@ void APrimalPawn::Animate(double Dt,double Travel)
             if (N==Spine1) Q=FQuat::Slerp(Q,Pose[Index(TEXT("lumbar"))].GetRotation(),.5);
             else if (N==Spine3) Q=FQuat::Slerp(Q,Chest,.5);
             else if (N==Neck2) Q=FQuat::Slerp(Q,Gaze,.5);
+            else if (N==Jaw) Q=Q*Bend(Effort*(.10+.05*FMath::Sin(Clock*8.2)));
             else if (N==EyeL || N==EyeR) Q=Q*Fixation;
             else if (N==UpperL || N==UpperR) Q=Q*Bend(UpperArc*Blink+(.31*EyePitch+Relax)*(1.-Blink));
             else if (N==LowerL || N==LowerR) Q=Q*Bend(-LowerArc*Blink+(.16*EyePitch-.27*Relax)*(1.-Blink));
@@ -642,7 +664,7 @@ void APrimalPawn::Animate(double Dt,double Travel)
         for (int D=0;D<UE_ARRAY_COUNT(Digits);++D)
         {
             const auto& Digit=Digits[D];
-            const double Reach=Holds[D%2].Reach;
+            const double Reach=FMath::Max(Holds[D%2].Reach,D%2?FreeArm:0.);
             const int Base=Index(Digit[0]),Middle=Index(Digit[1]),Tip=Index(Digit[2]);
             const FQuat Palm=Pose[Ref.GetParentIndex(Base)].GetRotation();
             const bool Thumb=D>=8;

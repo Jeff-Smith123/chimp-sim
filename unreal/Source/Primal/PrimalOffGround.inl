@@ -1,0 +1,168 @@
+// Movement away from the ground: springing onto a trunk, resting on it,
+// pushing off, swimming and shaking the water out of the coat. Lengths are
+// centimetres in the unscaled rig unless a comment says otherwise.
+// Included by PrimalPose.cpp, after its rotation helpers.
+
+// The top of the leap onto a trunk. Its holds are chosen for the place where
+// the body arrives, so the hands reach out ahead of it.
+double APrimalPawn::HoldHeight() const
+{
+    return MountLeft>0.?MountZ+MountRise:Pos.Z;
+}
+
+// Weight arrives after the hands and feet do. One damped spring carries the
+// jolt of catching a trunk and the plunge into deep water.
+void APrimalPawn::UpdateOffGround(double Dt)
+{
+    const bool Swimming=Mode==EPrimalMotion::Swim;
+    const double S=Speed.Size2D();
+    auto Ease=[Dt](double& A,double B,double Rate){ A+=(B-A)*(1.-FMath::Exp(-Dt*Rate)); };
+
+    if (Swimming!=WasSwimming)
+    {
+        KeepEnds();
+        SwimTransition=1.;
+        if (Swimming) JoltSpeed-=FMath::Min(150.,24.+.22*S);
+        WasSwimming=Swimming;
+    }
+    SwimTransition=FMath::Max(0.,SwimTransition-Dt*(Swimming?2.9:4.));
+    Ease(SwimDrive,Swimming?FMath::SmoothStep(20.,150.,S):0.,3.4);
+
+    // Integrate in short steps so that a slow frame cannot blow up.
+    const int Steps=FMath::Max(1,FMath::CeilToInt(Dt*120.));
+    for (int I=0;I<Steps;++I)
+    {
+        const double H=Dt/Steps;
+        JoltSpeed+=(-170.*Jolt-12.*JoltSpeed)*H;
+        Jolt+=JoltSpeed*H;
+    }
+
+    // After a while on one spot, let go with one hand and look around.
+    const bool Still=Mode==EPrimalMotion::Climb && MountLeft<=0. && ClimbTravel.Size()<.001;
+    Cling=Still?Cling+Dt:0.;
+    const double Hang=Still && Western() && Holds[1].Locked?FMath::SmoothStep(1.9,2.9,Cling):0.;
+    Ease(FreeArm,Hang,Hang>FreeArm?5.:14.);
+    if (!Climbing() || (Hang==0. && FreeArm<.004)) FreeArm=0.;
+
+    PushOff=Airborne()?FMath::Max(0.,PushOff-Dt/.17):0.;
+
+    // Shake once after a swim, as soon as the animal stands still on land.
+    const bool Wet=Moisture.Num()==PrimalCoat::Count && Moisture[16]>.2f;
+    if (Swimming) ShakeDue=true;
+    const bool Standing=Mode==EPrimalMotion::Idle && S<12. && Valley->River(Pos)-Pos.Z<8.*BodyScale;
+    Ashore=Standing?Ashore+Dt:0.;
+    if (ShakeDue && Ashore>.45)
+    {
+        if (Wet) ShakeTime=0.;
+        ShakeDue=false;
+    }
+    if (ShakeTime<ShakeLength) ShakeTime=FMath::Min(ShakeLength,ShakeTime+Dt);
+    Ease(ShakePower,ShakeTime<ShakeLength && Standing?FMath::Square(FMath::Sin(PI*ShakeTime/ShakeLength)):0.,16.);
+
+    // Heavy work opens the mouth. Recovery is slower than the onset.
+    const double Work=Climbing()?ClimbPower*FMath::Min(1.,ClimbTravel.Size()/FMath::Max(.001,Dt*220.*BodyScale)):.22*SwimDrive;
+    Ease(Effort,FMath::Clamp(Work+.8*FMath::SmoothStep(.55,.05,Energy),0.,1.),Work>Effort?2.2:.8);
+}
+
+void APrimalPawn::KeepEnds()
+{
+    static const FName Ends[]={"handL","handR","footL","footR"};
+    for (int I=0;I<4;++I) PreviousEnds[I]=Pose[Id.FindChecked(Ends[I])];
+}
+
+// Roll of the shaken coat. The wave starts at the head and runs to the rump.
+double APrimalPawn::Shake(double Delay) const
+{
+    return ShakePower*FMath::Sin(2.*PI*4.6*(ShakeTime-Delay));
+}
+
+// Arms take turns to reach ahead, sweep out and back and slip forward under
+// the chest. The legs kick out to the side like a frog's, half a beat later.
+// At rest the hands scull in front of the chest and the feet pedal below it.
+FVector APrimalPawn::SwimStroke(int I,double T,FVector Root,FQuat& Grip) const
+{
+    const bool Hand=I<2;
+    const double Side=I%2?-1.:1.;
+    // Spend less of the cycle on the pull than on the glide and recovery.
+    const double Warp=2.*PI*T+.42*FMath::Sin(2.*PI*T);
+    const double Along=FMath::Cos(Warp), Sweep=FMath::Sin(Warp);
+    const double Power=FMath::Max(0.,Sweep), Beat=2.*PI*T;
+    FVector Swim,Tread;
+    double SwimBend,TreadBend;
+    if (Hand)
+    {
+        Swim=FVector(29.+43.*Along,Side*(3.+19.*Power),-31.-24.*Sweep+5.*Along);
+        SwimBend=-.72-.78*Along;
+        Tread=FVector(35.+9.*FMath::Sin(2.*Beat),Side*(10.+17.*FMath::Cos(Beat)),-36.+6.*FMath::Sin(Beat));
+        TreadBend=-1.12;
+    }
+    else
+    {
+        Swim=FVector(-31.+30.*Along,Side*(7.+24.*Power),-39.-15.*Along-5.*Sweep);
+        SwimBend=.95-.62*Along;
+        Tread=FVector(4.+21.*FMath::Cos(Beat),Side*(9.+7.*FMath::Sin(Beat)),-59.+11.*FMath::Sin(Beat));
+        TreadBend=.62-.25*FMath::Cos(Beat);
+    }
+    Grip=FQuat(FVector::ForwardVector,Side*(Hand?.30*Power:.34*Power*SwimDrive))
+        *Bend(FMath::Lerp(TreadBend,SwimBend,SwimDrive));
+    return Root+FMath::Lerp(Tread,Swim,SwimDrive);
+}
+
+// Swimming chimps ride low, with little more than the head and shoulders dry.
+// Raise the body only as far as the nostrils need it.
+double APrimalPawn::BreathingLift() const
+{
+    const int Head=Id.FindChecked(TEXT("head"));
+    double Rise=0.;
+    for (const FName N:{FName("l_nose"),FName("r_nose")})
+        if (const int* Nose=Id.Find(N))
+        {
+            const FVector Tip=GetActorTransform().TransformPosition(Pose[Head].TransformPosition(Bind[*Nose]-Bind[Head]));
+            Rise=FMath::Max(Rise,(Valley->River(Tip)-Tip.Z)/BodyScale+8.5);
+        }
+    return FMath::Min(Rise,45.);
+}
+
+// Where a hand or foot is while its hold changes hands between two ways of
+// moving. Fingers catch the trunk early in a leap. The feet push the ground
+// or the bark away first, then follow.
+void APrimalPawn::BlendEnds(int I,FVector& Wrist,FQuat& Grip)
+{
+    const FTransform Actor=GetActorTransform();
+    if (PushOff>0. && I>=2)
+    {
+        const double Stay=FMath::SmoothStep(0.,.75,PushOff);
+        const FQuat Sole=Actor.InverseTransformRotation(Holds[I].Rotation);
+        const FVector Bark=Actor.InverseTransformPosition(PushPoint[I-2])-Sole.RotateVector(ContactPoint(I,false));
+        Wrist=FMath::Lerp(Wrist,Bark,Stay);
+        Grip=FQuat::Slerp(Grip,Sole,Stay);
+    }
+    else if (ClimbTransition>0. || SwimTransition>0.)
+    {
+        const double Left=FMath::Max(ClimbTransition,SwimTransition);
+        FVector From=PreviousEnds[I].GetLocation();
+        double Tuck=FMath::SmoothStep(0.,1.,Left);
+        if (MountLeft>0.)
+        {
+            if (I<2) Tuck=FMath::SmoothStep(.18,1.,Left);
+            else
+            {
+                From=FMath::Lerp(From,Actor.InverseTransformPosition(MountFeet[I-2]),FMath::SmoothStep(.45,.75,Left));
+                Tuck=FMath::SmoothStep(0.,.78,Left);
+            }
+        }
+        Wrist=FMath::Lerp(Wrist,From,Tuck);
+        Grip=FQuat::Slerp(Grip,PreviousEnds[I].GetRotation(),Tuck);
+        // Do not record a footprint until the limb has reached the ground.
+        if (!Climbing()) Planted[I]=false;
+    }
+    if (I==1 && FreeArm>0.)
+    {
+        // The free arm hangs from its shoulder and swings a little.
+        const FVector Rest=Pose[Id.FindChecked(TEXT("clavR"))].TransformPosition(Bind[Id.FindChecked(TEXT("upperR"))]-Bind[Id.FindChecked(TEXT("clavR"))])
+            +FVector(3.+4.*FMath::Sin(Clock*1.5),-15.,-77.);
+        const double Ease=FMath::SmoothStep(0.,1.,FreeArm);
+        Wrist=FMath::Lerp(Wrist,Rest,Ease)+FVector(-17.*FMath::Sin(PI*Ease),0,0);
+        Grip=FQuat::Slerp(Grip,Bend(.12+.1*FMath::Sin(Clock*1.5-.6)),Ease);
+    }
+}
