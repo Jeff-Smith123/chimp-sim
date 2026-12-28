@@ -6,6 +6,7 @@ using EMove = EPrimalMotion;
 #include "PrimalLimbs.inl"
 #include "PrimalSwing.inl"
 #include "PrimalLeap.inl"
+#include "PrimalNest.inl"
 #include "PrimalView.inl"
 
 void APrimalPawn::ResetPlayer()
@@ -37,6 +38,9 @@ void APrimalPawn::ResetPlayer()
     LeapTree=OnwardLimb=INDEX_NONE;
     OnwardLeap=false;
     Leaping=CarryOut=false;
+    NestAt=NestLeft=NestStep=INDEX_NONE;
+    NestPress=NestSettled=false;
+    NestEffort=NestTurn=NestReach[0]=NestReach[1]=0;
     Speed=Outward=FVector::ZeroVector;
     Tree=-1;
     Mode=EMove::Idle;
@@ -107,6 +111,7 @@ void APrimalPawn::Advance(double Dt,FVector Stick,bool Run,bool Jump,bool Grab,b
         Heading+=FMath::FindDeltaAngleDegrees(Heading,Dir.Rotation().Yaw)*Blend(Rate);
     };
     Stick=Stick.GetClampedToMaxSize(1);
+    NestWork(Dt,Stick,Jump,Grab);
     FVector Wish=Stick.RotateAngleAxis(Yaw,FVector::UpVector);
     StepUp=LimbUnderfoot==INDEX_NONE || Airborne()?0.:StepUp*FMath::Exp(-9.*Dt);
     if (HaulLeft<=0) FindPerch();

@@ -74,6 +74,32 @@ static void Draw(FScreen& S,APrimalPawn* P,const std::string& View)
             const FVector Q[]={E(N,A),E(N,A+1),E(N+1,A+1),E(N,A),E(N+1,A+1),E(N+1,A)}; S.Tri(Q,FVector(135,115,85),false); S.Tri(Q+3,FVector(135,115,85),false);
         }
     }
+    // The living branches of nests, with a leaf here and there.
+    for (int32 N=0;N<P->Valley->Nests.Num();++N)
+    {
+        const FVector Centre=P->Valley->Nests[N].Frame.GetLocation(); if (FVector::Distance(Centre,P->Pos)>700) continue;
+        const double Laid=P->Valley->NestDone[N];
+        for (int B=0;B<P->Valley->NestBranches;++B)
+        {
+            const auto Path=P->Valley->Branch(N,B,FMath::SmoothStep(.28,.86,Laid-B)); FVector Old=Path.At(0);
+            const FVector Tone=B==P->NestStep && P->NestAt==N?FVector(190,120,50):FVector(120,95,65);
+            for (int M=1;M<=24;++M)
+            {
+                const FVector Now=Path.At(M/24.), Along=(Now-Old).GetSafeNormal(), U=(Along^FVector(.3,.5,.81)).GetSafeNormal(), W=Along^U;
+                for (int A=0;A<5;++A)
+                {
+                    auto E=[&](const FVector& Hub,int C){ return Hub+(U*std::cos(C*2*PI/5)+W*std::sin(C*2*PI/5))*(2.2-.06*M); };
+                    const FVector Q[]={E(Old,A),E(Old,A+1),E(Now,A+1),E(Old,A),E(Now,A+1),E(Now,A)}; S.Tri(Q,Tone,false); S.Tri(Q+3,Tone,false);
+                }
+                if (M>5) for (int A=0;A<2;++A)
+                {
+                    const FVector Side=U*std::cos(M*2.4+A*PI)+W*std::sin(M*2.4+A*PI), Tip=Now+Side*15.+Along*5., Wide=(Side^Along)*3.5;
+                    const FVector Q[]={Now,Now+Side*7.+Wide,Tip,Now,Tip,Now+Side*7.-Wide}; S.Tri(Q,FVector(95,150,70),false); S.Tri(Q+3,FVector(95,150,70),false);
+                }
+                Old=Now;
+            }
+        }
+    }
     const char* Names[]={"male","female","juvenile"}; const auto& Skin=Meshes[Names[P->ChimpIndex]].second;
     std::vector<FVector> V(Skin.P.size());
     for (size_t I=0;I<V.size();++I)
@@ -100,7 +126,7 @@ static const std::map<std::string,std::vector<FBeat>>& Scenes()
         {"runturn",{{20,O,0,0},{90,W,1,0},{60,D,1,0},{60,W*-1,1,0},{60,O,0,0}}},
         {"jump",{{40,O,0,0},{1,O,0,1},{90,O,0,0},{70,W,1,0},{1,W,1,1},{90,W,1,0},{60,O,0,0}}},
         {"climb",{{200,W,0,0},{120,O,0,0},{70,D,0,0},{60,W*-1,0,0},{120,O,0,0}}}, {"swim",{{40,O,0,0},{165,W*-1,0,0},{70,O,0,0},{155,W,0,0},{120,O,0,0}}},
-        {"canopy",{{1200,W,0,0}}}, {"swing",{{1200,W,0,0}}}, {"roam",{{900,W,1,0}}}, {"drop",{{160,O,0,0}}}, {"haul",{{220,W,0,0},{60,O,0,0}}}, {"haulfar",{{220,W,0,0},{60,O,0,0}}}};
+        {"canopy",{{1200,W,0,0}}}, {"swing",{{1200,W,0,0}}}, {"roam",{{900,W,1,0}}}, {"nest",{{1500,O,0,0}}}, {"drop",{{160,O,0,0}}}, {"haul",{{220,W,0,0},{60,O,0,0}}}, {"haulfar",{{220,W,0,0},{60,O,0,0}}}};
     return All;
 }
 // Returns after each simulated frame of a scene, at 60 per second.
@@ -112,6 +138,15 @@ static void Play(APrimalPawn* P,const std::string& Scene,const std::function<voi
         // Only on a level with the canopy, see LEVEL.
         if (P->Valley->Limbs.Num()<9 || !P->StartLimbRoute()) return;
         for (int I=0;I<1200;++I) { P->StepLimbRoute(); P->Camera(1./60); Each(I); }
+        return;
+    }
+    if (Scene=="nest")
+    {
+        const int N=getenv("NEST")?atoi(getenv("NEST")):0; if (N>=P->Valley->Nests.Num()) return;
+        const auto& Site=P->Valley->Nests[N];
+        const auto Seat=P->Valley->OnLimb(Site.Limb,Site.Frame.GetLocation()), At=P->Valley->LimbAt(Site.Limb,Seat.Travel-120);
+        P->Pos=FVector(At.Middle.X,At.Middle.Y,At.Top+20); P->Mode=EPrimalMotion::Fall; P->Heading=P->Yaw=At.Along.Rotation().Yaw;
+        for (int F=0;F<1500;++F) { P->NestPress=F==40; P->Advance(1./60,F>1420?FVector::ForwardVector:FVector::ZeroVector,false,false); P->Camera(1./60); Each(F); }
         return;
     }
     if (Scene=="roam")

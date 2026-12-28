@@ -38,6 +38,8 @@ struct FReader
 
 // The committed level is older than the canopy. Give it two limbs whose ends
 // pass each other.
+void APrimalForest::ShowNest(int32) {}
+
 static void GrowPair(APrimalForest* F)
 {
     auto& Line=F->Boughs.AddDefaulted_GetRef().Line;
@@ -133,9 +135,26 @@ static APrimalForest* LoadForest(const std::string& Path)
             const float* Q=&M[12*I]; auto Axis=[Q](int A){ const float L[]={Q[A],Q[4+A],Q[8+A]}; return V(L); };
             FPrimalLimb L; L.Tree=Owner[I]; L.Bough=Shape[I]; L.Instance=FTransform(FMatrix(Axis(2),-Axis(0),Axis(1),Axis(3)*100)); F->Limbs.Add(L);
         }
+        if (R.C<R.B.size())
+        {
+            for (int N=R.Int();N--;) { R.Label(); for (int K=R.Int();K--;) { auto& Sprig=F->Sprigs.AddDefaulted_GetRef(); Sprig.Long=R.Read<float>()[0]*100; Skip(3*2*5); } }
+            for (int N=R.Int();N--;)
+            {
+                R.Label(); Skip(5*2*5); auto& Kind=F->NestKinds.AddDefaulted_GetRef();
+                for (int I:R.Read<int32>()) Kind.Sprigs.Add(I);
+                for (auto* Knots:{&Kind.Open,&Kind.Woven}) { auto Q=R.Read<float>(); for (size_t I=0;I<Q.size();I+=3) Knots->Add(V(&Q[I])*100); }
+            }
+            auto Kinds2=R.Read<int32>(), On=R.Read<int32>(); auto Rows=R.Read<float>();
+            for (size_t I=0;I<On.size();++I)
+            {
+                const float* Q=&Rows[12*I]; auto Axis=[Q](int A){ const float L[]={Q[A],Q[4+A],Q[8+A]}; return V(L); };
+                FPrimalNest S; S.Kind=Kinds2[I]; S.Limb=On[I]; S.Frame=FTransform(FMatrix(Axis(2),-Axis(0),Axis(1),Axis(3)*100)); F->Nests.Add(S);
+            }
+        }
     }
     else GrowPair(F);
     F->IndexTrees();
+    F->NestDone.Init(0.,F->Nests.Num()); F->NestSize.Init(1.,F->Nests.Num());
     check(R.C==R.B.size());
     return F;
 }
@@ -292,6 +311,24 @@ int main(int Argc,char** Argv)
         }
         return 0;
     }
+    if (What=="nest")
+    {
+        // One nest from start to end. NEST chooses the place.
+        auto* P=Spawn(Argc>3?atoi(Argv[3]):0); const int N=getenv("NEST")?atoi(getenv("NEST")):0; const auto& Site=Forest->Nests[N];
+        const auto Seat=Forest->OnLimb(Site.Limb,Site.Frame.GetLocation()), At=Forest->LimbAt(Site.Limb,Seat.Travel-120);
+        P->Pos=FVector(At.Middle.X,At.Middle.Y,At.Top+20); P->Mode=EPrimalMotion::Fall; P->Heading=P->Yaw=At.Along.Rotation().Yaw;
+        for (int F=0;F<1500;++F)
+        {
+            P->NestPress=F==60; P->Advance(1./60,FVector::ZeroVector,false,false); P->Camera(1./60);
+            if (F%10) continue;
+            double Off[2]={}; for (int I=0;I<2;++I) { const auto Hand=P->Pose[P->Id.FindChecked(I?"handR":"handL")]; Off[I]=(P->GetActorTransform().TransformPosition(Hand.TransformPosition(P->ContactPoint(I,true)*.72))-P->NestHeld[I]).Size(); }
+            const auto Sh=P->Pose[P->Id.FindChecked("upperL")].GetLocation(); const auto Bn=[&](const char* A,const char* B){ return (P->Bind[P->Id.FindChecked(A)]-P->Bind[P->Id.FindChecked(B)]).Size(); };
+            const auto Tg=P->ActorPose.InverseTransformPosition(P->NestHeld[P->NestLead]); const auto Lead=P->Pose[P->Id.FindChecked(P->NestLead?"upperR":"upperL")].GetLocation(); std::printf("target %.0f %.0f %.0f far %.0f lead %.0f %.0f %.0f slip %.2f over %.0f ",Tg.X,Tg.Y,Tg.Z,(Tg-Lead).Size(),Lead.X,Lead.Y,Lead.Z,P->NestSlip,P->Overreach[P->NestLead]);
+            std::printf("shoulder %.0f %.0f %.0f arm %.0f palm %.0f effort %.2f scale %.2f ",Sh.X,Sh.Y,Sh.Z,Bn("upperL","foreL")+Bn("foreL","handL"),P->ContactPoint(0,true).Size(),P->NestEffort,P->BodyScale);
+            std::printf("%d nest %d done %.2f sit %.2f step %d take %.2f lead %d aside %.0f reach %.2f off %.0f %.0f z %.0f energy %.2f mode %d gap %.0f\n",F,P->NestAt,Forest->NestDone[N],P->Sit,P->NestStep,P->NestTake[0],P->NestLead,FMath::FindDeltaAngleDegrees(P->Heading,P->NestYaw),P->NestReach[0],Off[0],Off[1],P->Pos.Z-Site.Frame.GetLocation().Z,P->Energy,int(P->Mode),FVector::Dist2D(P->Pos,Site.Frame.GetLocation()));
+        }
+        return 0;
+    }
     if (What=="roams")
     {
         // One chimp's runs through the canopy, event by event.
@@ -321,6 +358,7 @@ int main(int Argc,char** Argv)
         return 0;
     }
     if (What=="roam") { for (int I=0;I<3;++I) { auto* P=Spawn(I); P->RunRoamChecks(); P->RunRoamChecks(false); } return 0; }
+    if (What=="nests") { for (int I=0;I<3;++I) { auto* P=Spawn(I); P->RunNestChecks(); Failures+=P->Failures; } return Failures!=0; }
     if (What=="limbs")
     {
         for (int I=0;I<3;++I){ auto* P=Spawn(I); P->RunLimbChecks(); Failures+=P->Failures; }
@@ -329,7 +367,7 @@ int main(int Argc,char** Argv)
     }
     // CHIMP=0..2 checks one of them, so that three runs can go side by side.
     const int Only=getenv("CHIMP")?atoi(getenv("CHIMP")):-1;
-    for (int I=0;I<3;++I) if (Only<0 || I==Only) { auto* P=Spawn(I); P->RunChecks(); P->ResetPlayer(); P->RunLimbChecks(); P->ResetPlayer(); P->RunSwingChecks(); P->ResetPlayer(); P->RunRoamChecks(); P->RunRoamChecks(false); Failures+=P->Failures; }
+    for (int I=0;I<3;++I) if (Only<0 || I==Only) { auto* P=Spawn(I); P->RunChecks(); P->ResetPlayer(); P->RunLimbChecks(); P->ResetPlayer(); P->RunSwingChecks(); P->ResetPlayer(); P->RunRoamChecks(); P->RunRoamChecks(false); P->RunNestChecks(); Failures+=P->Failures; }
     std::printf("PRIMAL REVIEW failures=%d\n",Failures);
     return Failures!=0;
 }

@@ -269,6 +269,20 @@ private:
     TArray<int32> InTheWay;
     // The push of the stick in the world, before a limb guides it.
     FVector StickWay=FVector::ZeroVector;
+    // Building a nest from living branches, see PrimalNest.inl.
+    int32 NestNear() const;
+    void NestWork(double Dt,FVector& Stick,bool& Jump,bool& Grab);
+    void LeaveNest();
+    void AimBranch(int Step);
+    double NestFloor(FVector P,double Bark) const;
+    void NestHand(int I,FVector Root,FVector& Pad,FQuat& Grip);
+    double NestGrip(int I) const;
+    void RunNestChecks();
+    int32 NestAt=INDEX_NONE, NestLeft=INDEX_NONE;
+    bool NestPress=false, NestSettled=false;
+    int NestStep=INDEX_NONE, NestLead=0;
+    double NestReach[2]={}, NestTake[2]={}, NestSlip=0, NestShift=0, NestEffort=0, NestTurn=0, NestLeave=0, NestYaw=0;
+    FVector NestFrom[2], NestHeld[2];
     // The pull from a trunk up onto a limb, see Haul().
     void StartHaul(int32 Goal,FVector Target);
     void Haul(double Dt);

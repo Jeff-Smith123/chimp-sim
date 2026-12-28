@@ -334,7 +334,7 @@ void APrimalPawn::Animate(double Dt,double Travel)
     FQuat Torso=FQuat(FVector::ForwardVector,SideLean)*Tilt*Bend((-BankPitch+.075*Pull+.036*Descend-.08*Perched+.30*Coil-.012*Jolt)*C+
         SwimBlend*(FMath::Lerp(-.66,-.10,SwimDrive)-.10*SwimDrive*FMath::Sin(2*PI*Phase))-1.02*W+HangPitch+AirPitch+PitchCycle-.01*Walk+
         // Rear up out of a start, sit back into a stop and nod into a landing.
-        Ground*(-.075*FMath::Max(0.,Surge)+.20*FMath::Min(0.,Surge)+.011*Dip)-1.02*Seat-.80*Tall);
+        Ground*(-.075*FMath::Max(0.,Surge)+.20*FMath::Min(0.,Surge)+.011*Dip)-1.02*Seat-.80*Tall+.36*NestEffort);
     double Bob=(.9-1.6*FMath::Cos(2*ArmPhase))*Walk+Run*((ChimpIndex==2?3.8:6.4)*LaunchWave-4.)
         -Ground*(5.5*FMath::Max(0.,-Surge)+2.2*FMath::Max(0.,Surge));
     double Sway=Walk*(3.9*FMath::Sin(ArmPhase-.36)+.8*Wave)+Run*1.65*Wave+Shift;
@@ -365,7 +365,7 @@ void APrimalPawn::Animate(double Dt,double Travel)
     // The head and chest lead into a turn and the pelvis follows.
     const double Swerve=Ground*FMath::Clamp(TurnRate,-3.,3.);
     const double PelvisYaw=.045*Swerve+.045*Slant+.12*Drive*(Protraction[2]-Protraction[3])-.16*C*Brace-.16*W*HangTwist+.07*Stroke*(1.-.7*SwimDrive);
-    const double ChestYaw=-.115*Swerve+.085*Slant+.085*Drive*(Protraction[0]-Protraction[1])+.33*C*Brace-.46*C*Loosened+.52*W*HangTwist-.11*Stroke*(1.-.7*SwimDrive);
+    const double ChestYaw=-.115*Swerve+.085*Slant+.085*Drive*(Protraction[0]-Protraction[1])+.33*C*Brace-.46*C*Loosened+.52*W*HangTwist+.30*NestTurn-.11*Stroke*(1.-.7*SwimDrive);
     const double ShoulderRoll=Bank-.088*Load-.015*Shift;
     // The Western bind pose already has a pronounced arch. Open the
     // lumbosacral angle and lift the sternum around the loaded arms.
@@ -382,6 +382,7 @@ void APrimalPawn::Animate(double Dt,double Travel)
     double Look=(.23+.13*Resting)*FMath::SmoothStep(.15,.78,FMath::Abs(Scan))*FMath::Sign(Scan)*(1-.83*Motion)*Ground*(1.+.7*Seat)+Bank*1.13-.19*Swerve-.03*Slant;
     const double Nod=.046*Resting*FMath::Sin(Clock*1.62+.2)+.018*Walk*FMath::Sin(2*ArmPhase-.97);
     Look+=C*(.25*Brace-.42*Search);
+    Look=FMath::Lerp(Look,.55*NestTurn,FMath::Min(1.,3.*NestEffort));
     // Watch the way down over one shoulder, and look around while resting.
     Look+=C*(.40*Descend+.55*Slide)+Perched*(.72*FMath::SmoothStep(.12,.62,FMath::Abs(Scan))*FMath::Sign(Scan)-.35*Loosened);
     // Lift the neck and point the muzzle forwards to breathe during the
@@ -533,6 +534,7 @@ void APrimalPawn::Animate(double Dt,double Travel)
                     if (Tall>0.) HangingHand(I,Tall,Goal,Grip);
                     if (Wading>0.) WadingHand(I,Goal,Grip);
                     if (Seat>0.) SeatedHand(I,Seat,Goal,Grip);
+                    NestHand(I,Origin(Joint(I,TEXT("upper"))),Goal,Grip);
                     // The hand is off the ground. It steps down from here.
                     Planted[I]=false;
                     Early[I]=true;
@@ -743,8 +745,8 @@ void APrimalPawn::Animate(double Dt,double Travel)
             const double Curl=(.48+.025*(D/2))*Ground;
             const FVector* Pad=FingerPads.Find(Tip);
             // A hand that pulls the body up onto a limb hooks on its own.
-            const double Hook=HaulLeft>0.?HaulGrip(D%2):Swinging?HangGrip(D%2):C;
-            if ((Tree>=0 || HaulLeft>0. || Swinging || (!Climbing() && ClimbTransition>0.)) && Hook>0. && Pad)
+            const double Hook=HaulLeft>0.?HaulGrip(D%2):Swinging?HangGrip(D%2):FMath::Max(C,NestGrip(D%2));
+            if ((Tree>=0 || HaulLeft>0. || Swinging || NestAt!=INDEX_NONE || (!Climbing() && ClimbTransition>0.)) && Hook>0. && Pad)
             {
                 // Hook the fingers: the knuckles stand off and the tips press in.
                 const double Proximal=Thumb?0.:(-1.35-.12*Reach)*Hook;

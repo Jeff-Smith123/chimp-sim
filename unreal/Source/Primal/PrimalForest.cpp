@@ -278,3 +278,40 @@ double APrimalForest::RockLift(FVector P) const
     const TArray<float>& L=*Patch;
     return FMath::Lerp(FMath::Lerp(double(L[X+Row*Y]),double(L[X+1+Row*Y]),U-X),FMath::Lerp(double(L[X+Row*(Y+1)]),double(L[X+1+Row*(Y+1)]),U-X),V-Y);
 }
+
+FVector APrimalForest::FBend::At(double T) const
+{
+    const double U=FMath::Clamp(T,0.,1.)*3.;
+    const int K=FMath::Min(2,int(U));
+    return FMath::CubicInterp(Knot[K],Way[K],Knot[K+1],Way[K+1],U-K);
+}
+
+APrimalForest::FBend APrimalForest::Branch(int32 Nest,int I,double Bent) const
+{
+    const auto& Site=Nests[Nest];
+    const auto& Kind=NestKinds[Site.Kind];
+    const FVector* Open=&Kind.Open[8*I];
+    const FVector* Woven=&Kind.Woven[8*I];
+    // Turns one direction into the other, so that the branch keeps its length.
+    auto Turned=[](FVector A,FVector B,double T)
+    {
+        const double Long=FMath::Lerp(A.Size(),B.Size(),T);
+        const FQuat Q=FQuat::FindBetweenNormals(A.GetSafeNormal(),B.GetSafeNormal());
+        return FQuat::Slerp(FQuat::Identity,Q,T).RotateVector(A.GetSafeNormal())*Long;
+    };
+    const double Size=NestSize[Nest];
+    // The foot stays where it grows.
+    auto Place=[&](int K){ return Woven[2*K]*(K?Size:1.); };
+    FBend Out;
+    FVector At=Open[0];
+    for (int K=0;K<4;++K)
+    {
+        // The tip leads and the foot follows.
+        const double T=FMath::SmoothStep(0.,1.,FMath::Clamp(1.24*Bent-.08*(3-K),0.,1.));
+        if (K) At+=Turned(Open[2*K]-Open[2*K-2],Place(K)-Place(K-1),T);
+        Out.Knot[K]=Site.Frame.TransformPosition(FMath::Lerp(At,Place(K),FMath::SmoothStep(.8,1.,Bent)));
+        Out.Way[K]=Site.Frame.TransformVector(Turned(Open[2*K+1],Woven[2*K+1]*Size,T));
+        Out.Slim[K]=FMath::Lerp(1.25,1.-.107*K,Bent);
+    }
+    return Out;
+}

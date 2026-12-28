@@ -5,6 +5,9 @@
 #include "PrimalForest.generated.h"
 
 class USkeletalMesh;
+class USplineMeshComponent;
+class UStaticMesh;
+class UStaticMeshComponent;
 class UMaterialParameterCollection;
 
 USTRUCT()
@@ -44,6 +47,39 @@ struct FPrimalLimb
     UPROPERTY() FTransform Instance=FTransform::Identity;
 };
 
+// A straight living branch, cut into three spans that bend like a spline.
+USTRUCT()
+struct FPrimalSprig
+{
+    GENERATED_BODY()
+    UPROPERTY() float Long=0;
+    UPROPERTY() TArray<TObjectPtr<UStaticMesh>> Spans;
+};
+
+// A group of living branches that a chimp weaves into a nest: which sprigs,
+// and the four knots of each with their tangents, as it grew and in the nest.
+USTRUCT()
+struct FPrimalNestKind
+{
+    GENERATED_BODY()
+    UPROPERTY() TArray<int32> Sprigs;
+    UPROPERTY() TArray<FVector> Open;
+    UPROPERTY() TArray<FVector> Woven;
+    UPROPERTY() TArray<TObjectPtr<UStaticMesh>> Lining;
+};
+
+// One group on a limb.
+USTRUCT()
+struct FPrimalNest
+{
+    GENERATED_BODY()
+    UPROPERTY() int32 Kind=INDEX_NONE;
+    UPROPERTY() int32 Limb=INDEX_NONE;
+    UPROPERTY() FTransform Frame=FTransform::Identity;
+    // All branches as they grew, in one mesh.
+    UPROPERTY() TObjectPtr<UStaticMeshComponent> Grown;
+};
+
 UCLASS()
 class APrimalForest : public AActor
 {
@@ -65,6 +101,25 @@ public:
     UPROPERTY() TArray<FVector> Flight;
     UPROPERTY() TArray<FPrimalBough> Boughs;
     UPROPERTY() TArray<FPrimalLimb> Limbs;
+    // Places for nests, see PrimalNests.cpp and tools/nests.py.
+    UPROPERTY() TArray<FPrimalSprig> Sprigs;
+    UPROPERTY() TArray<FPrimalNestKind> NestKinds;
+    UPROPERTY() TArray<FPrimalNest> Nests;
+    static constexpr int NestFloors=6, NestBranches=14, NestSteps=18;
+    // How many of the steps are done: every branch in turn, then the lining.
+    TArray<double> NestDone;
+    // A young chimp weaves a smaller bowl.
+    TArray<double> NestSize;
+    struct FBend
+    {
+        FVector Knot[4], Way[4];
+        double Slim[4];
+        FVector At(double T) const;
+    };
+    // A branch in the world, from as it grew (0) to woven (1).
+    FBend Branch(int32 Nest,int I,double Bent) const;
+    // Shows a nest as it is now. Without an engine there is nothing to show.
+    void ShowNest(int32 Nest);
     // The nearest place on the middle of a limb, seen from above.
     struct FPerch
     {
@@ -99,6 +154,11 @@ public:
     // Centre line of every limb in the world, with its radius in W.
     TArray<TArray<FVector4>> Lines;
 private:
+    UPROPERTY(Transient) TArray<TObjectPtr<USplineMeshComponent>> Bends;
+    UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> Linings;
+    // Where the parts of a nest start in the two lists above, and what they show.
+    TMap<int32,FIntPoint> NestParts;
+    TMap<int32,double> NestShown;
     TMap<FIntPoint,TArray<int32>> Grid,LimbGrid;
     struct FRockShape { TArray<FVector3f> Points; TArray<uint32> Corners; };
     struct FRock { int32 Shape; FTransform Instance; };

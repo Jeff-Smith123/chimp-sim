@@ -1,9 +1,9 @@
 """Build instanced valley geometry from the playable height grid and Poly Haven maps."""
 from pathlib import Path
 if __package__:
-    from . import boughs, canopy, river_grove, kibale
+    from . import boughs, canopy, nests, river_grove, kibale
 else:
-    import boughs, canopy, river_grove, kibale
+    import boughs, canopy, nests, river_grove, kibale
     import trees as scanned
 import struct, zlib, io, json
 import numpy as np
@@ -744,6 +744,7 @@ def build():
                 bores[i]=lambda level,m=row,r=every_tree[kept[i],3]: r*np.interp((level-m[7])/m[5]*(4. if small else 1.),*canopy.girth)
                 bark[i]=canopy.species[small][idx][1]
     shapes,limbs=boughs.grow(Model,lambda kind,mesh,rows:models.append((kind,mesh,rows)),grove,trees,giant[kept],axes,bores,bark,seed,floor_at)
+    nesting=nests.plant(Model,shapes,limbs,trees,floor_at,boughs.foliage,seed)
     # Preserve the 1337 valley's understory beneath the new trees.
     if seed==1337:
         rng.bit_generator.state=dict(bit_generator='PCG64',has_uint32=1,uinteger=4162517771,
@@ -874,6 +875,8 @@ def build():
     array([tree for tree,_,_ in limbs],'<i4')
     array([shape for _,shape,_ in limbs],'<i4')
     array(np.array([m for _,_,m in limbs]).reshape(-1,12))
+    # Living branches on some of the limbs that a chimp bends into a nest.
+    nests.write(*nesting,integer,emit,array)
     raw=data.getvalue()
     with (out/'scene.bin').open('wb') as f:
         f.write(struct.pack('<I',len(raw))+zlib.compress(raw,2))

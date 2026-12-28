@@ -476,6 +476,77 @@ void APrimalPawn::RunRoamChecks(bool Steers)
     if (!Good) ++Failures;
 }
 
+// Builds one nest of every kind, gets up again halfway through another one and
+// checks that the hands hold on to the branches that they draw in.
+void APrimalPawn::RunNestChecks()
+{
+    if (Valley->Nests.IsEmpty()) return;
+    auto Test=[&](bool Ok,const TCHAR* Name)
+    {
+        UE_LOG(LogTemp,Display,TEXT("PRIMAL %s %s"),Ok?TEXT("PASS"):TEXT("FAIL"),Name);
+        if (!Ok) ++Failures;
+    };
+    auto Approach=[&](int32 Nest,double Side)
+    {
+        const auto& Site=Valley->Nests[Nest];
+        const auto On=Valley->LimbAt(Site.Limb,Valley->OnLimb(Site.Limb,Site.Frame.GetLocation()).Travel+Side*115.);
+        ResetPlayer();
+        Pos=FVector(On.Middle.X,On.Middle.Y,On.Top+20.);
+        Heading=Yaw=On.Along.Rotation().Yaw;
+        Mode=EPrimalMotion::Fall;
+        for (int F=0;F<40;++F) Advance(1./60,FVector::ZeroVector,false,false);
+        NestPress=true;
+    };
+    int Built=0, Tried=0, Gripped=0, Off=0, Longest=0, WorstNest=0, WorstStep=0;
+    double Worst=0, Sum=0, Bob=0;
+    for (int32 K=0;K<Valley->NestKinds.Num();++K)
+    {
+        int32 Nest=0;
+        while (Nest<Valley->Nests.Num() && Valley->Nests[Nest].Kind!=K) ++Nest;
+        if (Nest==Valley->Nests.Num()) continue;
+        const double Before=Valley->NestDone[Nest];
+        Valley->NestDone[Nest]=0;
+        Approach(Nest,K%2?1.:-1.);
+        ++Tried;
+        int F=0;
+        for (;F<60*40 && Valley->NestDone[Nest]<Valley->NestSteps;++F)
+        {
+            const double Height=Pos.Z;
+            Advance(1./60,FVector::ZeroVector,false,false);
+            Bob=FMath::Max(Bob,FMath::Abs(Pos.Z-Height));
+            const double U=Valley->NestDone[Nest]-NestStep;
+            if (NestStep==INDEX_NONE || NestStep>=Valley->NestBranches || U<.32 || U>.84) continue;
+            const int I=NestLead;
+            const FTransform Hand=Pose[Id.FindChecked(I?TEXT("handR"):TEXT("handL"))]*GetActorTransform();
+            const double Miss=FVector::Distance(Hand.TransformPosition(ContactPoint(I,true)*.72),NestHeld[I])/BodyScale;
+            ++Gripped;
+            Sum+=Miss;
+            Off+=Miss>8.;
+            if (Miss>Worst) { Worst=Miss; WorstNest=Nest; WorstStep=NestStep; }
+        }
+        Longest=FMath::Max(Longest,F);
+        Built+=Valley->NestDone[Nest]>=Valley->NestSteps && Mode==EPrimalMotion::Idle;
+        Valley->NestDone[Nest]=Before;
+    }
+    UE_LOG(LogTemp,Display,TEXT("PRIMAL nests: %d of %d built, %.0f seconds at most; the leading hand is %.1f cm off the branch on average, %.0f at worst (place %d, branch %d), more than 8 for %d of %d frames; the body moves %.1f cm a frame at most"),
+        Built,Tried,Longest/60.,Sum/FMath::Max(1,Gripped),Worst,WorstNest,WorstStep,Off,Gripped,Bob);
+    Test(Built==Tried && Longest<60*30,TEXT("weaves living branches into a nest"));
+    Test(Off*12<Gripped,TEXT("holds on to the branches it draws in"));
+    // It leaves when the player walks on, and an unfinished branch springs back.
+    Valley->NestDone[0]=0;
+    Approach(0,-1.);
+    for (int F=0;F<60*8;++F) Advance(1./60,FVector::ZeroVector,false,false);
+    const double Halfway=Valley->NestDone[0];
+    const FVector Seat=Pos;
+    for (int F=0;F<70;++F) Advance(1./60,FVector::ForwardVector,false,false);
+    Test(Halfway>1. && NestAt==INDEX_NONE && FVector::Dist2D(Pos,Seat)>50. && LimbUnderfoot!=INDEX_NONE && FMath::Abs(Valley->NestDone[0]-int(Halfway))<.01,TEXT("leaves a half-built nest"));
+    // And goes on with it later.
+    Approach(0,-1.);
+    for (int F=0;F<60*6;++F) Advance(1./60,FVector::ZeroVector,false,false);
+    Test(Valley->NestDone[0]>Halfway,TEXT("goes on with the nest"));
+    Valley->NestDone[0]=0;
+}
+
 void APrimalPawn::RunChecks()
 {
     using M=EPrimalMotion;
@@ -1864,6 +1935,7 @@ void APrimalPawn::CaptureReview()
             ResetPlayer();
             RunRoamChecks();
             RunRoamChecks(false);
+            RunNestChecks();
             ResetPlayer();
             // Movement tests advance time. Keep the comparison photos at
             // the same point between blinks for all three characters.
