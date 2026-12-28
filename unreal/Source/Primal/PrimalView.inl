@@ -25,7 +25,7 @@ double APrimalPawn::OpenView(FVector From,FVector Back,double Full,double Margin
             const FVector A(Line[K].X,Line[K].Y,Line[K].Z), B(Line[K+1].X,Line[K+1].Y,Line[K+1].Z);
             const double R=.5*(Line[K].W+Line[K+1].W);
             // Thin wood may cross the picture.
-            if (R<15.) continue;
+            if (R<10.) continue;
             // Closest points of the view and this piece of the limb.
             const FVector U=B-A, W=From-A;
             const double Uu=U|U, Bu=Back|U, Bw=Back|W, Uw=U|W, Det=Uu-Bu*Bu;

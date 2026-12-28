@@ -37,7 +37,7 @@ def flare(along, most, fade):
     return 1+(most-1)*np.exp(-along/fade)
 
 
-def tail(path, size, rise, lengths=(.4, .8, 1.2, 1.3, 1.38), widths=(.96, .92, .88, .60, .10)):
+def tail(path, size, rise, lengths=(.4, .8, 1.2, 1.23, 1.26), widths=(.96, .92, .88, .60, .10)):
     """Let a branch run on past its end. It turns up by `rise`, then goes
     straight and thins out within the first shoot of its foliage, so that no
     log stops in mid-air. Returns the longer branch and where the shoot sits."""
@@ -47,7 +47,7 @@ def tail(path, size, rise, lengths=(.4, .8, 1.2, 1.3, 1.38), widths=(.96, .92, .
     steps = np.diff(np.r_[0., lengths])
     turn = np.array([.3, .65, 1., 1., 1.])[:, None]
     more = path[-1]+np.cumsum(normalize(ahead*(1-turn)+way*turn)*steps[:, None], 0)
-    return np.vstack([path, more]), np.r_[size, size[-1]*np.array(widths)], more[2]-.05*way, way
+    return np.vstack([path, more]), np.r_[size, size[-1]*np.array(widths)], more[2]-.08*way, way
 
 
 def thin(trees, home, always=()):
@@ -247,7 +247,7 @@ class Bough:
 
             line = root+start*q*long+up*(q**2)*long*u(.10, .34)+away*np.sin(q*np.pi)*u(-.16, .16)
             width = thick*(1-.42*q[:, 0])*(1-.38*np.clip((q[:, 0]-.72)/.28, 0, 1))*flare(q[:, 0]*long-.85*bark, 2.1, .36*bark)
-            line, width, shoot, way = tail(line, width, .16, (.2, .4, .6, .67, .74))
+            line, width, shoot, way = tail(line, width, .16, (.2, .4, .6, .625, .65))
             p, r = bark_tube(self.wood, line, width, rng, kind, sides=36, rows=84, moss=.6, seat=saddle, blend=.15+1.5*bark)
             self.tips.append((shoot, way, r[np.linalg.norm(p-shoot, axis=1).argmin()]))
         # Seats for ferns and moss gardens: on top, off the middle.
@@ -352,8 +352,9 @@ def grow(Model, add, grove, trees, giant, axes, bores, bark, seed, ground):
     for kind, p, d, r in tips:
         asset, cut, most = foliage[kind]
         n = len(p)
-        size = np.minimum(r/cut*1.18, most)*u(.90, 1.08, n)
-        size = np.maximum(size, most*.38)
+        # A little slimmer than the wood it grows from, so that its cut edge
+        # stays inside.
+        size = np.clip(r/cut*.97, most*.30, most)*u(.95, 1.02, n)
         tilt = np.arccos(np.clip(d[:, 1], -1, 1))
         grove.tree(asset, *p.T, u(0, tau, n), size, tilt, np.arctan2(d[:, 0], d[:, 2]), crown=True)
     gardens(grove, np.vstack(seats), rng)

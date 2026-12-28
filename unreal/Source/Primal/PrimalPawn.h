@@ -95,6 +95,7 @@ public:
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
     virtual void Tick(float Dt) override;
     virtual void SetupPlayerInputComponent(UInputComponent* Input) override;
+    virtual void CalcCamera(float Dt,struct FMinimalViewInfo& Out) override;
     UPROPERTY(VisibleAnywhere) TObjectPtr<UPoseableMeshComponent> Body;
     UPROPERTY(VisibleAnywhere) TObjectPtr<UCameraComponent> View;
     UPROPERTY(VisibleAnywhere) TObjectPtr<URectLightComponent> CanopyLight;
@@ -212,6 +213,7 @@ private:
     void StartHaul(int32 Goal,FVector Target);
     void Haul(double Dt);
     FVector HaulLimb(int I,FQuat& Grip);
+    double HaulGrip(int I) const;
     double HaulLeft=0, HaulTime=1, HaulYaw=0, HaulTurn=0, HaulArc=0, HaulSide=1;
     // How freely it can climb on below a limb, from 0 to 1.
     double ClimbRoom=1, ClimbStuck=0, ClimbSide=0;

@@ -38,6 +38,12 @@ static void Draw(FScreen& S,APrimalPawn* P,const std::string& View)
     S.Look(Aim+(View=="front"?Fwd*330+FVector(0,0,35):View=="back"?Fwd*-330+FVector(0,0,60):
         View=="play"?Fwd*-390+FVector(0,0,182):View=="fixed"?FVector(-60,340,70):View=="out"?FVector(P->Outward.X,P->Outward.Y,0).RotateAngleAxis(55,FVector::UpVector)*420+FVector(0,0,130):View=="feet"?Right*190+FVector(0,0,-20):Right*340+FVector(0,0,15))*K,
         View=="feet"?Aim-FVector(0,0,30*K):Aim,46);
+    // Close to the hands, from outside the animal's left.
+    if (View=="hands")
+    {
+        const FVector Mid=P->ActorPose.TransformPosition((P->Pose[P->Id.FindChecked("handL")].GetLocation()+P->Pose[P->Id.FindChecked("handR")].GetLocation())*.5);
+        S.Look(Mid+(Right*150-Fwd*20+FVector(0,0,50))*K,Mid,46);
+    }
     // What the player sees, with everything that gets in the way.
     if (View=="lens") S.Look(P->View->At,P->Focus,64);
     const int GX=int(P->Pos.X/50),GY=int(P->Pos.Y/50);

@@ -10,7 +10,7 @@
 #include "Extracted.inl"
 
 APrimalPawn::APrimalPawn(){} void APrimalPawn::BeginPlay(){} void APrimalPawn::EndPlay(const EEndPlayReason::Type){} void APrimalPawn::Tick(float){}
-void APrimalPawn::SetupPlayerInputComponent(UInputComponent*){} void APrimalHUD::DrawHUD(){}
+void APrimalPawn::CalcCamera(float,FMinimalViewInfo&){} void APrimalPawn::SetupPlayerInputComponent(UInputComponent*){} void APrimalHUD::DrawHUD(){}
 APrimalForest::APrimalForest(){} void APrimalPawn::ToggleMenu(){ Menu=!Menu; }
 // Only the parts of the follow camera that feed back into the controls.
 void APrimalPawn::Camera(double Dt)

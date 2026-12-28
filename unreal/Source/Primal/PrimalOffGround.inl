@@ -303,3 +303,15 @@ FVector APrimalPawn::HaulLimb(int I,FQuat& Grip)
     }
     return AirPad[I]=Actor.InverseTransformPosition(World);
 }
+
+// How far the fingers of a hand are hooked during the pull. They open to let
+// go of the bark, close over the edge of the limb and open again at the top.
+double APrimalPawn::HaulGrip(int I) const
+{
+    const double Done=1.-HaulLeft/HaulTime;
+    const bool First=(HaulArc>0.)==(I%2==0);
+    const double Start=First?0.:.13, Off=First?.52:.70;
+    const double OnBark=1.-FMath::SmoothStep(Start,Start+.09,Done);
+    const double OnLimb=FMath::SmoothStep(Start+.13,Start+.26,Done)*(1.-FMath::SmoothStep(Off-.03,Off+.10,Done));
+    return FMath::Max(FMath::Max(OnBark,.85*OnLimb),.25);
+}

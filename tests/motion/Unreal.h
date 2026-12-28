@@ -335,6 +335,7 @@ public:
     FVector GetActorForwardVector() const { return ActorPose.Q.RotateVector(FVector::ForwardVector); }
     void SetActorLocationAndRotation(FVector p,FRotator r){ ActorPose.P=p; ActorPose.Q=r.Quaternion(); }
     void SetActorScale3D(FVector s){ ActorPose.S=s; }
+    virtual void CalcCamera(float,struct FMinimalViewInfo&){}
     virtual void BeginPlay(){} virtual void Tick(float){} virtual void EndPlay(const EEndPlayReason::Type){}
 };
 class APawn : public AActor { public: virtual void SetupPlayerInputComponent(UInputComponent*){} };

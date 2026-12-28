@@ -871,6 +871,14 @@ void APrimalPawn::Camera(double Dt)
     WetLens(Dt);
 }
 
+// Among the branches, leave out the twigs that all but touch the lens.
+void APrimalPawn::CalcCamera(float Dt,FMinimalViewInfo& Out)
+{
+    Super::CalcCamera(Dt,Out);
+    if (!Overhead.IsEmpty() && !Menu && !Photo && !Fly)
+        Out.PerspectiveNearClipPlane=float(FMath::Clamp(.3*Boom,10.,90.));
+}
+
 void APrimalHUD::DrawHUD()
 {
     Super::DrawHUD();
