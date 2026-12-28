@@ -75,7 +75,7 @@ FPrimalLook FPrimalLook::Preset(int Look)
         // Misty dawn: warm sun from the side through thick, dark mist. At this
         // angle it finds the gap in the crowns over the trail, so the beams
         // cross in front of the trunks and one of them reaches the animal.
-        // Steps of ten degrees either way leave the trail without any sun.
+        // Ten degrees further round, no sun reaches the trail at all.
         L.SunPitch=-30; L.SunYaw=-86; L.Sun=5.2f; L.SunSize=1.2f; L.SunG=.82f; L.SunB=.57f; L.Shafts=9;
         L.Sky=5.6f; L.Fill=.16f; L.DomeR=L.DomeG=.78f; L.DomeB=.84f;
         L.Fog=.040f; L.FogStart=600; L.FogR=.30f; L.FogG=.31f; L.FogB=.31f; L.Falloff=.34f;
