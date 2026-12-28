@@ -452,6 +452,8 @@ void APrimalPawn::Animate(double Dt,double Travel)
             // video S1) land the hind foot behind the hand and push off with
             // the leg stretched far behind the rump.
             if (!Front) Goal.X-=(ChimpIndex==2?9.:13.)*Walk+4.*Stroll;
+            // Pass just inside the hand on the same side.
+            Goal.Y+=Side*(Front?1.5:-3.)*FMath::SmoothStep(10.,60.,S)*(1.-Run);
             Goal.X+=FMath::Sin(Lean)*32*Stance;
             Goal.Y-=FMath::Sin(Roll)*46*Stance;
             const FStride Gait={T,Contact,AdvancePhase,Stride*FMath::Lerp(.55,1.,Stance)*(1-.38*Braking),Stance,Run,Forward,Moving};

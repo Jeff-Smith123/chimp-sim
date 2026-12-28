@@ -330,7 +330,7 @@ void APrimalPawn::SeatedHand(int I,double Seat,FVector& Pad,FQuat& Grip)
         Wrist=FMath::Lerp(Wrist,Itch,Scratch);
         Hang=FQuat::Slerp(Hang,Twist(-1.05)*Bend(-1.15+.13*Stroke),Scratch);
     }
-    const double Take=FMath::SmoothStep(.30,1.,Seat);
+    const double Take=FMath::SmoothStep(I==0?.25:.50,1.,Seat);
     Grip=FQuat::Slerp(Grip,Hang,Take);
     Pad=FMath::Lerp(Pad,Wrist+Hang.RotateVector(Offset),Take);
 }
