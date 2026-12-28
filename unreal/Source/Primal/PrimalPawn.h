@@ -6,6 +6,7 @@
 #include "GameFramework/HUD.h"
 #include "PrimalMenu.h"
 #include "PrimalMuscle.h"
+#include "PrimalTroopPose.h"
 #include "PrimalPawn.generated.h"
 
 class APrimalForest;
@@ -128,6 +129,11 @@ public:
     FString PhotoSettings() const;
     bool OutOfBreath() const { return Tired; }
 private:
+    friend struct FPrimalTroop;
+    friend class SPrimalInterface;
+    FTroopPose Social;
+    TSharedPtr<struct FPrimalTroop> Troop;
+    bool TroopMember=false;
     bool SelectChimp(int Choice);
     double BodyScale=1;
     void ToggleMenu();

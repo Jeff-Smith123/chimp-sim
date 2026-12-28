@@ -3,6 +3,7 @@
 // the mouse is tested against. There are no widget assets to bake.
 #include "PrimalMenu.h"
 #include "PrimalPawn.h"
+#include "PrimalTroop.h"
 #include "PrimalForest.h"
 #include "Brushes/SlateColorBrush.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
@@ -86,7 +87,11 @@ public:
         D.H=Size.Y/D.K;
         if (P->Menu) PaintMenu(*P,D);
         else if (P->Photo) PaintPhoto(*P,D);
-        else PaintPlay(*P,D);
+        else
+        {
+            PaintPlay(*P,D);
+            if (P->Troop) PaintTroop(*P->Troop,D);
+        }
         D.A=1;
         if (P->UI.Black>0)
         {
@@ -316,6 +321,7 @@ private:
         D.Hints(P.Gamepad.Active?Buttons:Keys,72,D.H-68,0,2);
     }
 
+    #include "PrimalTroopPanel.inl"
     static void PaintPlay(const APrimalPawn& P,FBrush& D)
     {
         const auto& UI=P.UI;
@@ -507,6 +513,7 @@ void APrimalPawn::EndPlay(const EEndPlayReason::Type Reason)
     if (UI.Widget)
         if (auto* Port=GetWorld()->GetGameViewport()) Port->RemoveViewportWidgetContent(UI.Widget.ToSharedRef());
     UI.Widget.Reset();
+    if (Troop) { Troop->Stop(); Troop.Reset(); }
     Super::EndPlay(Reason);
 }
 

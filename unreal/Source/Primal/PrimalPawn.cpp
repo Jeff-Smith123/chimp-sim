@@ -1,4 +1,5 @@
 #include "PrimalPawn.h"
+#include "PrimalTroop.h"
 #include "PrimalCoat.h"
 #include "PrimalForest.h"
 #include "Components/PoseableMeshComponent.h"
@@ -240,6 +241,7 @@ APrimalPawn::APrimalPawn()
 void APrimalPawn::BeginPlay()
 {
     Super::BeginPlay();
+    if (TroopMember) { SetActorTickEnabled(false); return; }
     for (TActorIterator<APrimalForest> It(GetWorld());It;++It) { Valley=*It; break; }
     if (!Valley || !Valley->Chimp || Valley->Heights.Num()!=257*257 || Valley->Water.Num()!=256*256 || Valley->Flight.Num()<4)
     {
@@ -291,6 +293,7 @@ void APrimalPawn::BeginPlay()
     OpenInterface();
     if (!Review && FParse::Param(Args,TEXT("FigStart"))) FigPortrait();
     else if (!Review && !FParse::Param(Args,TEXT("SkipTitle"))) ShowTitle();
+    Troop=FPrimalTroop::Start(*this);
     UE_LOG(LogTemp,Display,TEXT("PRIMAL READY seed=%d bones=%d trunks=%d"),Valley->Seed,Pose.Num(),Valley->Trees.Num());
 }
 
@@ -417,6 +420,7 @@ void APrimalPawn::FollowFocus()
     // Stop down as the camera closes in. The forest keeps the same softness
     // and the animal stays sharp from hand to rump.
     PP.DepthOfFieldFstop=Scene.Stop*FMath::Max(1.,400./Depth);
+    if (Troop && !Fly) PP.DepthOfFieldFstop=Troop->Aperture(PP.DepthOfFieldFstop);
     // The flythrough is all distance, so leave it sharp.
     PP.DepthOfFieldFocalDistance=Fly?0.f:Depth;
 }
@@ -496,18 +500,20 @@ bool APrimalPawn::SelectChimp(int Choice)
 {
     const TCHAR* Names[]={TEXT("Western/SK_male"),TEXT("Western/SK_female"),TEXT("Western/SK_juvenile")};
     if (Choice>=int(UE_ARRAY_COUNT(Names))) return false;
+    USkeletalMesh* Selected=Valley->Chimp;
     if (Choice>=-1)
     {
         const FString Path=FString(TEXT("/Game/Primal/Character/"))+(Choice<0?TEXT("SK_Adult"):Names[Choice]);
         USkeletalMesh* Mesh=FPackageName::DoesPackageExist(Path)?
             LoadObject<USkeletalMesh>(nullptr,*(Path+TEXT(".")+FPackageName::GetShortName(Path))):nullptr;
         if (!Mesh && Choice>=0) return false;
-        if (Mesh) Valley->Chimp=Mesh;
+        if (Mesh) Selected=Mesh;
     }
+    if (!TroopMember) Valley->Chimp=Selected;
     ChimpIndex=Choice;
     BodyScale=Choice==2?.60:Choice==1?.92:1.;
-    UE_LOG(LogTemp,Display,TEXT("PRIMAL character %s"),*Valley->Chimp->GetName());
-    Body->SetSkinnedAssetAndUpdate(Valley->Chimp);
+    UE_LOG(LogTemp,Display,TEXT("PRIMAL character %s"),*Selected->GetName());
+    Body->SetSkinnedAssetAndUpdate(Selected);
     Body->SetCustomPrimitiveDataFloat(PrimalCoat::LightScaleIndex,Scene.CoatBounce*FMath::Exp2(Valley->DaylightStops));
     SetActorScale3D(FVector(BodyScale));
     Id.Reset();
@@ -524,7 +530,7 @@ bool APrimalPawn::SelectChimp(int Choice)
     {
         Planted[I]=false;
     }
-    const auto& Ref=Valley->Chimp->GetRefSkeleton();
+    const auto& Ref=Selected->GetRefSkeleton();
     Pose.Init(FTransform::Identity,Ref.GetNum());
     for (int I=0;I<Ref.GetNum();++I)
     {
@@ -537,7 +543,7 @@ bool APrimalPawn::SelectChimp(int Choice)
     {
         for (const auto& Site:PrimalCoat::Sites)
             CoatBones.Add(Id.FindChecked(Site.Joint));
-        for (const USkeletalMeshSocket* Socket:Valley->Chimp->GetMeshOnlySocketList())
+        for (const USkeletalMeshSocket* Socket:Selected->GetMeshOnlySocketList())
             if (Socket && Socket->SocketName.ToString().EndsWith(TEXT("_pad")))
             {
                 auto& Pads=Socket->BoneName.ToString().Contains(TEXT("_rear"))?ToePads:FingerPads;
@@ -665,6 +671,7 @@ void APrimalPawn::SavePhoto()
 void APrimalPawn::Tick(float Dt)
 {
     Super::Tick(Dt);
+    if (Troop && Troop->ReviewTick(Dt)) return;
     KeepMuscles();
     if (Review) { CaptureReview(); return; }
     auto* PC=Cast<APlayerController>(Controller);
@@ -726,7 +733,8 @@ void APrimalPawn::Tick(float Dt)
         if (Press(EKeys::F7) || Press(EKeys::Gamepad_FaceButton_Bottom)) { SavePhoto(); UI.Saved=2; }
         return;
     }
-    if (Press(EKeys::F9) || Press(EKeys::Gamepad_DPad_Left)) { Fly=!Fly; Time=0; }
+    const bool TroopPad=Troop && !Fly && Down(EKeys::Gamepad_LeftShoulder);
+    if (Press(EKeys::F9) || (!TroopPad && Press(EKeys::Gamepad_DPad_Left))) { Fly=!Fly; Time=0; }
     if (Press(EKeys::F11)) PC->ConsoleCommand(TEXT("fullscreen"));
     Dt=FMath::Min(.1f,Dt);
     LookShown-=Dt;
@@ -742,7 +750,7 @@ void APrimalPawn::Tick(float Dt)
         }
         if (Press(EKeys::MouseScrollUp)) Zoom=FMath::Max(155.,Zoom-40);
         if (Press(EKeys::MouseScrollDown)) Zoom=FMath::Min(780.,Zoom+40);
-        const double Dolly=420.*Dt*(int(Down(EKeys::Gamepad_DPad_Down))-int(Down(EKeys::Gamepad_DPad_Up)));
+        const double Dolly=TroopPad?0.:420.*Dt*(int(Down(EKeys::Gamepad_DPad_Down))-int(Down(EKeys::Gamepad_DPad_Up)));
         if (Dolly!=0) Zoom=FMath::Clamp(Zoom+Dolly,155.,780.);
         // The length of the stick sets the pace. Keys are a full tilt, and
         // Ctrl eases them to a stroll.
@@ -759,6 +767,7 @@ void APrimalPawn::Tick(float Dt)
         for (int I=0;I<Steps;++I)
             Advance(Dt/Steps,Stick,Run,I==0 && Leap,I==0 && Grab,Hold);
     }
+    if (Troop) Troop->Play(Dt);
     Camera(Dt);
 }
 
