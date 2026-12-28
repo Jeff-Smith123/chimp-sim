@@ -330,11 +330,11 @@ class UStaticMeshComponent {}; class UMaterialInterface {}; class UMaterialInsta
 class AActor
 {
 public:
-    virtual ~AActor(){} FTransform Actor; AController* Controller=nullptr;
-    const FTransform& GetActorTransform() const { return Actor; } FQuat GetActorQuat() const { return Actor.Q; }
-    FVector GetActorForwardVector() const { return Actor.Q.RotateVector(FVector::ForwardVector); }
-    void SetActorLocationAndRotation(FVector p,FRotator r){ Actor.P=p; Actor.Q=r.Quaternion(); }
-    void SetActorScale3D(FVector s){ Actor.S=s; }
+    virtual ~AActor(){} FTransform ActorPose; AController* Controller=nullptr;
+    const FTransform& GetActorTransform() const { return ActorPose; } FQuat GetActorQuat() const { return ActorPose.Q; }
+    FVector GetActorForwardVector() const { return ActorPose.Q.RotateVector(FVector::ForwardVector); }
+    void SetActorLocationAndRotation(FVector p,FRotator r){ ActorPose.P=p; ActorPose.Q=r.Quaternion(); }
+    void SetActorScale3D(FVector s){ ActorPose.S=s; }
     virtual void BeginPlay(){} virtual void Tick(float){} virtual void EndPlay(const EEndPlayReason::Type){}
 };
 class APawn : public AActor { public: virtual void SetupPlayerInputComponent(UInputComponent*){} };

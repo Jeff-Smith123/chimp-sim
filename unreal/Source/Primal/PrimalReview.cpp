@@ -151,7 +151,7 @@ void APrimalPawn::RunLimbChecks()
         const double Out=At.Along.Rotation().Yaw;
         Settle(FVector(At.Middle.X,At.Middle.Y,At.Top+140.),Out);
         for (int K=0;K<90;++K) Step(FVector::ZeroVector);
-        const bool There=Perched==I && !Airborne();
+        const bool There=LimbUnderfoot==I && !Airborne();
         Landed+=There;
         if (!There) continue;
         for (int J=0;J<4;++J)
@@ -165,25 +165,25 @@ void APrimalPawn::RunLimbChecks()
         int Steady=0;
         for (int K=0;K<60*14 && !Over;++K)
         {
-            const auto Here=Valley->OnLimb(FMath::Max(0,Perched),Pos);
-            if (Perched==I) Yaw=Here.Along.Rotation().Yaw;
+            const auto Here=Valley->OnLimb(FMath::Max(0,LimbUnderfoot),Pos);
+            if (LimbUnderfoot==I) Yaw=Here.Along.Rotation().Yaw;
             Step(FVector::ForwardVector);
-            if (Perched!=INDEX_NONE && !Airborne())
+            if (LimbUnderfoot!=INDEX_NONE && !Airborne())
             {
-                const auto Now=Valley->OnLimb(Perched,Pos);
+                const auto Now=Valley->OnLimb(LimbUnderfoot,Pos);
                 // A leap may come down beside the middle. It has a third of a
                 // second to gather itself.
                 ++Steady;
                 const bool Bad=FMath::Abs(Pos.Z-Now.Top)>6. || (Steady>20 && Now.Aside>Now.Radius*.8);
                 if (Bad && Sunk<4) UE_LOG(LogTemp,Display,TEXT("PRIMAL limb %d off the bark: height %.1f aside %.1f radius %.1f along %.0f of %.0f"),
-                    Perched,Pos.Z-Now.Top,Now.Aside,Now.Radius,Now.Travel,Now.Length);
+                    LimbUnderfoot,Pos.Z-Now.Top,Now.Aside,Now.Radius,Now.Travel,Now.Length);
                 Sunk+=Bad;
-                Over=Perched!=I && Steady>30;
+                Over=LimbUnderfoot!=I && Steady>30;
             }
             else if (Airborne()) Steady=0;
             else break;
         }
-        if (Over) ++Crossed; else if (Perched==I) ++Ended;
+        if (Over) ++Crossed; else if (LimbUnderfoot==I) ++Ended;
         else
         {
             ++Fell;
@@ -195,7 +195,7 @@ void APrimalPawn::RunLimbChecks()
         Settle(FVector(At.Middle.X,At.Middle.Y,At.Top+40.),Out);
         for (int K=0;K<50;++K) Step(FVector::ZeroVector);
         for (int K=0;K<100;++K) Step(K<60?FVector::RightVector:FVector::ZeroVector);
-        Stepped+=Perched!=I;
+        Stepped+=LimbUnderfoot!=I;
         // From the trunk, three metres below and a little round the side.
         const auto& T=Valley->Trees[Valley->Limbs[I].Tree];
         const auto Root=Valley->OnLimb(I,T.Base+At.Along*(T.Radius+60.));
@@ -212,7 +212,7 @@ void APrimalPawn::RunLimbChecks()
         for (int K=0;K<60*9 && !Got;++K)
         {
             Step(FVector::ForwardVector);
-            Got=Perched!=INDEX_NONE && !Airborne() && Valley->Limbs[Perched].Tree==Valley->Limbs[I].Tree;
+            Got=LimbUnderfoot!=INDEX_NONE && !Airborne() && Valley->Limbs[LimbUnderfoot].Tree==Valley->Limbs[I].Tree;
         }
         Mounted+=Got;
         if (!Got) UE_LOG(LogTemp,Display,TEXT("PRIMAL limb %d not reached: mode %d, %.0f below, %.0f up of %.0f, tree %d"),

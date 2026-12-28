@@ -58,7 +58,7 @@ static void Draw(FScreen& S,APrimalPawn* P,const std::string& View)
     for (size_t I=0;I<V.size();++I)
     {
         FVector Q; for (int J=0;J<4;++J) if (const float W=Skin.W[4*I+J];W>0){ const int B=Skin.J[4*I+J]; Q+=P->Pose[B].TransformPosition(Skin.P[I]-P->Bind[B])*W; }
-        V[I]=P->Actor.TransformPosition(Q);
+        V[I]=P->ActorPose.TransformPosition(Q);
     }
     for (size_t I=0;I<Skin.T.size();I+=3)
     { const FVector Q[]={V[Skin.T[I]],V[Skin.T[I+1]],V[Skin.T[I+2]]}; const int Part=Skin.Part[I/3]; S.Tri(Q,Part==0?FVector(92,78,70):FVector(190,150,120),false); }
@@ -112,7 +112,7 @@ static void Measure(APrimalPawn* P)
             for (int I=0;I<6;++I)
             {
                 FVector Off; if (I<2) Off=P->ContactPoint(I,true); else if (I<4) Off=P->ContactPoint(I,true)-(P->Bind[P->Id.FindChecked(Ends[I])]-P->Bind[P->Id.FindChecked(I==2?"footL":"footR")]);
-                const FVector Local=P->Pose[P->Id.FindChecked(Ends[I])].TransformPosition(Off), At=P->Actor.TransformPosition(Local);
+                const FVector Local=P->Pose[P->Id.FindChecked(Ends[I])].TransformPosition(Off), At=P->ActorPose.TransformPosition(Local);
                 const FVector Seen=I<4?At:Local; // body points relative to the animal
                 if (F>1)
                 {
@@ -133,7 +133,7 @@ static int Trace(APrimalPawn* P,const std::string& Scene)
 {
     Play(P,Scene,[&](int F){
         std::printf("%4d %s S=%5.1f ph=%.2f g=%.2f hipz=%5.1f comp=%4.1f dip=%4.1f surge=%5.2f |",F,(const char*[]){"idle","walk","run","jump","fall","climb","rock","swim"}[int(P->Mode)],P->Speed.Size(),P->Phase,P->Gallop,P->Pose[P->Id.FindChecked("hips")].P.Z,P->BodyCompression,P->Dip,P->Surge);
-        for (int I=0;I<4;++I){ const FVector L=P->Actor.InverseTransformPosition(P->Shown[I]); std::printf(" %c%c U=%.2f T=%.2f x=%5.1f o=%5.1f",P->Planted[I]?'P':'-',P->Waiting[I]?'w':P->Early[I]?'e':' ',P->Swing[I],P->LastCycle[I],L.X,P->Overreach[I]); }
+        for (int I=0;I<4;++I){ const FVector L=P->ActorPose.InverseTransformPosition(P->Shown[I]); std::printf(" %c%c U=%.2f T=%.2f x=%5.1f o=%5.1f",P->Planted[I]?'P':'-',P->Waiting[I]?'w':P->Early[I]?'e':' ',P->Swing[I],P->LastCycle[I],L.X,P->Overreach[I]); }
         std::printf("\n"); });
     return 0;
 }

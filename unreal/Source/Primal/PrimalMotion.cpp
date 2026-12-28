@@ -22,8 +22,8 @@ void APrimalPawn::ResetPlayer()
     ShakeTime=ShakeLength;
     WasSwimming=ShakeDue=false;
     Fly=Tired=false;
-    Perched=LeftLimb=INDEX_NONE;
-    Teeter=0;
+    LimbUnderfoot=LeftLimb=INDEX_NONE;
+    EdgeTime=0;
     Leaping=CarryOut=false;
     Speed=Outward=FVector::ZeroVector;
     Tree=-1;
@@ -97,7 +97,7 @@ void APrimalPawn::Advance(double Dt,FVector Stick,bool Run,bool Jump)
     Stick=Stick.GetClampedToMaxSize(1);
     FVector Wish=Stick.RotateAngleAxis(Yaw,FVector::UpVector);
     FindPerch();
-    if (Perched!=INDEX_NONE && !Airborne()) Wish=AlongLimb(Wish,Dt);
+    if (LimbUnderfoot!=INDEX_NONE && !Airborne()) Wish=AlongLimb(Wish,Dt);
     const FVector G=FootingSlope(Pos);
     const FVector Hill=G.GetSafeNormal();
     const double Slope=G.Size();
@@ -133,14 +133,14 @@ void APrimalPawn::Advance(double Dt,FVector Stick,bool Run,bool Jump)
             Outward=Gap/D;
             Best=D;
         }
-        if (Tree>=0) { LeftLimb=Perched; Perched=INDEX_NONE; Leaping=CarryOut=false; Mount(Run); Mode=EMove::Climb; Speed=FVector::ZeroVector; Lift=0; }
+        if (Tree>=0) { LeftLimb=LimbUnderfoot; LimbUnderfoot=INDEX_NONE; Leaping=CarryOut=false; Mount(Run); Mode=EMove::Climb; Speed=FVector::ZeroVector; Lift=0; }
     }
     if (Mode==EMove::Rock && (Slope<.84 || Tired)) { Mode=EMove::Idle; Cooldown=.35; }
     if (!Airborne() && Mode!=EMove::Swim && Tree<0 && Slope>1.19 &&
         (Wish|Hill)>.55 && Cooldown<=0 && !Tired) Mode=EMove::Rock;
     // Around a limb overhead, or off the bark and onto one.
-    double Aside=0;
-    if (Mode==EMove::Climb) StepOntoLimb(Run && Stick.X<-.5?0.:Stick.X,Aside);
+    double Edgeways=0;
+    if (Mode==EMove::Climb) StepOntoLimb(Run && Stick.X<-.5?0.:Stick.X,Edgeways);
     if (Mode==EMove::Climb)
     {
         const auto& T=Valley->Trees[Tree];
@@ -160,7 +160,7 @@ void APrimalPawn::Advance(double Dt,FVector Stick,bool Run,bool Jump)
         const bool Drop=Fast && !Mounting && Stick.X<-.5 && FMath::Abs(Stick.Y)<.4 && Pos.Z-Valley->HeightAt(Pos)>45*BodyScale;
         Slide+=((Drop?1.:0.)-Slide)*Blend(Drop?5:9);
         if (!Drop && Slide<.01) Slide=0;
-        double Up=Stick.X*(Fast?220:144)*Step*Pulse, Across=(Aside!=0?-Aside*FMath::Abs(Stick.X):Stick.Y)*(Fast?150:132)*Step;
+        double Up=Stick.X*(Fast?220:144)*Step*Pulse, Across=(Edgeways!=0?-Edgeways*FMath::Abs(Stick.X):Stick.Y)*(Fast?150:132)*Step;
         Outward=Outward.RotateAngleAxis(-FMath::RadiansToDegrees(Across/R),FVector::UpVector);
         double Gap=FMath::Lerp((Start-T.Base).Size2D(),R,Blend(16)), Rise=Start.Z+Up;
         if (Mounting)
@@ -245,7 +245,7 @@ void APrimalPawn::Advance(double Dt,FVector Stick,bool Run,bool Jump)
             Mode=Speed.Size()>12?(Sprint?EMove::Sprint:EMove::Walk):EMove::Idle;
         }
         Pos+=Speed*Dt;
-        if (Perched!=INDEX_NONE && !Airborne()) KeepBalance(Wish,Dt);
+        if (LimbUnderfoot!=INDEX_NONE && !Airborne()) KeepBalance(Wish,Dt);
         for (int I:Nearby)
         {
             auto& T=Valley->Trees[I];

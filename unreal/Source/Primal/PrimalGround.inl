@@ -114,7 +114,7 @@ APrimalPawn::FStep APrimalPawn::StepLimb(int I,double Dt,const FStride& Gait,FVe
         return World;
     };
     // On a limb the pads come together to its width.
-    if (Perched!=INDEX_NONE) Track=Actor.InverseTransformPosition(Narrow(Actor.TransformPosition(Track)));
+    if (LimbUnderfoot!=INDEX_NONE) Track=Actor.InverseTransformPosition(Narrow(Actor.TransformPosition(Track)));
     FStep Out;
     int Lifted=0;
     for (int J=0;J<4;++J) Lifted+=!Planted[J];
@@ -260,7 +260,7 @@ FVector APrimalPawn::AirLimb(int I,double Dt)
     // Reach down for the soil over the last stretch of the fall. It also
     // stops a hand or foot that arrives ahead of the body.
     FVector World=GetActorTransform().TransformPosition(Goal);
-    if (Perched!=INDEX_NONE && Lift<0.) World=FMath::Lerp(World,Narrow(World),1.-FMath::SmoothStep(0.,60.,(Pos.Z-Footing(Pos))/BodyScale));
+    if (LimbUnderfoot!=INDEX_NONE && Lift<0.) World=FMath::Lerp(World,Narrow(World),1.-FMath::SmoothStep(0.,60.,(Pos.Z-Footing(Pos))/BodyScale));
     const double Soil=Footing(World)-.32*BodyScale;
     const double Clear=(Pos.Z-Footing(Pos))/BodyScale;
     const double Meet=Lift<0.?1.-FMath::SmoothStep(0.,Front?46.:34.,Clear):0.;

@@ -7,17 +7,17 @@
 double APrimalPawn::Footing(FVector P) const
 {
     const double Soil=Valley->HeightAt(P);
-    if (Perched==INDEX_NONE) return Soil;
-    const auto On=Valley->OnLimb(Perched,P);
+    if (LimbUnderfoot==INDEX_NONE) return Soil;
+    const auto On=Valley->OnLimb(LimbUnderfoot,P);
     return On && On.Aside<On.Radius+31.*BodyScale?FMath::Max(Soil,On.Top):Soil;
 }
 
 // Only the slope along the limb. Its round sides are not a hillside.
 FVector APrimalPawn::FootingSlope(FVector P) const
 {
-    if (Perched==INDEX_NONE) return Valley->Gradient(P);
-    const auto On=Valley->OnLimb(Perched,P);
-    const auto Back=Valley->OnLimb(Perched,On.Middle-On.Along*35.), Front=Valley->OnLimb(Perched,On.Middle+On.Along*35.);
+    if (LimbUnderfoot==INDEX_NONE) return Valley->Gradient(P);
+    const auto On=Valley->OnLimb(LimbUnderfoot,P);
+    const auto Back=Valley->OnLimb(LimbUnderfoot,On.Middle-On.Along*35.), Front=Valley->OnLimb(LimbUnderfoot,On.Middle+On.Along*35.);
     const double Flat=FMath::Max(1.,Front.Travel-Back.Travel);
     return On.Along*FMath::Clamp((Front.Middle.Z-Back.Middle.Z)/Flat,-1.1,1.1);
 }
@@ -25,8 +25,8 @@ FVector APrimalPawn::FootingSlope(FVector P) const
 // Brings a hand or foot in from the air beside the limb.
 FVector APrimalPawn::Narrow(FVector P) const
 {
-    if (Perched==INDEX_NONE) return P;
-    const auto On=Valley->OnLimb(Perched,P);
+    if (LimbUnderfoot==INDEX_NONE) return P;
+    const auto On=Valley->OnLimb(LimbUnderfoot,P);
     const double Most=On.Radius*.6;
     if (!On || On.Aside<=Most) return P;
     const FVector In=On.Middle+(P-On.Middle).GetSafeNormal2D()*Most;
@@ -36,44 +36,44 @@ FVector APrimalPawn::Narrow(FVector P) const
 // Which limb, if any, carries the chimp or would catch it.
 void APrimalPawn::FindPerch()
 {
-    if (Valley->Limbs.IsEmpty() || Climbing() || Mode==EMove::Swim) { Perched=INDEX_NONE; return; }
+    if (Valley->Limbs.IsEmpty() || Climbing() || Mode==EMove::Swim) { LimbUnderfoot=INDEX_NONE; return; }
     if (Airborne())
     {
         if (Leaping)
         {
             // The limb it jumped for comes before any other in between.
             const auto On=Valley->OnLimb(LeapGoal,Pos);
-            if (On && On.Aside<=On.Radius+30.*BodyScale) { Perched=On.Top<=Pos.Z+15.*BodyScale?LeapGoal:INDEX_NONE; return; }
+            if (On && On.Aside<=On.Radius+30.*BodyScale) { LimbUnderfoot=On.Top<=Pos.Z+15.*BodyScale?LeapGoal:INDEX_NONE; return; }
         }
         // Only one that the feet have not passed yet.
-        Perched=Valley->LimbUnder(Pos,-1.e9,Pos.Z+2.,14.*BodyScale).Limb;
+        LimbUnderfoot=Valley->LimbUnder(Pos,-1.e9,Pos.Z+2.,14.*BodyScale).Limb;
         // Nor the one that it has just left.
-        if ((Leaping || Cooldown>0) && Perched==LeapFrom) Perched=INDEX_NONE;
+        if ((Leaping || Cooldown>0) && LimbUnderfoot==LeapFrom) LimbUnderfoot=INDEX_NONE;
         return;
     }
-    if (Perched!=INDEX_NONE)
+    if (LimbUnderfoot!=INDEX_NONE)
     {
-        const auto On=Valley->OnLimb(Perched,Pos);
+        const auto On=Valley->OnLimb(LimbUnderfoot,Pos);
         if (On && On.Aside<=On.Radius+30.*BodyScale) return;
     }
-    Perched=Valley->LimbUnder(Pos,Pos.Z-28.,Pos.Z+28.,8.*BodyScale).Limb;
+    LimbUnderfoot=Valley->LimbUnder(Pos,Pos.Z-28.,Pos.Z+28.,8.*BodyScale).Limb;
 }
 
 // Jump so that the feet come down on a point.
 void APrimalPawn::LeapTo(int32 Goal,FVector Target)
 {
-    LeapFrom=Perched;
+    LeapFrom=LimbUnderfoot;
     LeapGoal=Goal;
     const FVector Way=Target-Pos;
     const double Air=FMath::Max(.30+Way.Size2D()/950.,FMath::Sqrt(FMath::Max(0.,Way.Z+22.)/450.));
     Mode=EMove::Jump;
     Tree=-1;
-    Perched=INDEX_NONE;
+    LimbUnderfoot=INDEX_NONE;
     MountLeft=0;
     Lift=Way.Z/Air+900.*Air;
     Speed=FVector(Way.X,Way.Y,0)/Air;
     Leaping=true;
-    Teeter=0;
+    EdgeTime=0;
 }
 
 // While climbing up, or down onto one, change over to a limb of this trunk.
@@ -124,9 +124,9 @@ bool APrimalPawn::StepOntoLimb(double Up,double& Aside)
 // A push along the limb follows its bends. Returns the wish to walk with.
 FVector APrimalPawn::AlongLimb(FVector Wish,double Dt)
 {
-    const auto Here=Valley->OnLimb(Perched,Pos);
-    const FVector Ahead=Valley->OnLimb(Perched,Here.Middle+Here.Along*30.).Along;
-    if (Wish.IsZero()) { CarryOut=false; Teeter=0; return Wish; }
+    const auto Here=Valley->OnLimb(LimbUnderfoot,Pos);
+    const FVector Ahead=Valley->OnLimb(LimbUnderfoot,Here.Middle+Here.Along*30.).Along;
+    if (Wish.IsZero()) { CarryOut=false; EdgeTime=0; return Wish; }
     const double Push=Wish.Size();
     if (CarryOut)
     {
@@ -138,24 +138,24 @@ FVector APrimalPawn::AlongLimb(FVector Wish,double Dt)
     }
     const double Share=(Wish|Ahead)/Push;
     // A short push to the side is a slip of the thumb. A longer one means it.
-    Teeter=FMath::Abs(Share)<.5?Teeter+Dt:0.;
-    if (Teeter>.38) return Wish;
+    EdgeTime=FMath::Abs(Share)<.5?EdgeTime+Dt:0.;
+    if (EdgeTime>.38) return Wish;
     return FMath::Abs(Share)<.5?FVector::ZeroVector:Ahead*(Share>0.?Push:-Push);
 }
 
 // After moving: stay on top, cross to the next limb, or step off the side.
 void APrimalPawn::KeepBalance(FVector Wish,double Dt)
 {
-    const auto On=Valley->OnLimb(Perched,Pos);
+    const auto On=Valley->OnLimb(LimbUnderfoot,Pos);
     const FVector Side=FVector(Pos.X-On.Middle.X,Pos.Y-On.Middle.Y,0);
-    if (Teeter>.38)
+    if (EdgeTime>.38)
     {
         if (On.Aside<On.Radius*.8) return;
         Mode=EMove::Fall;
         Lift=0;
-        LeapFrom=Perched;
-        Perched=INDEX_NONE;
-        Teeter=0;
+        LeapFrom=LimbUnderfoot;
+        LimbUnderfoot=INDEX_NONE;
+        EdgeTime=0;
         Cooldown=.5;
         return;
     }
@@ -176,7 +176,7 @@ void APrimalPawn::KeepBalance(FVector Wish,double Dt)
     Valley->LimbsNear(Pos,330.*BodyScale,Around);
     for (int32 I:Around)
     {
-        if (I==Perched) continue;
+        if (I==LimbUnderfoot) continue;
         for (int K=0;K<4;++K)
         {
             const auto To=Valley->OnLimb(I,Pos+Way*(40.+75.*K)*BodyScale);
@@ -184,7 +184,7 @@ void APrimalPawn::KeepBalance(FVector Wish,double Dt)
             const double Flat=Gap.Size2D();
             if (To.Radius<4.5 || Flat<25. || Flat>300.*BodyScale || Gap.Z>85.*BodyScale || Gap.Z<-190.*BodyScale) continue;
             if ((Gap|Way)<.2*Flat || To.Length-To.Travel<30.) continue;
-            const double Cost=Flat+1.2*FMath::Abs(Gap.Z)-90.*(Valley->Limbs[I].Tree!=Valley->Limbs[Perched].Tree);
+            const double Cost=Flat+1.2*FMath::Abs(Gap.Z)-90.*(Valley->Limbs[I].Tree!=Valley->Limbs[LimbUnderfoot].Tree);
             if (Cost<Best) { Best=Cost; Next=I; Target=FVector(To.Middle.X,To.Middle.Y,To.Top); }
         }
     }
@@ -192,7 +192,7 @@ void APrimalPawn::KeepBalance(FVector Wish,double Dt)
     if (Left<14.)
     {
         // Nowhere to go. Wait at the end instead of walking into the air.
-        const auto End=Valley->OnLimb(Perched,On.Middle-On.Along*(14.-Left));
+        const auto End=Valley->OnLimb(LimbUnderfoot,On.Middle-On.Along*(14.-Left));
         Pos.X=End.Middle.X;
         Pos.Y=End.Middle.Y;
         Speed=FVector::ZeroVector;

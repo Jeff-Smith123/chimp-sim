@@ -54,9 +54,10 @@ def build():
         return exe
     compiler = os.environ.get('CXX') or shutil.which('g++') or 'clang++'
     objects, jobs = [], []
+    # The Windows compiler refuses a local name that hides another one.
     for f in [sources[0], sources[1], stubs/'Forest.cpp', here/'motion.cpp']:
         objects.append(out/(f.stem+'.o'))
-        jobs.append(subprocess.Popen([compiler, '-std=c++20', '-O2', '-w', '-c', f'-I{stubs}', f'-I{here}', f'-I{src}',
+        jobs.append(subprocess.Popen([compiler, '-std=c++20', '-O2', '-fmax-errors=20', '-Wshadow', '-Werror=shadow', '-c', f'-I{stubs}', f'-I{here}', f'-I{src}',
                                       str(f), '-o', str(objects[-1])]))
     if any([j.wait() for j in jobs]):
         sys.exit('compile failed')

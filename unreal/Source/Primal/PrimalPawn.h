@@ -192,7 +192,7 @@ private:
     void RunChecks();
     void CaptureReview();
     void Release(double Speed);
-    // The canopy. Perched is the limb underfoot, or INDEX_NONE on the soil.
+    // The canopy. LimbUnderfoot is the limb underfoot, or INDEX_NONE on the soil.
     // See PrimalLimbs.inl.
     double Footing(FVector P) const;
     FVector FootingSlope(FVector P) const;
@@ -203,8 +203,8 @@ private:
     FVector AlongLimb(FVector Wish,double Dt);
     void KeepBalance(FVector Wish,double Dt);
     void RunLimbChecks();
-    int32 Perched=INDEX_NONE, LeftLimb=INDEX_NONE, LeapFrom=INDEX_NONE, LeapGoal=INDEX_NONE;
-    double Teeter=0;
+    int32 LimbUnderfoot=INDEX_NONE, LeftLimb=INDEX_NONE, LeapFrom=INDEX_NONE, LeapGoal=INDEX_NONE;
+    double EdgeTime=0;
     bool Leaping=false, CarryOut=false;
     TArray<int32> Around;
     FVector Pos, Speed, Outward, Focus;
