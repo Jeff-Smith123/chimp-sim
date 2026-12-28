@@ -63,7 +63,7 @@ FPrimalLook FPrimalLook::Preset(int Look)
     if (Look<=0 || Look>=Count) return L;
     // Documentary: a fast lens held on the animal, with the shutter, grain
     // and glow of a broadcast camera. The light in the forest is unchanged.
-    L.Stop=1.8f; L.Blur=.30f; L.Grain=.16f; L.Vignette=.34f; L.Bloom=.42f; L.Halo=.55f; L.Spray=1;
+    L.Stop=1.8f; L.Blur=.16f; L.Grain=.16f; L.Vignette=.34f; L.Bloom=.42f; L.Halo=.55f; L.Spray=1;
     L.Split=2.6f; L.Contrast=1.09f; L.Saturation=1.02f; L.Shadows=.82f;
     if (Look==1)
     {
@@ -73,7 +73,7 @@ FPrimalLook FPrimalLook::Preset(int Look)
     {
         // Film: wider open and denser. The deep shade goes dark, but the
         // black coat keeps its shape.
-        L.Stop=1.25f; L.Blur=.48f; L.Grain=.32f; L.Vignette=.46f; L.Bloom=.58f; L.Halo=.95f; L.Fringe=.16f;
+        L.Stop=1.25f; L.Blur=.28f; L.Grain=.32f; L.Vignette=.46f; L.Bloom=.58f; L.Halo=.95f; L.Fringe=.16f;
         L.Split=4.2f; L.Contrast=1.24f; L.Exposure=3.75f; L.Saturation=.86f; L.Toe=.50f; L.Shoulder=.32f; L.Highlights=.62f;
         L.Shadows=.74f; L.Lift=.002f;
     }

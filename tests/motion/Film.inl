@@ -36,7 +36,7 @@ static void Draw(FScreen& S,APrimalPawn* P,const std::string& View)
     const double K=P->BodyScale; const FVector Aim=P->Pos+FVector(0,0,(52+38*P->Upright)*K);
     // A fixed compass direction shows turns. The others follow the animal.
     S.Look(Aim+(View=="front"?Fwd*330+FVector(0,0,35):View=="back"?Fwd*-330+FVector(0,0,60):
-        View=="fixed"?FVector(-60,340,70):View=="feet"?Right*190+FVector(0,0,-20):Right*340+FVector(0,0,15))*K,
+        View=="play"?Fwd*-390+FVector(0,0,182):View=="fixed"?FVector(-60,340,70):View=="feet"?Right*190+FVector(0,0,-20):Right*340+FVector(0,0,15))*K,
         View=="feet"?Aim-FVector(0,0,30*K):Aim,46);
     const int GX=int(P->Pos.X/50),GY=int(P->Pos.Y/50);
     auto At=[&](int X,int Y){ FVector V(X*50.,Y*50.,0); V.Z=P->Valley->HeightAt(V); return V; };

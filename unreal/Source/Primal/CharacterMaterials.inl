@@ -251,7 +251,7 @@ UMaterial* WesternSurface(const FString& Variant,bool Eyes)
         D->BaseColor.Connect(0,Color);
         auto* Roughness=Code(-232,TEXT("Lips, nose and coat roughness"),TEXT(R"(
             float body=clamp(.16+.64*Grain.r,.39,.76);
-            body=lerp(body,clamp(Digits.b,.26,.77),Hand*.93);
+            body=lerp(body,clamp(Digits.b+.12,.44,.84),Hand*.93);
             float dry=lerp(body,clamp(.84*Pattern.b+.12*Grain.r,.28,.72),Region.r*(1.-Region.g));
             return lerp(dry,.153+.18*dry+.06*Region.g,Damp);
         )"),CMOT_Float1);
@@ -284,7 +284,7 @@ UMaterial* WesternSurface(const FString& Variant,bool Eyes)
         In(Fine,"Hand",Hand);
         In(Fine,"Creases",Lines);
         D->Normal.Connect(0,Fine);
-        auto* Sheen=Code(330,TEXT("Low sheen beneath the coat"),TEXT("return lerp(.05,.27,saturate(Region.r*(1.-Region.g)+Hand+Ear));"),CMOT_Float1);
+        auto* Sheen=Code(330,TEXT("Low sheen beneath the coat"),TEXT("return lerp(.05,.27,saturate(Region.r*(1.-Region.g)+Hand*.1+Ear));"),CMOT_Float1);
         In(Sheen,"Region",Mask);
         In(Sheen,"Hand",Hand);
         In(Sheen,"Ear",Mask,4);

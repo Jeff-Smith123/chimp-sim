@@ -167,6 +167,7 @@ private:
     double Shake(double Lag) const;
     static constexpr double ShakeLength=1.35;
     double MountLeft=0, MountTime=.3, MountRise=0, MountZ=0, MountGap=0, MountWind=0;
+    int FreeHand=1;
     double Jolt=0, JoltSpeed=0, Cling=0, FreeArm=0, PushOff=0, Effort=0;
     double Slide=0, SlideStep=0, CoilTime=1, Coil=0, Wading=0, SwimTransition=0, SwimDrive=0, Ashore=0, ShakeTime=ShakeLength, ShakePower=0;
     bool WasSwimming=false, ShakeDue=false;

@@ -154,6 +154,8 @@ APrimalPawn::FStep APrimalPawn::StepLimb(int I,double Dt,const FStride& Gait,FVe
             const bool Free=!Lifted || (Lifted==1 && !Planted[Diagonal]);
             if (Overreach[I]>1.5 || (Free && (Stray>(Lifted?5.5:7.5) || Twisted>14.))) Leave=Early[I]=true;
         }
+        // Shuffle the feet forward one at a time while the hips come down.
+        else if (!Front && Planted[5-I] && (Held-Track).Size2D()>5.) Leave=Early[I]=true;
         if (Leave)
         {
             Planted[I]=false;
@@ -187,7 +189,9 @@ APrimalPawn::FStep APrimalPawn::StepLimb(int I,double Dt,const FStride& Gait,FVe
             Ahead=Pace*Left/BodyScale+Gait.Travel*(Gait.Duty*.5-Due);
         }
         const double Loose=Gait.Moving && !Early[I]?1.-.5*Gait.Run:0.;
-        FVector Next=Place(Track+Gait.Forward*(Ahead+7.*Loose*Uneven[I].X)+FVector(0,3.4*Loose*Uneven[I].Y,0));
+        // Step round with a turn: land where the body will be, not where it was.
+        const double Round=FMath::Clamp(FMath::RadiansToDegrees(TurnRate)*(Left+.08),-40.,40.);
+        FVector Next=Place(FRotator(0,Round,0).RotateVector(Track)+Gait.Forward*(Ahead+7.*Loose*Uneven[I].X)+FVector(0,3.4*Loose*Uneven[I].Y,0));
         // Steer a limb that is already on its way instead of redirecting it at once.
         if (Swing[I]>Rate*Dt+.0001)
             Next=Place(Actor.InverseTransformPosition(Bound[I]+(Next-Bound[I]).GetClampedToMaxSize((380.*BodyScale+.35*Pace)*Dt)));
@@ -241,15 +245,15 @@ FVector APrimalPawn::AirLimb(int I,double Dt)
 {
     const bool Front=I<2;
     const double Fast=FMath::SmoothStep(150.,450.,Speed.Size2D());
-    const double Tuck=FMath::SmoothStep(.07,.24,AirTime);
+    const double Tuck=FMath::SmoothStep(.12,.32,AirTime);
     const double Down=1.-FMath::SmoothStep(-330.,120.,Lift);
     const FVector Track=RestTrack(I,Front?.35:0.,Fast);
     FVector Goal=Track;
     if (Front)
-        Goal+=FMath::Lerp(FVector(23+15*Fast,-2.*(I%2?-1.:1.),31+7*Fast),FVector(11+13*Fast,0,3),Down);
+        Goal+=FMath::Lerp(FVector(28+21*Fast,-2.*(I%2?-1.:1.),33+9*Fast),FVector(11+13*Fast,0,3),Down);
     else
     {
-        const FVector Drive(-35-8*Fast,0,-5),Fold(15+4*Fast,0,29+4*Fast),Reach(3+9*Fast,0,9);
+        const FVector Drive(-42-17*Fast,0,-4),Fold(15+4*Fast,0,29+4*Fast),Reach(3+9*Fast,0,9);
         Goal+=FMath::Lerp(FMath::Lerp(Drive,Fold,Tuck),Reach,Down);
     }
     // Leave the last pose on the ground without a jump in the limb.

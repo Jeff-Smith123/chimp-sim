@@ -9,7 +9,7 @@ void APrimalPawn::ResetPlayer()
     Focus=Pos+FVector(0,0,80*BodyScale);
     Heading=Yaw=Time=Phase=Lift=Cooldown=Recovery=Landing=BodyCompression=Gallop=Bank=PreviousSpeed=Braking=0;
     // High enough to see the low-hung head over the shoulders while walking.
-    Pitch=18;
+    Pitch=24;
     Boom=Zoom=389;
     Energy=1;
     ClimbAxis=ClimbTravel=FVector2D::ZeroVector;
@@ -248,7 +248,11 @@ void APrimalPawn::Advance(double Dt,FVector Stick,bool Run,bool Jump)
         {
             const double Away=FMath::FindDeltaAngleDegrees(Heading,(Wish.IsZero()?Speed:Wish).Rotation().Yaw);
             const double Most=Dt*FMath::Lerp(205.,235.,FMath::SmoothStep(165.,500.,Speed.Size()));
+            // Turn on the spot over the hind feet, with the hands stepping round.
+            const double Swivel=Western()?16.*BodyScale*(1.-FMath::SmoothStep(90.,330.,Speed.Size())):0.;
+            Pos-=FRotator(0,Heading,0).Vector()*Swivel;
             Heading+=FMath::Clamp(Away*Blend(9),-Most,Most);
+            Pos+=FRotator(0,Heading,0).Vector()*Swivel;
         }
         double Floor=Valley->HeightAt(Pos), Water=Valley->River(Pos);
         if (Mode!=EMove::Swim)
