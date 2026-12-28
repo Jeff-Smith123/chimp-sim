@@ -59,6 +59,12 @@ void APrimalPawn::UpdateOffGround(double Dt)
     if (ShakeTime<ShakeLength) ShakeTime=FMath::Min(ShakeLength,ShakeTime+Dt);
     Ease(ShakePower,ShakeTime<ShakeLength && Standing?FMath::Square(FMath::Sin(PI*ShakeTime/ShakeLength)):0.,16.);
 
+    // Stand up where the water would reach the chest of an animal on all fours.
+    const double Depth=(Valley->River(Pos)-Valley->HeightAt(Pos))/BodyScale;
+    const bool Afoot=Western() && !Swimming && !Climbing() && !Airborne();
+    const bool Deep=Afoot && S<260. && Depth>(Wading>.5?21.:27.);
+    Wading=FMath::Clamp(Wading+Dt*(Deep?2.1:Afoot?-1.7:-5.),0.,1.);
+
     // Heavy work opens the mouth. Recovery is slower than the onset.
     const double Work=Climbing()?ClimbPower*FMath::Min(1.,ClimbTravel.Size()/FMath::Max(.001,Dt*220.*BodyScale)):.22*SwimDrive;
     Ease(Effort,FMath::Clamp(Work+.8*FMath::SmoothStep(.55,.05,Energy),0.,1.),Work>Effort?2.2:.8);
@@ -166,4 +172,24 @@ void APrimalPawn::BlendEnds(int I,FVector& Wrist,FQuat& Grip)
         Wrist=FMath::Lerp(Wrist,Rest,Ease)+FVector(-17.*FMath::Sin(PI*Ease),0,0);
         Grip=FQuat::Slerp(Grip,Bend(.12+.1*FMath::Sin(Clock*1.5-.6)),Ease);
     }
+}
+
+// Wild chimpanzees wade on two legs, stooped over bent knees, and hold their
+// arms out to the sides above the water for balance.
+void APrimalPawn::WadingHand(int I,FVector& Pad,FQuat& Grip)
+{
+    const bool Left=I==0;
+    const double Side=Left?1.:-1.;
+    const int A=Id.FindChecked(Left?TEXT("upperL"):TEXT("upperR"));
+    const int Parent=Valley->Chimp->GetRefSkeleton().GetParentIndex(A);
+    const FVector Shoulder=Pose[Parent].TransformPosition(Bind[A]-Bind[Parent]);
+    // Each arm dips as the weight goes over the leg on its side.
+    const double Teeter=FMath::Sin(2*PI*Phase+(Left?0.:PI))*FMath::Min(1.,Speed.Size()/60.)+.4*FMath::Sin(Clock*1.7+2.*Side);
+    FVector Wrist=Shoulder+FVector(12.+4.*Teeter,Side*(40.+3.*Teeter),-24.+7.*Teeter);
+    const double Surface=(Valley->River(Pos)-Pos.Z)/BodyScale;
+    Wrist.Z=FMath::Max(Wrist.Z,Surface+9.);
+    const FQuat Loose=Twist(-Side*1.05)*Bend(-.35);
+    const double Take=FMath::SmoothStep(.15,1.,Wading);
+    Grip=FQuat::Slerp(Grip,Loose,Take);
+    Pad=FMath::Lerp(Pad,Wrist+Loose.RotateVector(ContactPoint(I,true)),Take);
 }

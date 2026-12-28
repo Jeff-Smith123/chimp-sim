@@ -142,7 +142,7 @@ private:
     static constexpr double ShakeLength=1.35;
     double MountLeft=0, MountTime=.3, MountRise=0, MountZ=0, MountGap=0;
     double Jolt=0, JoltSpeed=0, Cling=0, FreeArm=0, PushOff=0, Effort=0;
-    double Slide=0, SlideStep=0, CoilTime=1, Coil=0, SwimTransition=0, SwimDrive=0, Ashore=0, ShakeTime=ShakeLength, ShakePower=0;
+    double Slide=0, SlideStep=0, CoilTime=1, Coil=0, Wading=0, SwimTransition=0, SwimDrive=0, Ashore=0, ShakeTime=ShakeLength, ShakePower=0;
     bool WasSwimming=false, ShakeDue=false;
     FVector MountFeet[2], PushPoint[2];
     void Camera(double Dt);
@@ -218,6 +218,7 @@ private:
     void TouchDown();
     FStep StepLimb(int I,double Dt,const FStride& Gait,FVector Track,double Pace,bool Seated);
     void HangingHand(int I,double Tall,FVector& Pad,FQuat& Grip);
+    void WadingHand(int I,FVector& Pad,FQuat& Grip);
     void SeatedHand(int I,double Seat,FVector& Pad,FQuat& Grip);
     FVector AirLimb(int I,double Dt);
     FVector LiftFrom[4], Bound[4], Shown[4], AirPad[4];
