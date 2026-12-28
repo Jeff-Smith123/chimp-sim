@@ -321,6 +321,7 @@ public:
     TArray<FTransform> BoneSpaceTransforms; USkeletalMesh* Asset=nullptr;
     void MarkRefreshTransformDirty(){}
     void SetSkinnedAssetAndUpdate(USkeletalMesh* m){ Asset=m; BoneSpaceTransforms=m->Ref.Rest; }
+    USkeletalMesh* GetSkinnedAsset() const { return Asset; }
     void SetCustomPrimitiveDataFloat(int,float){} void SetCustomPrimitiveDataVector3(int,FVector){}
     FTransform GetBoneTransformByName(FName n,EBoneSpaces::Type) const
     {
