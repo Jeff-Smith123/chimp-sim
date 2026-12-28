@@ -22,7 +22,7 @@ struct FMuscleShape
     double Ride;           // cm the belly of the muscle climbs towards the body
 };
 const FMuscleShape MuscleShapes[]={
-    {TEXT("upper"),TEXT("fore"),TEXT("upper"),.20,{-2.5,9.,0.},{0,0,0},25,15,{.05,.93,.30},6.6,17,.16,5.2,0.35,1.},
+    {TEXT("upper"),TEXT("fore"),TEXT("upper"),.23,{-2.5,9.,0.},{0,0,0},29,15,{.05,.93,.30},6.0,17,.16,5.2,0.35,1.},
     {TEXT("upper"),TEXT("fore"),TEXT("upper"),.50,{-14.,3.,0.},{0,0,0},23,11.5,{-.90,.44,0},9.6,19,.18,4.8,0.55,2.},
     {TEXT("upper"),TEXT("fore"),TEXT("upper"),.52,{9.,1.5,0.},{0,0,0},23,10.8,{.97,.22,0},4.8,19,.13,5.6,0.3,1.5},
     {TEXT("fore"),TEXT("hand"),TEXT("fore"),.22,{3.5,5.5,3.5},{0,0,0},17,9.4,{.42,.80,.42},6.6,17,.07,7.,0.55,1.5},

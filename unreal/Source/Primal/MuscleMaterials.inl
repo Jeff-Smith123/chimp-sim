@@ -70,7 +70,12 @@ UMaterialExpressionCustom* MuscleField(UMaterial* M,bool Shading,bool Before=fal
             tilt-=g*(dot(push,N)/scale);
             crown+=length(push)/scale*max(0.,f)*mask;
     )");
-    Code+=Shading?TEXT("} return float4(tilt,crown);"):TEXT("} return move;");
+    Code+=Shading?TEXT(R"(}
+        // Light comes from above, so a flank that leans down goes black long
+        // before its shape needs it. Ease steep slopes, those most of all.
+        tilt/=1.+.35*length(tilt);
+        if (tilt.z<0.) tilt.z/=1.-4.*tilt.z;
+        return float4(tilt,crown);)"):TEXT("} return move;");
     Field->Code=Code;
     return Field;
 }
@@ -87,7 +92,7 @@ UMaterialExpression* MusclePush(UMaterial* M)
 // mainly by its sheen. Hair stretched over a tense muscle shines, and the flank
 // that turns away from the sky and the viewer goes dark. Keep this faint: much
 // more and the muscles look like pale pads instead of parts of one body.
-#define MUSCLE_SHEEN TEXT("clamp((1.+.045*Muscle.w)*exp2(1.15*dot(Muscle.xyz,normalize(float3(0,0,1)+.6*Parameters.CameraVector))),.66,1.55)")
+#define MUSCLE_SHEEN TEXT("clamp((1.+.045*Muscle.w)*exp2(1.15*dot(Muscle.xyz,normalize(float3(0,0,1)+.6*Parameters.CameraVector))),.82,1.55)")
 
 UMaterialExpressionVertexInterpolator* MuscleLight(UMaterial* M)
 {
