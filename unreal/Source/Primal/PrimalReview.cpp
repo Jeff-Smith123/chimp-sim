@@ -659,6 +659,8 @@ void APrimalPawn::RunChecks()
     ResetPlayer();
 }
 
+#include "PrimalSpeed.inl"
+
 void APrimalPawn::CaptureReview()
 {
     ++Frame;
@@ -669,13 +671,17 @@ void APrimalPawn::CaptureReview()
         FApp::SetFixedDeltaTime(1./60.);
         FApp::SetUseFixedTimeStep(true);
     }
+    FString Trials;
+    FParse::Value(FCommandLine::Get(),TEXT("SpeedStudy="),Trials);
     // Load well before each picture as well, so that the temporal history
     // settles on the sharp textures. The timed route has to run unaided.
-    if (Frame%4==0 && !FParse::Param(FCommandLine::Get(),TEXT("RiverRun")) && !FParse::Param(FCommandLine::Get(),TEXT("LimbRun"))) FinishLoading();
+    if (Frame%4==0 && !FParse::Param(FCommandLine::Get(),TEXT("RiverRun")) && !FParse::Param(FCommandLine::Get(),TEXT("LimbRun")) &&
+        (Trials.IsEmpty() || FParse::Param(FCommandLine::Get(),TEXT("SpeedPictures")))) FinishLoading();
     const float SunScale=FMath::Exp2(Valley->DaylightStops);
     if (Frame==1)
         for (TActorIterator<ADirectionalLight> It(GetWorld());It;++It)
             UE_LOG(LogTemp,Display,TEXT("PRIMAL light %s shadows=%d"),*It->GetActorRotation().ToString(),int(It->GetLightComponent()->CastShadows));
+    if (!Trials.IsEmpty()) { SpeedStudy(Trials); return; }
     const bool FigReel=FParse::Param(FCommandLine::Get(),TEXT("FigReel"));
     if (FigReel || FParse::Param(FCommandLine::Get(),TEXT("TestFig")))
     {

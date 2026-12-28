@@ -193,6 +193,7 @@ private:
     float PhotoAperture=0.f;
     void RunChecks();
     void CaptureReview();
+    void SpeedStudy(const FString& Path);
     void Release(double Speed);
     // The canopy. LimbUnderfoot is the limb underfoot, or INDEX_NONE on the soil.
     // See PrimalLimbs.inl.
