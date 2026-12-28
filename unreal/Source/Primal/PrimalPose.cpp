@@ -269,7 +269,7 @@ void APrimalPawn::Animate(double Dt,double Travel)
     // under the arm that holds. In water the body rolls into each stroke.
     const double Perched=C*(1.-ClimbPower)*(Tree>=0?1.:0.);
     const double Stroke=SwimBlend*FMath::Sin(2*PI*(Phase-.02));
-    const double SideLean=C*(-.15*Brace-.13*Search+.035*Perched*FMath::Sin(Clock*.8)-.10*FreeArm)+Stroke*(.13*SwimDrive+.04)+.31*Shake(.05);
+    const double SideLean=C*(-.23*Brace-.13*Search+.035*Perched*FMath::Sin(Clock*.8)-.19*FreeArm)+Stroke*(.13*SwimDrive+.04)+.31*Shake(.05);
     FQuat Torso=FQuat(FVector::ForwardVector,SideLean)*Tilt*Bend((-BankPitch+.075*Pull+.036*Descend+.10*Perched-.012*Jolt)*C+
         SwimBlend*(FMath::Lerp(-.66,-.20,SwimDrive)+.035*FMath::Sin(4*PI*Phase))+AirBlend*FMath::Clamp(-Lift*.00045,-.26,.35)+PitchCycle);
     double Bob=(.9-1.35*FMath::Cos(2*ArmPhase))*Walk+Run*((ChimpIndex==2?3.8:6.4)*LaunchWave-4.);
@@ -280,8 +280,8 @@ void APrimalPawn::Animate(double Dt,double Travel)
     Height+=(ChimpIndex==2?2.4:3.1)*Extension-Crouch;
     FVector Hips=Tilt.RotateVector(FVector(Bind[Pelvis].X+Run*(2+2*Gather)+.72*Transfer+.38*Shift,Sway,Height));
     const FVector Perch=Mode==EPrimalMotion::Rock?FVector(-22,0,52):FVector(-7,0,61);
-    Hips=FMath::Lerp(Hips,Perch+FVector(3.5*Pull-3.*Descend-9.*Perched+.45*Jolt,8.5*Brace+4.*Search+Perched*(2.6*FMath::Sin(Clock*.8)+4.*FreeArm),
-        -3.6*ClimbAxis.X*Pull+(.62+.5*Perched)*Breath-6.*Perched+Jolt),C);
+    Hips=FMath::Lerp(Hips,Perch+FVector(3.5*Pull-3.*Descend-15.*Perched+.45*Jolt,12.5*Brace+4.*Search+Perched*(2.6*FMath::Sin(Clock*.8)+7.*FreeArm),
+        -6.*ClimbAxis.X*Pull+(.62+.5*Perched)*Breath-6.*Perched+Jolt),C);
     // Only the head and the top of the shoulders stay above the water.
     Hips.Z+=SwimBlend*(FMath::Lerp(-46.,-34.,SwimDrive)+1.6*FMath::Sin(4*PI*Phase)+.8*Jolt);
     auto Index=[this](FName N){ return Id.FindChecked(N); };
@@ -293,7 +293,7 @@ void APrimalPawn::Animate(double Dt,double Travel)
     };
     auto Child=[&](int I,FQuat Q){Pose[I]=FTransform(Q,Origin(I));};
     const double PelvisYaw=.095*Drive*(Protraction[2]-Protraction[3])-.16*C*Brace+.07*Stroke;
-    const double ChestYaw=.06*Drive*(Protraction[0]-Protraction[1])+.23*C*Brace-.30*C*FreeArm-.11*Stroke;
+    const double ChestYaw=.06*Drive*(Protraction[0]-Protraction[1])+.33*C*Brace-.46*C*FreeArm-.11*Stroke;
     const double ShoulderRoll=Bank-.061*Load-.015*Shift;
     // The Western bind pose already has a pronounced arch. Open the
     // lumbosacral angle and lift the sternum around the loaded arms.

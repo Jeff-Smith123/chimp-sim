@@ -40,7 +40,7 @@ void APrimalPawn::UpdateOffGround(double Dt)
     // After a while on one spot, let go with one hand and look around.
     const bool Still=Mode==EPrimalMotion::Climb && MountLeft<=0. && ClimbTravel.Size()<.001;
     Cling=Still?Cling+Dt:0.;
-    const double Hang=Still && Western() && Holds[1].Locked?FMath::SmoothStep(1.9,2.9,Cling):0.;
+    const double Hang=Still && Western() && Holds[1].Locked?FMath::SmoothStep(.7,1.5,Cling):0.;
     Ease(FreeArm,Hang,Hang>FreeArm?5.:14.);
     if (!Climbing() || (Hang==0. && FreeArm<.004)) FreeArm=0.;
 
