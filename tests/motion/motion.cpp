@@ -131,6 +131,7 @@ USkeletalMesh* LoadChimp(const std::string& Name)
 int main(int Argc,char** Argv)
 {
     Root=Argv[1]; const std::string What=Argv[2];
+    if (What=="film") LogFile=stderr;
     auto* Forest=LoadForest(Root+"/tests/valley/scene.bin");
     auto Spawn=[&](int Which)
     {

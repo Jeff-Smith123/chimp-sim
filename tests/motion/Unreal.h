@@ -20,6 +20,7 @@
 
 using int32=int32_t; using int64=int64_t; using uint8=uint8_t; using uint32=uint32_t; using TCHAR=char;
 #define TEXT(x) x
+inline FILE* LogFile=stdout; // films own stdout and move this
 #define PI (3.1415926535897932)
 #define UE_SMALL_NUMBER (1.e-8)
 #define INDEX_NONE (-1)
@@ -29,7 +30,7 @@ using int32=int32_t; using int64=int64_t; using uint8=uint8_t; using uint32=uint
 #define GENERATED_BODY()
 #define UE_ARRAY_COUNT(a) (sizeof(a)/sizeof((a)[0]))
 #define check(x) do { if (!(x)) { std::fprintf(stderr,"check failed: %s line %d\n",#x,__LINE__); std::abort(); } } while(0)
-#define UE_LOG(Category,Level,Format,...) std::printf(Format "\n",##__VA_ARGS__)
+#define UE_LOG(Category,Level,Format,...) std::fprintf(LogFile,Format "\n",##__VA_ARGS__)
 
 struct FMath
 {
