@@ -118,7 +118,9 @@ UTexture2D* ValleyTexture(FString Name,bool Normal=false)
     return T;
 }
 
-UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
+// `Young` is for the wood of small trees on the ground. It gives way in front
+// of the camera like the leaves do. Large wood stays solid and cheap to draw.
+UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields,bool Young=false)
 {
     const bool Ground=Name==TEXT("ForestFloor"), Water=Name==TEXT("River");
     const bool Branches=Name==TEXT("Branches");
@@ -130,7 +132,7 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
     const bool LeafScan=IsLeafScan(Name), SolidScan=IsSolidScan(Name);
     const bool Loose=Name==TEXT("Litter");
     const bool Leaves=LeafScan || Name==TEXT("Greenery") || Name==TEXT("Undergrowth") || Loose;
-    auto* M=Asset<UMaterial>(TEXT("Materials/M_")+Name);
+    auto* M=Asset<UMaterial>(TEXT("Materials/M_")+Name+(Young?TEXT("_Young"):TEXT("")));
     M->SetUsageByFlag(MATUSAGE_InstancedStaticMeshes,!Ground && !Water);
     // The commandlet runs without a viewport. Persist the shader usage
     // before saving, since editor auto-detection happens after this bake.
@@ -529,6 +531,24 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
         Input(Clip,"EyePos",Node<UMaterialExpressionCameraPositionWS>(M,-1300,990));
         D->OpacityMask.Connect(0,Clip);
     }
+    if (Young)
+    {
+        M->BlendMode=BLEND_Masked;
+        auto* Clip=Code(-350,670,
+            TEXT("if(GetShadowReplaceState()) return 1.;")
+            TEXT("float2 pixel=floor(Parameters.SvPosition.xy)+View.StateFrameIndexMod8*5.588238;")
+            TEXT("float threshold=frac(52.982*frac(dot(pixel,float2(.06711056,.00583715))));")
+            TEXT("float3 d=Point.xyz-EyePos.xyz;float3 ray=ActorPos.xyz+float3(0,0,72)-EyePos.xyz;float len=max(1.,length(ray));")
+            TEXT("if(len>=1150.) return 1.;")
+            TEXT("float z=dot(d,ray/len);float r=length(d-ray*z/len);float width=66.+20.*saturate(z/len);")
+            TEXT("float fade=z>0.?(1.-smoothstep(width,width+50.,r))*(1.-smoothstep(len-40.,len+10.,z)):0.;")
+            TEXT("fade=max(fade,1.-smoothstep(70.,240.,length(d)));")
+            TEXT("return fade>threshold?0.:1.;"),CMOT_Float1);
+        Input(Clip,"Point",Point);
+        Input(Clip,"ActorPos",ActorPos);
+        Input(Clip,"EyePos",Node<UMaterialExpressionCameraPositionWS>(M,-1300,990));
+        D->OpacityMask.Connect(0,Clip);
+    }
     if (Twig)
     {
         // PVE and the hand-placed lianas have very different UV scales.
@@ -664,7 +684,7 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
         }
         // Feather the line of sight instead of carving a cylinder through every
         // spray. Keep the distant canopy mask and its shadow coverage intact.
-        auto* Clip=Code(-330,280,*(FString::Printf(TEXT("const float Far=%.0f;"),PlantReach(Name))+
+        auto* Clip=Code(-330,280,*FString::Printf(TEXT("const float Far=%.0f;")
             TEXT("float2 pixel=floor(Parameters.SvPosition.xy)+View.StateFrameIndexMod8*5.588238;")
             TEXT("float threshold=frac(52.982*frac(dot(pixel,float2(.06711056,.00583715))));")
             TEXT("float3 d=Point.xyz-EyePos.xyz;")
@@ -677,8 +697,9 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
             TEXT("float r=length(d-ray*z/len);float end=len-7+lift*40;")
             TEXT("float width=48+16*z/len+lift*38;")
             TEXT("float fade=(1.-smoothstep(width,width+44+lift*27,r))*(1.-smoothstep(end-19,end+28,z));")
-            TEXT("fade=max(fade,1.-smoothstep(30.,116.,length(d)));")
-            TEXT("return fade>threshold?0.:seen;")),CMOT_Float1);
+            // A whole crown right at the lens hides more than a fern does.
+            TEXT("fade=max(fade,1.-smoothstep(%s,length(d)));")
+            TEXT("return fade>threshold?0.:seen;"),PlantReach(Name),Tree?TEXT("70.,240."):TEXT("30.,116.")),CMOT_Float1);
         Input(Clip,"Age",Variation);
         Input(Clip,"Mask",Atlas,4);
         Input(Clip,"Point",Point);

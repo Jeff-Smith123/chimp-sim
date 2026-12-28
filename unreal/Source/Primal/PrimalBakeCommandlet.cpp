@@ -1068,6 +1068,9 @@ void Populate(UWorld* World)
         Scans.Add(Key,ValleyMaterial(Key,Forest->Interaction));
     for (const TCHAR* Key:FigNames)
         Scans.Add(Key,ValleyMaterial(Key,Forest->Interaction));
+    TMap<FString,UMaterial*> Slender;
+    for (const TCHAR* Key:ScanNames)
+        if (IsTree(Key)) Slender.Add(Key,ValleyMaterial(Key,Forest->Interaction,true));
     auto Attach=[Forest](UStaticMeshComponent* C,UStaticMesh* S)
     {
         C->SetMobility(EComponentMobility::Static);
@@ -1167,8 +1170,32 @@ void Populate(UWorld* World)
                 Tree.Instance=Instance;
             }
         }
+        if (auto* Thin=Woody && !GroveLeaf?Slender.FindRef(Kind):nullptr)
+        {
+            // The camera looks through the wood of young trees on the ground.
+            TArray<FTransform> Young;
+            const double Full=S->GetBounds().BoxExtent.Z*2;
+            for (int J=Instances.Num()-1;J>=0;--J)
+            {
+                const FVector At=Instances[J].GetLocation();
+                if (Instances[J].GetScale3D().Z*Full>900 || At.Z>Forest->HeightAt(At)+80) continue;
+                Young.Add(Instances[J]);
+                Instances.RemoveAtSwap(J);
+            }
+            if (!Young.IsEmpty())
+            {
+                auto* Few=NewObject<UHierarchicalInstancedStaticMeshComponent>(Forest,*(Label+TEXT("_Young")),RF_Transactional);
+                Few->InstancingRandomSeed=C->InstancingRandomSeed+1;
+                Few->SetCullDistances(Range*3/4,Range);
+                Few->bAffectDistanceFieldLighting=C->bAffectDistanceFieldLighting;
+                Attach(Few,S);
+                Few->SetMaterial(0,Thin);
+                Few->AddInstances(Young,false);
+                UE_LOG(LogTemp,Display,TEXT("PRIMAL %s: %d young trees"),*Label,Young.Num());
+            }
+        }
         Attach(C,S);
-        C->AddInstances(Instances,false);
+        if (!Instances.IsEmpty()) C->AddInstances(Instances,false);
     }
     auto Flight=R.Read<float>();
     for (const auto& Tr:Forest->Trees) check(Forest->Boles.IsValidIndex(Tr.Profile));
@@ -1301,7 +1328,11 @@ int32 UPrimalBakeCommandlet::Main(const FString& Params)
         for (const TCHAR* Key:{TEXT("ForestFloor"),TEXT("River"),TEXT("Bark"),TEXT("Branches"),
                                TEXT("Greenery"),TEXT("Undergrowth"),TEXT("Stone"),TEXT("Litter")})
             PrimalBake::ValleyMaterial(Key,Fields);
-        for (const TCHAR* Key:PrimalBake::ScanNames) PrimalBake::ValleyMaterial(Key,Fields);
+        for (const TCHAR* Key:PrimalBake::ScanNames)
+        {
+            PrimalBake::ValleyMaterial(Key,Fields);
+            if (PrimalBake::IsTree(Key)) PrimalBake::ValleyMaterial(Key,Fields,true);
+        }
         for (const TCHAR* Key:PrimalBake::LeafNames) PrimalBake::ValleyMaterial(Key,Fields);
         for (const TCHAR* Key:PrimalBake::FigNames) PrimalBake::ValleyMaterial(Key,Fields);
         PrimalBake::AirMaterial(false);
