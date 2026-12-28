@@ -112,6 +112,12 @@ FVector APrimalPawn::FollowPoint(double Dt)
     if (Lowered<.001) Lowered=0;
     const double Aside=FMath::FindDeltaAngleDegrees(Yaw,Heading);
     if (Delay<0 && Hanging() && Speed.Size()>90 && FMath::Abs(Aside)<75) Yaw+=Aside*(1-FMath::Exp(-1.6*Dt));
+    // Along a limb and on a leap it swings round gently to look ahead, as long as
+    // the player pushes forward and leaves the camera alone.
+    const bool Forward=StickWay.Size2D()>.1 && FMath::Abs(FMath::FindDeltaAngleDegrees(Yaw,StickWay.Rotation().Yaw))<40;
+    const bool AlongWood=(LimbUnderfoot!=INDEX_NONE && HaulLeft<=0) || (Leaping && (LeapGoal!=INDEX_NONE || LeapTree!=INDEX_NONE));
+    WoodFollow+=((Delay<0 && Forward && AlongWood && Speed.Size2D()>90 && FMath::Abs(Aside)<75?1.:0.)-WoodFollow)*(1-FMath::Exp(-4*Dt));
+    if (WoodFollow>.01) Yaw+=FMath::Clamp(Aside*(1-FMath::Exp(-1.5*Dt)),-75*Dt,75*Dt)*WoodFollow;
     const double Turned=FMath::FindDeltaAngleDegrees(LookYaw,Yaw);
     LookYaw=Yaw;
     const double Full=Zoom*BodyScale;

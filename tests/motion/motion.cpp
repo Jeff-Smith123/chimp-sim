@@ -320,14 +320,16 @@ int main(int Argc,char** Argv)
         }
         return 0;
     }
-    if (What=="roam") { for (int I=0;I<3;++I) Spawn(I)->RunRoamChecks(); return 0; }
+    if (What=="roam") { for (int I=0;I<3;++I) { auto* P=Spawn(I); P->RunRoamChecks(); P->RunRoamChecks(false); } return 0; }
     if (What=="limbs")
     {
         for (int I=0;I<3;++I){ auto* P=Spawn(I); P->RunLimbChecks(); Failures+=P->Failures; }
         std::printf("PRIMAL LIMB failures=%d\n",Failures);
         return Failures!=0;
     }
-    for (int I=0;I<3;++I){ auto* P=Spawn(I); P->RunChecks(); P->ResetPlayer(); P->RunLimbChecks(); P->ResetPlayer(); P->RunSwingChecks(); P->ResetPlayer(); P->RunRoamChecks(); Failures+=P->Failures; }
+    // CHIMP=0..2 checks one of them, so that three runs can go side by side.
+    const int Only=getenv("CHIMP")?atoi(getenv("CHIMP")):-1;
+    for (int I=0;I<3;++I) if (Only<0 || I==Only) { auto* P=Spawn(I); P->RunChecks(); P->ResetPlayer(); P->RunLimbChecks(); P->ResetPlayer(); P->RunSwingChecks(); P->ResetPlayer(); P->RunRoamChecks(); P->RunRoamChecks(false); Failures+=P->Failures; }
     std::printf("PRIMAL REVIEW failures=%d\n",Failures);
     return Failures!=0;
 }

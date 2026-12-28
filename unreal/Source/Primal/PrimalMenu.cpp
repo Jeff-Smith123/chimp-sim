@@ -253,12 +253,12 @@ private:
                 {TEXT("On the ground"),{{{TEXT("W"),TEXT("A"),TEXT("S"),TEXT("D")},TEXT("Move")},{{TEXT("Shift")},TEXT("Sprint")},{{TEXT("Ctrl")},TEXT("Walk slowly")},
                     {{TEXT("Space")},TEXT("Jump")},{{TEXT("Mouse")},TEXT("Look around")},{{TEXT("Wheel")},TEXT("Closer or further")}}},
                 {TEXT("In a tree"),{{{TEXT("W")},TEXT("Walk into a trunk to climb it")},{{TEXT("W"),TEXT("S")},TEXT("Up and down")},
-                    {{TEXT("A"),TEXT("D")},TEXT("Around the trunk")},{{TEXT("Shift")},TEXT("Climb faster")},{{TEXT("Space")},TEXT("Push off")}}}
+                    {{TEXT("A"),TEXT("D")},TEXT("Around the trunk")},{{TEXT("Shift")},TEXT("Climb faster")},{{TEXT("Space")},TEXT("Leap where you point")}}}
             },{
                 {TEXT("Any time"),{{{TEXT("T")},TEXT("Change the look")},{{TEXT("F6")},TEXT("Photo mode")},{{TEXT("F9")},TEXT("Fly over the forest")},
                     {{TEXT("F11")},TEXT("Full screen")},{{TEXT("Esc")},TEXT("Menu")}}},
-                {TEXT("On a limb"),{{{TEXT("E")},TEXT("Hang below, or climb up again")},{{TEXT("W"),TEXT("S")},TEXT("Swing hand over hand")},
-                    {{TEXT("Shift")},TEXT("Swing faster")},{{TEXT("Space")},TEXT("Let go")},{{TEXT("E")},TEXT("Hold in the air to catch a limb")}}}
+                {TEXT("On a limb"),{{{TEXT("Space")},TEXT("Leap where you point")},{{TEXT("E")},TEXT("Hang below, or climb up again")},{{TEXT("W"),TEXT("S")},TEXT("Swing hand over hand")},
+                    {{TEXT("Shift")},TEXT("Swing faster")},{{TEXT("Space")},TEXT("Let go, hold it to catch the next limb")}}}
             },{
                 {TEXT("Photo mode"),{{{TEXT("W"),TEXT("A"),TEXT("S"),TEXT("D")},TEXT("Move the camera")},{{TEXT("Q"),TEXT("E")},TEXT("Lower and raise")},
                     {{TEXT("Wheel")},TEXT("Zoom the lens")},{{TEXT("1"),TEXT("2"),TEXT("3")},TEXT("85, 135 or 200 mm lens")},
@@ -270,12 +270,12 @@ private:
                 {TEXT("On the ground"),{{{TEXT("Left stick")},TEXT("Move, faster with more tilt")},{{TEXT("RT")},TEXT("Sprint")},
                     {{TEXT("Left stick click")},TEXT("Keep sprinting")},{{TEXT("A")},TEXT("Jump")},{{TEXT("Right stick")},TEXT("Look around")},
                     {{TEXT("D-pad \x2191 \x2193")},TEXT("Closer or further")}}},
-                {TEXT("In a tree"),{{{TEXT("Left stick")},TEXT("Walk into a trunk, then climb")},{{TEXT("RT")},TEXT("Climb faster")},{{TEXT("A")},TEXT("Push off")}}}
+                {TEXT("In a tree"),{{{TEXT("Left stick")},TEXT("Walk into a trunk, then climb")},{{TEXT("RT")},TEXT("Climb faster")},{{TEXT("A")},TEXT("Leap where you point")}}}
             },{
                 {TEXT("Any time"),{{{TEXT("Y")},TEXT("Change the look")},{{TEXT("View")},TEXT("Photo mode")},{{TEXT("D-pad \x2190")},TEXT("Fly over the forest")},
                     {{TEXT("Menu")},TEXT("Menu")}}},
-                {TEXT("On a limb"),{{{TEXT("X")},TEXT("Hang below, or climb up again")},{{TEXT("Left stick")},TEXT("Swing hand over hand")},
-                    {{TEXT("RT")},TEXT("Swing faster")},{{TEXT("A")},TEXT("Let go")},{{TEXT("X")},TEXT("Hold in the air to catch a limb")}}}
+                {TEXT("On a limb"),{{{TEXT("A")},TEXT("Leap where you point")},{{TEXT("X")},TEXT("Hang below, or climb up again")},{{TEXT("Left stick")},TEXT("Swing hand over hand")},
+                    {{TEXT("RT")},TEXT("Swing faster")},{{TEXT("A")},TEXT("Let go, hold it to catch the next limb")}}}
             },{
                 {TEXT("Photo mode"),{{{TEXT("Left stick")},TEXT("Move the camera")},{{TEXT("LT"),TEXT("RT")},TEXT("Lower and raise")},
                     {{TEXT("Right stick")},TEXT("Look around")},{{TEXT("LB")},TEXT("Hold to aim")},{{TEXT("D-pad \x2191 \x2193")},TEXT("Zoom the lens")},
@@ -341,24 +341,24 @@ private:
         {
         case EPrimalHint::Ground: Keys={{{TEXT("Left stick")},TEXT("Move")},{{TEXT("RT")},TEXT("Sprint")},{{TEXT("A")},TEXT("Jump")},{{TEXT("Menu")},TEXT("Menu")}}; break;
         case EPrimalHint::Tree: Keys={{{TEXT("Left stick")},TEXT("Walk into the trunk to climb")}}; break;
-        case EPrimalHint::Climb: Keys={{{TEXT("Left stick")},TEXT("Climb")},{{TEXT("RT")},TEXT("Faster")},{{TEXT("A")},TEXT("Push off")}}; break;
+        case EPrimalHint::Climb: Keys={{{TEXT("Left stick")},TEXT("Climb")},{{TEXT("RT")},TEXT("Faster")},{{TEXT("A")},TEXT("Leap where you point")}}; break;
         case EPrimalHint::Rock: Keys={{{TEXT("Left stick")},TEXT("Climb")},{{TEXT("A")},TEXT("Push off")}}; break;
         case EPrimalHint::Swim: Keys={{{TEXT("Left stick")},TEXT("Swim")}}; break;
         case EPrimalHint::Fly: Keys={{{TEXT("D-pad \x2190")},TEXT("Back to your chimp")}}; break;
-        case EPrimalHint::Limb: Keys={{{TEXT("Left stick")},TEXT("Walk along")},{{TEXT("X")},TEXT("Hang below")},{{TEXT("A")},TEXT("Jump")}}; break;
-        case EPrimalHint::Hang: Keys={{{TEXT("Left stick")},TEXT("Swing along")},{{TEXT("RT")},TEXT("Faster")},{{TEXT("A")},TEXT("Let go")},{{TEXT("X")},TEXT("Climb up, or hold to catch a limb")}}; break;
+        case EPrimalHint::Limb: Keys={{{TEXT("Left stick")},TEXT("Walk along")},{{TEXT("X")},TEXT("Hang below")},{{TEXT("A")},TEXT("Leap where you point")}}; break;
+        case EPrimalHint::Hang: Keys={{{TEXT("Left stick")},TEXT("Swing along")},{{TEXT("RT")},TEXT("Faster")},{{TEXT("A")},TEXT("Let go")},{{TEXT("X")},TEXT("Climb up")}}; break;
         default: return;
         }
         else switch (UI.Hint)
         {
         case EPrimalHint::Ground: Keys={{{TEXT("W"),TEXT("A"),TEXT("S"),TEXT("D")},TEXT("Move")},{{TEXT("Shift")},TEXT("Sprint")},{{TEXT("Space")},TEXT("Jump")},{{TEXT("Esc")},TEXT("Menu")}}; break;
         case EPrimalHint::Tree: Keys={{{TEXT("W")},TEXT("Walk into the trunk to climb")}}; break;
-        case EPrimalHint::Climb: Keys={{{TEXT("W"),TEXT("S")},TEXT("Climb")},{{TEXT("A"),TEXT("D")},TEXT("Around the trunk")},{{TEXT("Shift")},TEXT("Faster")},{{TEXT("Space")},TEXT("Push off")}}; break;
+        case EPrimalHint::Climb: Keys={{{TEXT("W"),TEXT("S")},TEXT("Climb")},{{TEXT("A"),TEXT("D")},TEXT("Around the trunk")},{{TEXT("Shift")},TEXT("Faster")},{{TEXT("Space")},TEXT("Leap where you point")}}; break;
         case EPrimalHint::Rock: Keys={{{TEXT("W"),TEXT("S")},TEXT("Climb")},{{TEXT("A"),TEXT("D")},TEXT("Sideways")},{{TEXT("Space")},TEXT("Push off")}}; break;
         case EPrimalHint::Swim: Keys={{{TEXT("W"),TEXT("A"),TEXT("S"),TEXT("D")},TEXT("Swim")}}; break;
         case EPrimalHint::Fly: Keys={{{TEXT("F9")},TEXT("Back to your chimp")}}; break;
-        case EPrimalHint::Limb: Keys={{{TEXT("W"),TEXT("S")},TEXT("Walk along")},{{TEXT("E")},TEXT("Hang below")},{{TEXT("Space")},TEXT("Jump")}}; break;
-        case EPrimalHint::Hang: Keys={{{TEXT("W"),TEXT("S")},TEXT("Swing along")},{{TEXT("Shift")},TEXT("Faster")},{{TEXT("Space")},TEXT("Let go")},{{TEXT("E")},TEXT("Climb up, or hold to catch a limb")}}; break;
+        case EPrimalHint::Limb: Keys={{{TEXT("W"),TEXT("S")},TEXT("Walk along")},{{TEXT("E")},TEXT("Hang below")},{{TEXT("Space")},TEXT("Leap where you point")}}; break;
+        case EPrimalHint::Hang: Keys={{{TEXT("W"),TEXT("S")},TEXT("Swing along")},{{TEXT("Shift")},TEXT("Faster")},{{TEXT("Space")},TEXT("Let go")},{{TEXT("E")},TEXT("Climb up")}}; break;
         default: return;
         }
         D.Hints(Keys,D.W-72,Line,1,2);

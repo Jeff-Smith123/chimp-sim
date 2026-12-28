@@ -255,6 +255,8 @@ private:
     // Where the feet come down, and in how many seconds.
     FVector LeapAim=FVector::ZeroVector;
     double LeapLeft=0;
+    // How much the camera turns along with the limb or the leap, 0 to 1.
+    double WoodFollow=0;
     // On past a trunk: the limb on its other side that leads the same way.
     void LookBeyond(FVector Way);
     FVector RoundTrunk(FVector Stick);
@@ -295,10 +297,10 @@ private:
     void HangLimbs(int I,FVector Root,FVector& Goal,FQuat& Grip) const;
     double HangGrip(int I) const;
     void RunSwingChecks();
-    void RunRoamChecks();
+    void RunRoamChecks(bool Steers=true);
     // A player who runs one way through the canopy: 1 while on the wood, 0 in
     // the air and -1 on the ground.
-    int RoamStep(double Way,int F);
+    int RoamStep(double Way,int F,bool Steers=true);
     double RoamStill=0;
     int RoamTries=0;
     bool StartSwingRoute(int32 Limb=INDEX_NONE);

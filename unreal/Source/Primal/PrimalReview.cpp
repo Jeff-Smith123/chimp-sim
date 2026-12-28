@@ -406,8 +406,10 @@ void APrimalPawn::RunSwingChecks()
     Test(Slipped*200<=Frames,TEXT("the bearing hand stays on the bark"));
 }
 
-int APrimalPawn::RoamStep(double Way,int F)
+int APrimalPawn::RoamStep(double Way,int F,bool Steers)
 {
+    // Without steering the view goes where the game takes it.
+    if (!Steers) Way=Yaw;
     // It keeps the view on the way it wants to go, holds the stick forward and
     // presses the jump key when it gets no further.
     if (RoamTries<2 || Airborne()) Yaw+=FMath::FindDeltaAngleDegrees(Yaw,Way)*(1.-FMath::Exp(-6./60));
@@ -423,7 +425,7 @@ int APrimalPawn::RoamStep(double Way,int F)
         Yaw+=FMath::FindDeltaAngleDegrees(Yaw,((Along|FRotator(0,Yaw,0).Vector())<0.?-Along:Along).Rotation().Yaw)*.3;
         if (RoamTries>4) { Yaw+=180.; RoamTries=2; }
     }
-    Delay=2;
+    Delay=Steers?2.:0.;
     Advance(1./60,FVector::ForwardVector,true,Leap,false,true);
     Camera(1./60);
     if (Climbing() || Hanging() || HaulLeft>0 || (LimbUnderfoot!=INDEX_NONE && !Airborne())) return 1;
@@ -431,13 +433,13 @@ int APrimalPawn::RoamStep(double Way,int F)
 }
 
 // Can a player get through the canopy in any direction without looking for a way?
-void APrimalPawn::RunRoamChecks()
+void APrimalPawn::RunRoamChecks(bool Steers)
 {
     const int Count=Valley->Limbs.Num(), Tries=60;
     // It takes a whole canopy.
     if (Count<200) return;
     int Started=0, Fell=0, Leaps=0, Halted=0, Frames=0, Soon=0;
-    double Gone=0;
+    double Gone=0, Spun=0;
     for (int N=0;N<Tries;++N)
     {
         int I=int(int64(N)*Count/Tries);
@@ -456,19 +458,21 @@ void APrimalPawn::RunRoamChecks()
         bool Flying=false;
         for (int F=0;F<60*20;++F)
         {
-            const int On=RoamStep(Way,F);
+            const double Looked=Yaw;
+            const int On=RoamStep(Way,F,Steers);
+            Spun+=FMath::Abs(FMath::FindDeltaAngleDegrees(Looked,Yaw));
             ++Frames;
             Halted+=On==1 && Speed.Size2D()<20. && !Climbing() && !Hanging() && HaulLeft<=0;
             Leaps+=On==0 && !Flying;
             Flying=On==0;
             if (On<0) { ++Fell; Soon+=F<60*5; break; }
         }
-        Gone+=(Pos-From)|FRotator(0,Way,0).Vector();
+        Gone+=Steers?(Pos-From)|FRotator(0,Way,0).Vector():(Pos-From).Size2D();
     }
-    UE_LOG(LogTemp,Display,TEXT("PRIMAL roam: %d players, %d came down to the ground, %d of them in 5 seconds; %.1f m each at %.0f cm/s, %d leaps, standing still %.0f%% of the time"),
-        Started,Fell,Soon,Gone/FMath::Max(1,Started)*.01,Gone/FMath::Max(1,Frames)*60.,Leaps,100.*Halted/FMath::Max(1,Frames));
-    const bool Good=Fell==0 && Gone>1000.*Started && Halted*8<Frames;
-    UE_LOG(LogTemp,Display,TEXT("PRIMAL %s gets through the canopy without a fall"),Good?TEXT("PASS"):TEXT("FAIL"));
+    UE_LOG(LogTemp,Display,TEXT("PRIMAL roam%s: %d players, %d came down to the ground, %d of them in 5 seconds; %.1f m each at %.0f cm/s, %d leaps, standing still %.0f%% of the time, the view turns %.0f degrees a second"),
+        Steers?TEXT(""):TEXT(" without steering"),Started,Fell,Soon,Gone/FMath::Max(1,Started)*.01,Gone/FMath::Max(1,Frames)*60.,Leaps,100.*Halted/FMath::Max(1,Frames),Spun*60./FMath::Max(1,Frames));
+    const bool Good=Fell==0 && Gone>(Steers?1000.:700.)*Started && Halted*8<Frames;
+    UE_LOG(LogTemp,Display,TEXT("PRIMAL %s gets through the canopy without a fall%s"),Good?TEXT("PASS"):TEXT("FAIL"),Steers?TEXT(""):TEXT(", the view left alone"));
     if (!Good) ++Failures;
 }
 
@@ -1859,6 +1863,7 @@ void APrimalPawn::CaptureReview()
             RunSwingChecks();
             ResetPlayer();
             RunRoamChecks();
+            RunRoamChecks(false);
             ResetPlayer();
             // Movement tests advance time. Keep the comparison photos at
             // the same point between blinks for all three characters.
