@@ -45,16 +45,18 @@ void APrimalPawn::Mount(bool Run)
 {
     const auto& T=Valley->Trees[Tree];
     const double Pace=FMath::SmoothStep(165.,520.,Speed.Size2D());
-    MountTime=MountLeft=FMath::Lerp(.30,.36,Pace);
-    MountRise=FMath::Clamp((32.+(Run?46.:20.)*Pace)*BodyScale+.09*FMath::Max(0.,Lift),0.,FMath::Max(0.,T.Base.Z+T.Height-Pos.Z-20.));
+    MountTime=MountLeft=FMath::Lerp(.44,.36,Pace);
+    // From a walk it first takes hold with both hands and bends its legs.
+    MountWind=1-Pace;
+    MountRise=FMath::Clamp((35.+(Run?46.:20.)*Pace)*BodyScale+.09*FMath::Max(0.,Lift),0.,FMath::Max(0.,T.Base.Z+T.Height-Pos.Z-20.));
     MountZ=Pos.Z;
     MountGap=(Pos-T.Base).Size2D();
     const FTransform Actor=GetActorTransform();
     MountFeet[0]=Actor.TransformPosition(Pose[Id.FindChecked(TEXT("footL"))].GetLocation());
     MountFeet[1]=Actor.TransformPosition(Pose[Id.FindChecked(TEXT("footR"))].GetLocation());
-    // Without a run-up it first hangs back from its hands with bent legs, and
-    // then springs. Wild chimpanzees filmed at Gombe do this in half a second.
-    CoilTime=Pace<.35?0:1;
+    // Without a run-up it hangs back from its hands with bent legs, and then
+    // springs. Wild chimpanzees filmed at Gombe do this in half a second.
+    CoilTime=Pace<.35?.08:1;
     JoltSpeed=0;
 }
 
@@ -155,9 +157,10 @@ void APrimalPawn::Advance(double Dt,FVector Stick,bool Run,bool Jump)
         {
             MountLeft=FMath::Max(0.,MountLeft-Dt);
             const double Leap=1-MountLeft/MountTime;
-            Gap=FMath::Lerp(MountGap,R,FMath::SmoothStep(0.,1.,Leap));
-            Rise=MountZ+MountRise*(1-FMath::Square(1-Leap));
-            if (MountLeft<=0) JoltSpeed-=85+.8*MountRise/BodyScale;
+            Gap=FMath::Lerp(MountGap,R,FMath::SmoothStep(0.,1-.3*MountWind,Leap));
+            const double Push=FMath::Clamp((Leap-.5*MountWind)/(1-.5*MountWind),0.,1.);
+            Rise=MountZ+MountRise*FMath::Lerp(1-FMath::Square(1-Push),Push*Push,MountWind);
+            if (MountLeft<=0) JoltSpeed-=(85+.8*MountRise/BodyScale)*(1-.8*MountWind);
         }
         if (Drop) Rise=Start.Z-FMath::Lerp(170.,390.,Slide)*Dt*BodyScale;
         Pos=T.Base+Outward*Gap;
