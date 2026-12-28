@@ -14,7 +14,7 @@ void APrimalPawn::ResetPlayer()
     ClimbAxis=ClimbTravel=FVector2D::ZeroVector;
     WasClimbing=false;
     ClimbPhase=ClimbPower=ClimbTransition=0;
-    Slide=MountLeft=Jolt=JoltSpeed=Cling=FreeArm=PushOff=Effort=0;
+    Coil=Slide=MountLeft=Jolt=JoltSpeed=Cling=FreeArm=PushOff=Effort=0;
     SwimTransition=SwimDrive=Ashore=ShakePower=0;
     ShakeTime=ShakeLength;
     WasSwimming=ShakeDue=false;
@@ -51,6 +51,9 @@ void APrimalPawn::Mount(bool Run)
     const FTransform Actor=GetActorTransform();
     MountFeet[0]=Actor.TransformPosition(Pose[Id.FindChecked(TEXT("footL"))].GetLocation());
     MountFeet[1]=Actor.TransformPosition(Pose[Id.FindChecked(TEXT("footR"))].GetLocation());
+    // Without a run-up it first hangs back from its hands with bent legs, and
+    // then springs. Wild chimpanzees filmed at Gombe do this in half a second.
+    CoilTime=Pace<.35?0:1;
     JoltSpeed=0;
 }
 
@@ -133,7 +136,10 @@ void APrimalPawn::Advance(double Dt,FVector Stick,bool Run,bool Jump)
         const bool Mounting=MountLeft>0;
         // Each pull of an arm speeds the body up, and it slows in between.
         const double Pulse=1+.26*ClimbPower*FMath::Sin(4*PI*(ClimbPhase-.13));
-        const double Step=Mounting?0:Dt*BodyScale*(Tired?.58:1);
+        CoilTime+=Dt;
+        Coil=FMath::SmoothStep(.10,.30,CoilTime)*(1-FMath::SmoothStep(.46,.68,CoilTime));
+        const double Spring=1-.72*Coil+.55*FMath::SmoothStep(.46,.60,CoilTime)*(1-FMath::SmoothStep(.70,1.,CoilTime));
+        const double Step=Mounting?0:Dt*BodyScale*(Tired?.58:1)*Spring;
         // Going down in a hurry, a chimp lets itself slide like a firefighter
         // on a pole, and brakes with its hands and feet on the bark.
         const bool Drop=Fast && !Mounting && Stick.X<-.5 && FMath::Abs(Stick.Y)<.4 && Pos.Z-Valley->HeightAt(Pos)>45*BodyScale;

@@ -96,7 +96,7 @@ void APrimalPawn::ClimbContacts(double Dt)
         // at the top of a reach that it never made.
         const double Lead=!WasClimbing && T>=Duty?-.5*Duty*Span:Span*((T<Duty || H.FromEnd?0.:1.)+Duty*.5-T);
         const double Lane=Side*(Hand?29.:22.)*BodyScale+Lead*ClimbAxis.Y;
-        const double Level=(Hand?162.+3.*Down:45.)*BodyScale+Lead*ClimbAxis.X;
+        const double Level=(Hand?146.+13.*Down:45.)*BodyScale+Lead*ClimbAxis.X;
         FVector Target,Normal;
         if (Trunk)
         {
@@ -305,13 +305,13 @@ void APrimalPawn::Animate(double Dt,double Travel)
     const double Brace=ClimbPower*FMath::Sin(2*PI*(ClimbPhase-.065));
     const double Search=ClimbPower*ClimbAxis.Y*ClimbSign;
     const double Descend=ClimbPower*FMath::Max(0.,-ClimbAxis.X*ClimbSign);
-    const double BankPitch=Mode==EPrimalMotion::Rock?FMath::Atan(G.Size())-.35:1.174;
+    const double BankPitch=Mode==EPrimalMotion::Rock?FMath::Atan(G.Size())-.35:1.24;
     // On a trunk the shoulder of the reaching arm rises and the hips swing
     // under the arm that holds. In water the body rolls into each stroke.
     const double Perched=C*(1.-ClimbPower)*(Tree>=0?1.:0.);
     const double Stroke=SwimBlend*FMath::Sin(2*PI*(Phase-.02));
     const double SideLean=C*(-.23*Brace-.13*Search+.035*Perched*FMath::Sin(Clock*.8)-.19*FreeArm)+Stroke*(.10-.06*SwimDrive)+.31*Shake(.05);
-    FQuat Torso=FQuat(FVector::ForwardVector,SideLean)*Tilt*Bend((-BankPitch+.075*Pull+.036*Descend+.10*Perched-.012*Jolt)*C+
+    FQuat Torso=FQuat(FVector::ForwardVector,SideLean)*Tilt*Bend((-BankPitch+.075*Pull+.036*Descend+.10*Perched+.30*Coil-.012*Jolt)*C+
         SwimBlend*(FMath::Lerp(-.66,-.20,SwimDrive)-.10*SwimDrive*FMath::Sin(2*PI*Phase))+AirPitch+PitchCycle+
         // Rear up out of a start, sit back into a stop and nod into a landing.
         Ground*(-.075*FMath::Max(0.,Surge)+.20*FMath::Min(0.,Surge)+.011*Dip)-1.02*Seat-.80*Tall);
@@ -327,8 +327,8 @@ void APrimalPawn::Animate(double Dt,double Travel)
     const FVector SeatAt(Bind[Pelvis].X-13.+.8*Shift,.5*Shift,(ChimpIndex==0?24.:23.)+.4*Breath);
     Hips=FMath::Lerp(Hips+FVector(Ground*(3.*Surge)+9.*Tall,0,-2.*Tall),Tilt.RotateVector(SeatAt),Seat);
     const FVector Perch=Mode==EPrimalMotion::Rock?FVector(-22,0,52):FVector(-7,0,61);
-    Hips=FMath::Lerp(Hips,Perch+FVector(3.5*Pull-5.*Descend-9.*ClimbPower*(1.-.7*Descend)*(Tree>=0?1.:0.)-14.*Slide-15.*Perched+.45*Jolt,12.5*Brace+4.*Search+Perched*(2.6*FMath::Sin(Clock*.8)+7.*FreeArm),
-        -6.*ClimbAxis.X*Pull+(.62+.5*Perched)*Breath-6.*Perched-3.*Descend-7.*Slide+Slide*.8*FMath::Sin(Clock*47.)+Jolt),C);
+    Hips=FMath::Lerp(Hips,Perch+FVector(3.5*Pull-5.*Descend-9.*ClimbPower*(1.-.7*Descend)*(Tree>=0?1.:0.)-14.*Slide-13.*Coil-15.*Perched+.45*Jolt,12.5*Brace+4.*Search+Perched*(2.6*FMath::Sin(Clock*.8)+7.*FreeArm),
+        -6.*ClimbAxis.X*Pull+(.62+.5*Perched)*Breath-6.*Perched-3.*Descend-7.*Slide-10.*Coil+Slide*.8*FMath::Sin(Clock*47.)+Jolt),C);
     // Only the head and the top of the shoulders stay above the water.
     Hips.Z+=SwimBlend*(FMath::Lerp(-46.,-34.,SwimDrive)+1.6*FMath::Sin(4*PI*Phase)+.8*Jolt);
     auto Index=[this](FName N){ return Id.FindChecked(N); };
