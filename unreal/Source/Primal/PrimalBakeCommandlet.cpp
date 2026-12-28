@@ -501,7 +501,7 @@ UMaterial* GuardHair(bool Western=false)
             return C;
         };
         D->BaseColor.Connect(0,Fiber(-350,CMOT_Float3,
-            TEXT("float grey=saturate(floor(Coord.x)/15.); float3 dye=lerp(float3(.0165,.0142,.0131),float3(.23,.22,.195),grey*grey*grey); ")
+            TEXT("float grey=saturate(floor(Coord.x)/15.); float3 dye=lerp(float3(.0165,.0142,.0131),float3(.17,.163,.147),grey*grey*grey); ")
             TEXT("float w=saturate(Damp*(.75+.54*Strand.g)); ")
             TEXT("return dye*(.49+.85*Strand.g+.49*Strand.b)*(1.-.54*w);")));
         D->OpacityMask.Connect(0,Fiber(-80,CMOT_Float1,
@@ -540,7 +540,7 @@ UMaterial* GuardHair(bool Western=false)
         D->Specular.UseConstant=true;
         // A broad card reflects like a sheet, not a bundle of thin fibres.
         // Keep its sheen below the pigment, or black fur turns grey in sun.
-        D->Specular.Constant=.13f;
+        D->Specular.Constant=.07f;
         M->PostEditChange();
         Save(M);
         return M;

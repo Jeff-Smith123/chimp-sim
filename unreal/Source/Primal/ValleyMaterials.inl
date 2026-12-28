@@ -304,9 +304,12 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
         Input(R,"Soil",Mud);
         D->Roughness.Connect(0,R);
         // Loose litter hides the sky from itself. With the sheen of a solid
-        // sheet, a sun patch seen against the light turns white.
-        D->Specular.UseConstant=true;
-        D->Specular.Constant=.20f;
+        // sheet, a sun patch seen against the light turns white. Even .20 was
+        // too much for dry soil. Wet soil keeps its shine.
+        auto* Shine=Code(-330,240,TEXT("return lerp(.03,.30,saturate(Wet));"),CMOT_Float1);
+        Input(Shine,"Wet",Wet);
+        D->Specular.UseConstant=false;
+        D->Specular.Connect(0,Shine);
     }
     // Sample a bark along the three world axes. It keeps its real size on any
     // shape, without a seam or a stretched side. Works in centimetres.
@@ -550,7 +553,10 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
             Color->Code=TEXT("float3 hue=lerp(float3(.86,1.12,.66),float3(1.34,1.30,.55),smoothstep(.13,.95,Age));")
                 TEXT("return Blade*Tint*lerp(hue,float3(1.06,.87,.91),saturate((Blade.r-Blade.g)*9.));");
             // Whole crowns vary less than single plants on the ground.
-            if (Tree) Color->Code=TEXT("return Blade*Tint*lerp(float3(.84,1.04,.72),float3(1.22,1.24,.62),Age);");
+            // Even so, seen from above no two neighbours are the same
+            // green, and one in fifteen has a flush of young red leaves.
+            if (Tree) Color->Code=TEXT("float3 h=Age<.5?lerp(float3(.58,.84,.62),float3(.95,1.08,.68),Age*2.):lerp(float3(.95,1.08,.68),float3(1.40,1.32,.56),Age*2.-1.);")
+                TEXT("return Blade*Tint*lerp(h,float3(1.42,.92,.55),smoothstep(.93,.97,Age));");
         }
         // Feather the line of sight instead of carving a cylinder through every
         // spray. Keep the distant canopy mask and its shadow coverage intact.
@@ -734,6 +740,7 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
                 TEXT("float up=smoothstep(.42,.98,.86*N.z+.62*tuft+.17*torn);")
                 TEXT("float foot=Climb*damp*(1.-smoothstep(20.,175.,above-34.*rough))*smoothstep(-.32,.22,tuft);")
                 TEXT("float moss=Growth*saturate(up*(.16+.84*damp)+foot+.55*crease*smoothstep(-.3,.25,tuft))*(1.-.75*Wet);")
+                TEXT("moss*=lerp(.22,1.,smoothstep(-.40,.28,tuft+.12*torn));")
                 TEXT("return float3(soil*dry*inside*.93,moss,lerp(1.,lerp(.42,1.,smoothstep(-4.,Splash*.9,above)),inside)*(1.-.3*crease));")));
             Input(Cover,"Open",Open);
             Input(Cover,"Duff",Duff);
@@ -814,7 +821,7 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
             auto* Matte=Code(-120,60,*((Old?FString():FString::Printf(TEXT("const float Under=%.3f;"),D->Roughness.Constant))+
                 TEXT("float dry=Under;")+
                 (Solid?TEXT("return lerp(lerp(dry,.33,Rain*.85),.86,max(Cover.r,Cover.g)*.9);"):
-                    TEXT("return lerp(lerp(dry,.35,Rain),.86,Cover.r);"))),CMOT_Float1);
+                    Fallen?TEXT("return lerp(lerp(max(dry,.62),.50,Rain),.90,Cover.r);"):TEXT("return lerp(lerp(dry,.35,Rain),.86,Cover.r);"))),CMOT_Float1);
             if (Old) Input(Matte,"Under",Old,D->Roughness.OutputIndex);
             Input(Matte,"Rain",Rain);
             Input(Matte,"Cover",Cover);
@@ -822,7 +829,7 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
             D->Roughness.Connect(0,Matte);
             if (Film)
             {
-                auto* Gloss=Code(-120,240,TEXT("return lerp(.20,.30,Rain);"),CMOT_Float1);
+                auto* Gloss=Code(-120,240,Fallen?TEXT("return lerp(.05,.17,Rain);"):TEXT("return lerp(.20,.30,Rain);"),CMOT_Float1);
                 Input(Gloss,"Rain",Rain);
                 D->Specular.UseConstant=false;
                 D->Specular.Connect(0,Gloss);

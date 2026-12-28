@@ -1063,7 +1063,11 @@ void APrimalPawn::CaptureReview()
                 Time=I==6?.1:I==7?24.:38.;
                 Camera(1./60);
             }
-            if (I==9) Shot({-1450,2450,5090},{625,-950,3850},65);
+            if (I==9)
+            {
+                Shot({-1450,2450,5090},{625,-950,3850},65);
+                View->PostProcessSettings.AutoExposureBias=Scene.Aerial-Valley->DaylightStops;
+            }
             if (I==10) Shot({365,245,97},{10,0,76},42);
             if (I==11) Shot({-275,0,142},{215,80,250},70);
             if (I==19) Shot({-435,370,10},{-695,-210,-41},72);

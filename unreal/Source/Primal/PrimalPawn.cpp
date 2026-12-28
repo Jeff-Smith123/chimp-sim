@@ -644,7 +644,10 @@ void APrimalPawn::Camera(double Dt)
     // Ease up the exposure in deep shade as the chimp enters the branches.
     // Keep the aerial route at its usual exposure even when started mid-climb.
     const double Shade=Fly || ClimbBlend<.001?0.:ClimbBlend*FMath::SmoothStep(85.,590.,Pos.Z-Valley->HeightAt(Pos));
-    View->PostProcessSettings.AutoExposureBias=(Fly?Scene.Aerial:Scene.Exposure+.38f*Shade)-Valley->DaylightStops;
+    // Above the treetops there is no shade to meter for.
+    const FVector Eye=View->GetComponentLocation();
+    const double Sunlit=Fly?1.:FMath::SmoothStep(2400.,4300.,Eye.Z-Valley->HeightAt(Eye));
+    View->PostProcessSettings.AutoExposureBias=FMath::Lerp(Scene.Exposure+.38*Shade,double(Scene.Aerial),Sunlit)-Valley->DaylightStops;
     if (Valley->Interaction)
     {
         WaterTrail();

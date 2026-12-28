@@ -47,17 +47,17 @@ struct FPrimalLook
     float AirStart=600,Air=1.15f,Glow=.4f;
     // Exposure in stops, metered for the shade under the trees as a wildlife
     // photographer would. The flythrough sees full sun and has its own.
-    float Exposure=3.85f,Aerial=.32f;
+    float Exposure=3.85f,Aerial=.85f;
     float Saturation=.94f,Contrast=1,Toe=.55f,Bloom=.15f,Vignette=0,Occlusion=1.04f,Sharp=0;
     // Contrast kept in areas brighter than their surroundings. A camera's
     // sensor holds detail in a sun patch that a fixed exposure would bleach.
-    float Highlights=.70f;
+    float Highlights=.55f;
     // Light on the chimp from the canopy opening, in lumens, and the strength
     // of the bounce light built into the coat and eye materials.
     float Coat=32,CoatBounce=.25f;
     // Light coming back up from the bright trail, in lumens. It opens the
-    // shaded legs and rump. From about 5 the thin hair there looks bare.
-    float Soil=2.5f;
+    // shaded legs and rump. Much above 5 the thin hair there looks bare.
+    float Soil=5;
     void Parse(const TCHAR* Text);
     // Set every light and the mist in a level. Used by the bake and by play.
     void Light(UWorld* World,float Unit) const;

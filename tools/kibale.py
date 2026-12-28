@@ -54,7 +54,7 @@ grain=None
 def relief(x, z):
     """Clods, hollows and a worn trail in the study plot, in metres. Zero
     outside it. Within 19 mm of the walking surface, which stays as it was,
-    so hands and feet still meet the soil."""
+    and mostly above it, so that hands and feet press into the soil."""
     global grain
     if grain is None:
         n=1024
@@ -77,7 +77,7 @@ def relief(x, z):
         grain=grain+.0036*np.exp(-((away-.24)/.2)**2)*reach*ramp(-.7,1.,gaps)
         inner=np.minimum(u,extent-u)
         fade=ramp(.55,2.1,inner)
-        grain=np.clip(grain,-.019,.019)*np.outer(fade,fade)
+        grain=np.clip(grain+.0085,-.008,.019)*np.outer(fade,fade)
     at=np.stack(np.broadcast_arrays(z,x)).astype(float)
     rows=(at.reshape(2,-1)-origin[::-1,None])*len(grain)/extent-.5
     return map_coordinates(grain,rows,order=1,mode='constant',cval=0.).reshape(at.shape[1:])
@@ -267,7 +267,10 @@ def blade(m, base, vec, width, bow, roll, colour, rng, sway=.91, n=8, fall=False
     bend += (s*s*span)*rng.uniform(.042,.27)*np.sin(13*t+rng.uniform(0,6))
     bend += w*(t-.25)*rng.uniform(-.44,.44)
     if fall:
-        bend += width*(.22*s*s+.17*t**4)*rng.uniform(-.26,1.13)
+        # Dry leaves cup and roll up lengthwise. Some are nearly closed.
+        cup=rng.uniform(-.26,1.13) if rng.random()<.62 else rng.uniform(1.1,2.5)
+        bend += width*(.22*s*s+.17*t**4+.07*np.sin(np.pi*t))*cup
+        w *= 1.-.16*max(0.,cup-.8)*s*s
     spine=base+t*vec+4*t*(1-t)*(up*bow+flat*width*rng.uniform(-.14,.14))
     p=spine[:,None,:]+w[:,:,None]*side+bend[:,:,None]*normal
     if fall:
@@ -707,12 +710,13 @@ def floor_detail(litter, wood, forms, base, ground, rng, out, edges):
         if i<5200 and np.hypot(side-4.35,d-5.87)<.96:continue
         q=np.array([-side,height(-side,d),d])
         axis=radial(r(0,tau))
-        size=r(.047,.178) if i%9 else r(.19,.379)
-        colour=tones[rng.integers(len(tones))]*r(.37,.94)
+        # Many small leaves, few large ones, as under a real fig.
+        size=float(np.clip(np.exp(rng.normal(np.log(.078),.44)),.032,.21))
+        colour=tones[rng.integers(len(tones))]*r(.55,.86)
         if i>=1430:
             # The carpet is one mass of similar, half-rotted leaves. Only a
             # few recent ones on top are large or bright.
-            size=r(.04,.118)
+            size=float(np.clip(np.exp(rng.normal(np.log(.062),.36)),.028,.13))
             colour=(.68*mean+.32*colour)*r(.42,.78)
         n=len(litter.p)
         p=blade(litter,q,axis*size,size*r(.32,.61),r(-.009,.012),r(-.34,.34),colour,rng,0.,11,True)

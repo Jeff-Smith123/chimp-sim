@@ -203,6 +203,10 @@ UMaterial* WesternSurface(const FString& Variant,bool Eyes)
             // The new short inner-arm hair lies over a formerly bare
             // patch on the source atlas. Occlude that skin progressively.
             under=lerp(under,min(under,float3(.019,.016,.014)),smoothstep(.07,.96,Region.g)*.87);
+            // Between the hairs of the trunk and limbs lies dense, short
+            // underfur as dark as the coat, not the painted skin.
+            float furred=(1.-Region.r)*(1.-Hand)*(1.-saturate(Ear*1.6));
+            under=lerp(under,min(under,float3(.0112,.0097,.0089)*(.5+.9*Grain.r)),max(.90*furred,.9*smoothstep(.07,.96,Region.g)));
             float3 dermis=lerp(float3(.083,.074,.071),float3(.183,.124,.092),Pattern.g);
             dermis*=.26+1.41*Pattern.r*Pattern.r;
             float3 variation=clamp(pow(max(.001,Base)/float3(.158,.098,.073),.36),.13,1.28);
@@ -234,6 +238,7 @@ UMaterial* WesternSurface(const FString& Variant,bool Eyes)
         In(Color,"Digits",Pad);
         In(Color,"Damp",Wet);
         In(Color,"Grain",Grain);
+        In(Color,"Ear",Mask,4);
         D->BaseColor.Connect(0,Color);
         auto* Roughness=Code(-232,TEXT("Lips, nose and coat roughness"),TEXT(R"(
             float body=clamp(.16+.64*Grain.r,.39,.76);
@@ -267,8 +272,10 @@ UMaterial* WesternSurface(const FString& Variant,bool Eyes)
         In(Fine,"Hand",Hand);
         In(Fine,"Creases",Lines);
         D->Normal.Connect(0,Fine);
-        auto* Sheen=Code(330,TEXT("Low sheen beneath the coat"),TEXT("return lerp(.27,.14,Region.g);"),CMOT_Float1);
+        auto* Sheen=Code(330,TEXT("Low sheen beneath the coat"),TEXT("return lerp(.05,.27,saturate(Region.r*(1.-Region.g)+Hand+Ear));"),CMOT_Float1);
         In(Sheen,"Region",Mask);
+        In(Sheen,"Hand",Hand);
+        In(Sheen,"Ear",Mask,4);
         D->Specular.UseConstant=false;
         D->Specular.Connect(0,Sheen);
         auto* Contact=Code(570,TEXT("Fold occlusion"),TEXT("return Region.b*(.44+.56*Cavity.r);"),CMOT_Float1);

@@ -357,7 +357,7 @@ def crowns(grove,rows,small,idx,centre,forks,h,seed):
     radius=girthwise*(.23 if small else .72)
     if small: scale={'tree_small_02':1.75,'island_tree_01':1.15,'jacaranda_tree':.36}[asset]*(radius/.22)**.6
     else: scale={'tree_small_02':3.1,'island_tree_01':2.5,'jacaranda_tree':.66}[asset]*(radius/.70)**.72
-    scale=scale*r(.88,1.12,n)
+    scale=scale*r(.72,1.16,n)
     # A crown is never thicker than the trunk below it. That puts every joint
     # above the clear bole.
     scale=np.minimum(scale,.92*radius/cut)
@@ -369,7 +369,8 @@ def crowns(grove,rows,small,idx,centre,forks,h,seed):
     x=rows[:,3]+rows[:,0]*axis[:,0]+rows[:,2]*axis[:,2]
     z=rows[:,11]+rows[:,8]*axis[:,0]+rows[:,10]*axis[:,2]
     y=rows[:,7]+upward*axis[:,1]
-    grove.tree(asset,x,y,z,r(0,tau,n),scale,r(0,.07,n),r(0,tau,n),crown=True)
+    # Flat umbrellas, tall domes and everything between, from one scan.
+    grove.tree(asset,x,y,z,r(0,tau,n),scale,r(0,.07,n),r(0,tau,n),crown=True,stretch=r(.74,1.32,n))
     for joint,ahead,width in forks:
         # A leafy bough grows out of the end of each low fork.
         x=rows[:,3]+rows[:,0]*joint[0]+rows[:,2]*joint[2]
