@@ -1,12 +1,10 @@
-# Run with -WithTroop. The untouched game has the lighter chimps by distance.
+# Run with -WithTroop. Each trial takes one of the savings back.
 place walk 0 0 0
 place limb
 rounds 3
-# Every hair on every chimp, which is what the game had before.
-trial troop_full    | primal.TroopDetail=0
-trial troop_light   | primal.TroopDetail=2
-trial troop_hidden  | shown troop 0
-trial hair_untraced | hair traced 0
-trial build_async   | r.RayTracing.AsyncBuild=1
-trial tsr_async     | r.TSR.AsyncCompute=3
-trial light_half    | r.Lumen.ScreenProbeGather.IntegrateDownsampleFactor=2
+trial old_way      | hair traced 1 | primal.TroopDetail=0 | r.RayTracing.AsyncBuild=0
+# Every hair on every chimp.
+trial troop_full   | primal.TroopDetail=0
+trial hair_traced  | hair traced 1
+trial build_sync   | r.RayTracing.AsyncBuild=0
+trial troop_hidden | shown troop 0

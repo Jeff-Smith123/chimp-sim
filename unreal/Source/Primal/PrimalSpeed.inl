@@ -21,7 +21,7 @@
 // -WithTroop. Only for the chimps:
 //   bounds chimp X    scales the box that says where it can be seen
 //   hair shown 0      leaves out the long guard hairs
-//   hair traced 0     rays pass through the guard hairs, but not the body
+//   hair traced 1     rays meet the guard hairs too, not only the body
 // Results go to Saved/Profiling/Primal/Speed.csv for tools/speed_report.py.
 // With -SpeedPictures it saves a settled picture of every trial instead.
 
@@ -101,9 +101,19 @@ struct FStudy
                 const bool On=FCString::Atof(*Words[2])>0;
                 // Two chimps can share a mesh, and with it the ray tracing switch.
                 TSet<FSkeletalMeshRenderData*> Seen;
+                // Hiding is up to each animal. Rays belong to the mesh, also to
+                // the one that an animal changes to during the trial.
+                TArray<TPair<UPoseableMeshComponent*,USkeletalMesh*>> Worn;
                 for (auto* Body:Chimps)
                 {
-                    auto* Mesh=Cast<USkeletalMesh>(Body->GetSkinnedAsset());
+                    auto* Pawn=CastChecked<APrimalPawn>(Body->GetOwner());
+                    if (Words[1]==TEXT("shown")) Worn.Emplace(Body,Cast<USkeletalMesh>(Body->GetSkinnedAsset()));
+                    else for (USkeletalMesh* M:{Pawn->FullMesh.Get(),Pawn->LightMesh.Get()}) if (M) Worn.Emplace(Body,M);
+                }
+                for (const auto& Pair:Worn)
+                {
+                    auto* Body=Pair.Key;
+                    auto* Mesh=Pair.Value;
                     auto* Data=Mesh?Mesh->GetResourceForRendering():nullptr;
                     // The fourth part of the imported chimps. See Chimp() in the bake.
                     constexpr int Slot=3;
@@ -125,8 +135,9 @@ struct FStudy
                         };
                         if (Seen.Contains(Data)) continue;
                         Seen.Add(Data);
+                        const bool Was=Data->LODRenderData[0].RenderSections[Section].bVisibleInRayTracing;
                         Trace(On);
-                        Undo.Add([Trace]{ Trace(true); });
+                        Undo.Add([Trace,Was]{ Trace(Was); });
                     }
                     else { UE_LOG(LogTemp,Error,TEXT("PRIMAL speed: can't read \"%s\""),*Edit); return false; }
                 }

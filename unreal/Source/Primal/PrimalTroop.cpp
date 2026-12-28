@@ -236,9 +236,9 @@ bool FPrimalTroop::Grounded(int I) const
 void FPrimalTroop::Detail()
 {
     if (!Ready()) return;
-    // Compared side by side at 6 m through the lens of the game. A longer
+    // Compared side by side at 3.5 m through the lens of the game. A longer
     // lens, as in photo mode, brings the animal closer.
-    constexpr double Far=560., Near=480.;
+    constexpr double Far=330., Near=280.;
     const double Zoom=FMath::Tan(FMath::DegreesToRadians(39.))/FMath::Tan(FMath::DegreesToRadians(.5*Host.View->FieldOfView));
     const FVector Eye=Host.View->GetComponentLocation();
     const int Rule=TroopDetail.GetValueOnGameThread();

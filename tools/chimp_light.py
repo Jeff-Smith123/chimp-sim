@@ -28,9 +28,10 @@ _call.argtypes = [_ints, _ints, ctypes.c_size_t, _floats, ctypes.c_size_t, ctype
 _call.restype = ctypes.c_size_t
 
 VARIANTS = ('male', 'female', 'juvenile')
-# One guard hair card in KEEP stays, and grows wider to cover for the others.
-# Chosen from renders at 6 m: one in three left the back and thighs thin.
-KEEP, WIDER = 2, 1.8
+# Share of the guard hair cards that stay, and how much wider those grow to cover
+# for the others. With half of them and 1.8 the coat looked coarse and bright
+# in the game at 5 m.
+KEEP, WIDER = 2/3, 1.3
 # Share of the triangles that stay on the body, the face and the eyes.
 BODY = .3
 
@@ -50,7 +51,7 @@ def thin_hair(p, n, bones, weights, f, uv):
     cards = p.reshape(-1, 5, 3).copy()
     assert np.array_equal(f.reshape(-1, 9)-5*np.arange(len(cards))[:, None], np.tile(f[:3].reshape(-1), (len(cards), 1)))
     order = spread(cards[:, :2].mean(1))
-    keep = np.sort(order[KEEP//2::KEEP])
+    keep = np.sort(order[np.floor(np.arange(int(len(order)*KEEP))/KEEP).astype(int)])
     cards = cards[keep]
     for pair in (cards[:, 0:2], cards[:, 2:4]):
         middle = pair.mean(1, keepdims=True)
