@@ -261,7 +261,7 @@ void APrimalPawn::SpeedStudy(const FString& Path)
     const bool Going=F>=Settle && !Shoot;
     if (Place.Limb && Going) StepLimbRoute();
     else Advance(1./60,Going?FVector::ForwardVector:FVector::ZeroVector,false,false);
-    if (Troop) Troop->Play(1./60);
+    if (Troop) Troop->Play(1.f/60);
     Camera(1./60);
     if (Shoot)
     {

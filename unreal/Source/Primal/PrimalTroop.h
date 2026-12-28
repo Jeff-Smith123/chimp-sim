@@ -76,6 +76,7 @@ struct FPrimalTroop
     // Draws the chimps that are far enough away with their lighter meshes.
     void Detail();
     friend class SPrimalInterface;
+    friend class APrimalPawn; // the speed study restarts the troop
     bool ReviewTick(float& Dt);
     float Aperture(float Original) const;
 
