@@ -143,7 +143,7 @@ APrimalPawn::FStep APrimalPawn::StepLimb(int I,double Dt,const FStride& Gait,FVe
             const FVector Stray=Held-Track-Gait.Forward*Reach;
             const double Along=Stray|Gait.Forward;
             const double Beside=(Stray-Gait.Forward*Along).Size2D();
-            const bool Lost=Strain>0. || Beside>19. || Twisted>32. || FMath::Abs(Along)>42.;
+            const bool Lost=Strain>0. || Beside>19. || Twisted>25. || FMath::Abs(Along)>42.;
             if (!Leave && Lost && (Lifted<2 || Strain>2.)) Leave=Early[I]=true;
         }
         else if (!Seated)

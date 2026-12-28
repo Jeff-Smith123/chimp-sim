@@ -482,8 +482,9 @@ void APrimalPawn::Animate(double Dt,double Travel)
                 Grip=Tilt*Twist(-Side*(Native?.02:.12))*Bend((Native?.01:.16)+ToeRoll+.32*LiftArc-.12*Touching[I]);
             }
         }
+        // Pivot on the ground beyond what a wrist or ankle can twist.
         if (OnGround && !(Front && (Seat>0. || Tall>0.)))
-            Grip=Twist(FMath::DegreesToRadians(FMath::Clamp(FMath::FindDeltaAngleDegrees(Heading,PadYaw[I]),-55.,55.)))*Grip;
+            Grip=Twist(FMath::DegreesToRadians(FMath::Clamp(FMath::FindDeltaAngleDegrees(Heading,PadYaw[I]),Front?-22.:-30.,Front?22.:30.)))*Grip;
         else PadYaw[I]=Heading;
         Shown[I]=Actor.TransformPosition(Goal);
         if (!Airborne()) AirPad[I]=Goal;
