@@ -548,8 +548,10 @@ UMaterial* GuardHair(bool Western=false)
         Fold->Inputs[0].Input.Connect(0,Node<UMaterialExpressionPreSkinnedPosition>(M,-2820,-60));
         Fold->Inputs[1].InputName=TEXT("Facing");
         Fold->Inputs[1].Input.Connect(0,Node<UMaterialExpressionPreSkinnedNormal>(M,-2820,60));
-        Fold->Code=TEXT("float2 away=float2(Rest.x+28.5,.9*(Rest.z-70.5)); ")
-            TEXT("return (1.-smoothstep(4.,6.5,length(away)))*(1.-smoothstep(20.,23.,abs(Rest.y)))*(1.-smoothstep(.72,.82,abs(Facing.y)));");
+        Fold->Code=TEXT("float2 away=float2(Rest.x+28.5,Rest.z-70.5), along=float2(6.,-3.2); ")
+            TEXT("away-=along*saturate(dot(away,along)/dot(along,along)); ")
+            TEXT("float outward=Facing.y*(Rest.y<0.?-1.:1.); ")
+            TEXT("return (1.-smoothstep(4.,6.,length(away)))*(1.-smoothstep(20.,23.,abs(Rest.y)))*(1.-smoothstep(.72,.82,outward));");
         auto* Cover=Fiber(-80,CMOT_Float1,
             TEXT("return saturate(Strand.r*1.37-.014)*(1.-Fold);"),false);
         auto& Hidden=Cover->Inputs.AddDefaulted_GetRef();
