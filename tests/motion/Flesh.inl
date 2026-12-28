@@ -1,6 +1,6 @@
 // The muscles, drawn on the skin with its fur by a small software renderer.
 // Displace() is the C++ twin of the shader in MuscleMaterials.inl.
-struct FFlesh { FVector Push,Tilt; double Hollow=0; };
+struct FFlesh { FVector Push,Tilt; double Crown=0; };
 static double Env(const char* K,double D){ return getenv(K)?atof(getenv(K)):D; }
 static FFlesh Displace(const float* Map,const FVector& P,const FVector& N,double Scale)
 {
@@ -16,13 +16,14 @@ static FFlesh Displace(const float* Map,const FVector& P,const FVector& N,double
         const double Side=(I<PerSide?std::abs(P.Y):1e6)-M[3];
         if (Q>=1. || Side<=0) continue;
         const double S=FMath::Clamp(Side/EdgeWidth,0.,1.), Mask=S*S*(3-2*S);
-        // A firm belly with a steep flank, then a shallow furrow around it.
-        const double E=1-Q*Q, F=E*E*(1-Groove*Q*Q), Slope=-2*Q*E*(2*(1-Groove*Q*Q)+Groove*E);
+        const double E=1-Q, G=1-Q*Q, Firm=M[11];
+        const double F=FMath::Lerp(E*E*(1-Groove*Q),G*G*(1-FirmGroove*Q*Q),Firm);
+        const double Slope=FMath::Lerp(-E*(2*(1-Groove*Q)+Groove*E),-2*Q*G*(2*(1-FirmGroove*Q*Q)+FirmGroove*G),Firm);
         const FVector Grad=((D*Fat+A*(Along*(1.-Fat/Half2)))*(2*Slope*Mask))
             +FVector(0,P.Y>=0?1:-1,0)*(F*6*S*(1-S)/EdgeWidth);
-        const FVector Push(M[8],M[9],M[10]); const FQuat R(M[12],M[13],M[14],M[15]);
+        const FVector Push(M[8],M[9],M[10]); const FQuat R=FQuat(M[12],M[13],M[14],M[15]).GetNormalized();
         Out.Push+=Push*(F*Mask);
-        Out.Hollow+=Push.Size()/Scale*std::max(0.,-F)*Mask;
+        Out.Crown+=Push.Size()/Scale*std::max(0.,F)*Mask;
         Out.Tilt-=R.RotateVector(Grad)*((Push|N)/Scale);
     }
     return Out;
@@ -85,8 +86,10 @@ struct FStudio
             Old=z;
             const FVector M=(N[0]*a+N[1]*b+N[2]*c).GetSafeNormal();
             if (Kind==2){ const FVector At=(P[0]*(a/D[0])+P[1]*(b/D[1])+P[2]*(c/D[2]))*z; Tone=((int(std::floor(At.X/25))+int(std::floor(At.Y/25)))&1)?.16:.13; }
-            if (Dark) Tone*=.45+.55*(a*Dark[0]+b*Dark[1]+c*Dark[2]);
-            const double L=2.3*std::max(0.,(M|Sun)*.92+.08)+.55*(.55+.45*M.Z);
+            if (Dark) Tone*=a*Dark[0]+b*Dark[1]+c*Dark[2];
+            // Mostly the light of the shade, as on the trail in the game.
+            static const double Lamp=Env("SUN",.7);
+            const double L=Lamp*std::max(0.,(M|Sun)*.92+.08)+(Kind==2?.8:1.)*(.55+.45*M.Z);
             const double Gloss=Kind==2?0:.03*std::pow(std::max(0.,M|(Sun-F).GetSafeNormal()),12);
             float* K=&C[3*(y*W+x)]; for (int I=0;I<3;++I) K[I]=float(Tone*L*(I==0?1.06:I==1?.98:.92)+Gloss);
         }
@@ -122,7 +125,7 @@ static void Dress(FStudio& S,APrimalPawn* P,const std::string& View,bool Flesh)
         {
             FVector Q,M; for (int J=0;J<4;++J) if (const float W=C.W[4*I+J];W>0){ const int A=C.J[4*I+J]; Q+=P->Pose[A].TransformPosition(C.P[I]-P->Bind[A])*W; M+=P->Pose[A].Q.RotateVector(C.N[I])*W; }
             V[I]=P->Actor.TransformPosition(Q); N[I]=P->Actor.Q.RotateVector(M).GetSafeNormal();
-            if (Flesh){ const auto E=Displace(P->MuscleMap,C.P[I],N[I],K); static const double Ga=Env("GAIN",1),Ti=Env("TILT",1.5); V[I]+=E.Push*Ga; N[I]=(N[I]+E.Tilt*(Ga*Ti)).GetSafeNormal(); Dark[I]=float(FMath::Clamp(1-1.7*E.Hollow*Ga,0.,1.)); }
+            if (Flesh){ const auto E=Displace(P->MuscleMap,C.P[I],N[I],K); static const double Ga=Env("GAIN",1),Ti=Env("TILT",1.5); V[I]+=E.Push*Ga; N[I]=(N[I]+E.Tilt*(Ga*Ti)).GetSafeNormal(); const FVector Sky=(FVector(0,0,1)+(S.Eye-V[I]).GetSafeNormal()*.6).GetSafeNormal(); Dark[I]=float(FMath::Clamp((1+.075*E.Crown*Ga)*std::exp2(1.35*Ga*(E.Tilt|Sky)),.55,1.8)); }
         }
         for (size_t I=0;I<C.T.size();I+=3)
         {

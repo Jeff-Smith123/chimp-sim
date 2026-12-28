@@ -227,8 +227,11 @@ UMaterial* WesternSurface(const FString& Variant,bool Eyes)
             float water=saturate(Damp*(1.17-.45*Grain.r));
             // Bare skin anywhere else is as dark. Only the brightest gives way.
             skin/=1.+6.*dot(skin,float3(.2126,.7152,.0722));
-            return skin*(.32+.68*Cavity.r)*Region.b*(1.-water*lerp(.23,.48,Region.g));
+            return skin*(.32+.68*Cavity.r)*Region.b*(1.-water*lerp(.23,.48,Region.g))*MUSCLE_LIT;
         )"));
+        Color->Code.ReplaceInline(TEXT("MUSCLE_LIT"),MUSCLE_SHEEN,ESearchCase::CaseSensitive);
+        auto* Muscle=MuscleLight(M);
+        In(Color,"Muscle",Muscle);
         // The hands and feet of a grown chimpanzee are nearly as dark as its
         // face. The young one keeps its pale skin and pink ears.
         const bool Young=Variant==TEXT("juvenile");
@@ -269,7 +272,6 @@ UMaterial* WesternSurface(const FString& Variant,bool Eyes)
             float3 under=mul(Parameters.TangentToWorld,Muscle.xyz)*1.5;
             return normalize(float3(slope,max(.34,Macro.z))+under);
         )"));
-        auto* Muscle=MuscleLight(M);
         In(Fine,"Muscle",Muscle);
         In(Fine,"UV",UV);
         In(Fine,"FaceUV",Detail);
@@ -286,8 +288,7 @@ UMaterial* WesternSurface(const FString& Variant,bool Eyes)
         In(Sheen,"Ear",Mask,4);
         D->Specular.UseConstant=false;
         D->Specular.Connect(0,Sheen);
-        auto* Contact=Code(570,TEXT("Fold occlusion"),TEXT("return Region.b*(.44+.56*Cavity.r)*saturate(1.-1.7*Muscle.w);"),CMOT_Float1);
-        In(Contact,"Muscle",Muscle);
+        auto* Contact=Code(570,TEXT("Fold occlusion"),TEXT("return Region.b*(.44+.56*Cavity.r);"),CMOT_Float1);
         In(Contact,"Region",Mask);
         In(Contact,"Cavity",AO);
         D->AmbientOcclusion.Connect(0,Contact);

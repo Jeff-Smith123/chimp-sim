@@ -18,26 +18,27 @@ struct FMuscleShape
     FVector Out;
     double Peak,Edge;      // swelling in cm, and where its side of the body begins
     double Soft,Rate;      // share of the body's shaking it follows, and its own frequency in Hz
+    double Firm;           // 0 for a soft swelling, 1 for one with a clear edge
     double Ride;           // cm the belly of the muscle climbs towards the body
 };
 const FMuscleShape MuscleShapes[]={
-    {TEXT("upper"),TEXT("fore"),TEXT("upper"),.10,{-2.5,9.,0.},{0,0,0},17,13,{.05,.93,.30},5.2,17,.16,5.2,1.},
-    {TEXT("upper"),TEXT("fore"),TEXT("upper"),.50,{-14.,3.,0.},{0,0,0},18,10,{-.90,.44,0},5.6,19,.18,4.8,2.},
-    {TEXT("upper"),TEXT("fore"),TEXT("upper"),.52,{9.,1.5,0.},{0,0,0},18.5,9,{.97,.22,0},4.4,19,.13,5.6,1.5},
-    {TEXT("fore"),TEXT("hand"),TEXT("fore"),.22,{3.5,5.5,3.5},{0,0,0},14,8,{.42,.80,.42},3.6,17,.07,7.,1.5},
-    {TEXT("fore"),TEXT("hand"),TEXT("fore"),.30,{-4.5,1.5,-4.5},{0,0,0},14,8,{-.62,.48,-.62},3.8,17,.09,6.6,1.5},
-    {TEXT("thorax"),nullptr,TEXT("thorax"),0,{16.,13.,-17.},{.1,.94,.33},14,10,{.38,.10,-.92},4.6,0,.30,4.4,0.},
-    {TEXT("thorax"),nullptr,TEXT("thorax"),0,{-13.,23.,-9.},{-.88,-.12,-.46},21,13,{-.12,.93,.34},4.2,6,.25,4.6,0.},
-    {TEXT("thorax"),nullptr,TEXT("thorax"),0,{-3.,13.5,16.5},{-.95,.26,-.14},21,9,{0,.25,.97},4.4,.5,.10,6.5,0.},
-    {TEXT("neck"),nullptr,TEXT("thorax"),0,{-2.,8.,17.},{.95,-.25,0.},15,7.5,{.05,.45,.89},3.2,.5,.15,5.8,0.},
-    {TEXT("lumbar"),nullptr,TEXT("lumbar"),0,{2.,7.,14.},{.96,0.,.26},21,7,{0,.22,.97},2.8,0,.15,5.8,0.},
-    {TEXT("hips"),nullptr,TEXT("hips"),0,{-8.,16.,-2.},{.35,.15,-.92},20,14.5,{-.72,.64,.26},4.6,2,.32,3.9,0.},
-    {TEXT("thigh"),TEXT("shank"),TEXT("thigh"),.50,{8.5,1.5,6.},{0,0,0},21,10.5,{.78,.28,.55},4.6,7,.19,4.4,2.},
-    {TEXT("thigh"),TEXT("shank"),TEXT("thigh"),.42,{-.5,9.5,2.},{0,0,0},16,9,{.10,.98,.12},4.2,9,.17,4.6,1.5},
-    {TEXT("thigh"),TEXT("shank"),TEXT("thigh"),.40,{-9.5,2.,-6.5},{0,0,0},15,9,{-.80,.30,-.52},5.2,7,.19,4.2,2.},
-    {TEXT("shank"),TEXT("foot"),TEXT("shank"),.40,{-5.5,.5,4.},{0,0,0},12.5,7.5,{-.76,.24,.60},4.4,7,.10,5.4,2.},
-    {TEXT("lumbar"),nullptr,TEXT("lumbar"),0,{10.,21.,-14.},{.94,0.,.30},20,15,{0,.96,-.28},1.6,4,.28,3.0,0.},
-    {TEXT("lumbar"),nullptr,TEXT("lumbar"),0,{15.,0.,-24.},{.93,0.,.36},27,20,{-.10,0,-.99},2.0,-1000,.28,2.4,0.}
+    {TEXT("upper"),TEXT("fore"),TEXT("upper"),.10,{-2.5,9.,0.},{0,0,0},19,14.5,{.05,.93,.30},5.6,17,.16,5.2,0.55,1.},
+    {TEXT("upper"),TEXT("fore"),TEXT("upper"),.50,{-14.,3.,0.},{0,0,0},20,11,{-.90,.44,0},6.0,19,.18,4.8,0.8,2.},
+    {TEXT("upper"),TEXT("fore"),TEXT("upper"),.52,{9.,1.5,0.},{0,0,0},20,10,{.97,.22,0},5.0,19,.13,5.6,0.75,1.5},
+    {TEXT("fore"),TEXT("hand"),TEXT("fore"),.22,{3.5,5.5,3.5},{0,0,0},15.5,8.8,{.42,.80,.42},4.0,17,.07,7.,0.8,1.5},
+    {TEXT("fore"),TEXT("hand"),TEXT("fore"),.30,{-4.5,1.5,-4.5},{0,0,0},15.5,8.8,{-.62,.48,-.62},4.2,17,.09,6.6,0.8,1.5},
+    {TEXT("thorax"),nullptr,TEXT("thorax"),0,{16.,13.,-17.},{.1,.94,.33},16,11.5,{.38,.10,-.92},5.0,0,.30,4.4,0.5,0.},
+    {TEXT("thorax"),nullptr,TEXT("thorax"),0,{-13.,23.,-9.},{-.88,-.12,-.46},24,15,{-.12,.93,.34},4.8,6,.25,4.6,0.55,0.},
+    {TEXT("thorax"),nullptr,TEXT("thorax"),0,{-3.,13.5,16.5},{-.95,.26,-.14},27,14,{0,.30,.95},4.0,.5,.10,6.5,0,0.},
+    {TEXT("neck"),nullptr,TEXT("thorax"),0,{-2.,8.,17.},{.95,-.25,0.},17,9.5,{.05,.45,.89},3.2,.5,.15,5.8,0.2,0.},
+    {TEXT("lumbar"),nullptr,TEXT("lumbar"),0,{2.,7.,14.},{.96,0.,.26},24,9,{0,.22,.97},3.2,0,.15,5.8,0.4,0.},
+    {TEXT("hips"),nullptr,TEXT("hips"),0,{-8.,16.,-2.},{.35,.15,-.92},22,16,{-.72,.64,.26},5.4,2,.32,3.9,0.5,0.},
+    {TEXT("thigh"),TEXT("shank"),TEXT("thigh"),.50,{8.5,1.5,6.},{0,0,0},23,11.5,{.78,.28,.55},5.4,7,.19,4.4,0.7,2.},
+    {TEXT("thigh"),TEXT("shank"),TEXT("thigh"),.42,{-.5,9.5,2.},{0,0,0},18,10,{.10,.98,.12},4.6,9,.17,4.6,0.6,1.5},
+    {TEXT("thigh"),TEXT("shank"),TEXT("thigh"),.40,{-9.5,2.,-6.5},{0,0,0},16.5,10,{-.80,.30,-.52},5.6,7,.19,4.2,0.75,2.},
+    {TEXT("shank"),TEXT("foot"),TEXT("shank"),.40,{-5.5,.5,4.},{0,0,0},15.5,9.2,{-.76,.24,.60},4.4,7,.10,5.4,0.4,2.},
+    {TEXT("lumbar"),nullptr,TEXT("lumbar"),0,{10.,21.,-14.},{.94,0.,.30},20,15,{0,.96,-.28},1.6,4,.28,3.0,0,0.},
+    {TEXT("lumbar"),nullptr,TEXT("lumbar"),0,{15.,0.,-24.},{.93,0.,.36},27,20,{-.10,0,-.99},2.0,-1000,.28,2.4,0,0.}
 };
 static_assert(UE_ARRAY_COUNT(MuscleShapes)==PrimalMuscle::PerSide+1,"One shape for each muscle of one side, then the belly");
 }
@@ -192,8 +193,9 @@ void APrimalPawn::UpdateMuscles(double Dt)
         const FVector Push=(Turn.RotateVector(State.Out)*Swell+State.Sway*(Tissue?Belch:1.))*BodyScale;
         Axis/=Shape.Half;
         const FQuat Q=Turn.GetNormalized();
+        const double Root=FMath::Sqrt(BodyScale);
         const double Row[]={Centre.X,Centre.Y,Centre.Z,Shape.Edge, Axis.X,Axis.Y,Axis.Z,1./Shape.Radius,
-                            Push.X,Push.Y,Push.Z,BodyScale, Q.X,Q.Y,Q.Z,Q.W};
+                            Push.X,Push.Y,Push.Z,Shape.Firm, Q.X*Root,Q.Y*Root,Q.Z*Root,Q.W*Root};
         for (int I=0;I<4*Columns;++I) MuscleMap[M*4*Columns+I]=float(Row[I]);
     }
     ShowMuscles();

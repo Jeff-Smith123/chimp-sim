@@ -38,11 +38,11 @@ UMaterialExpressionCustom* MuscleField(UMaterial* M,bool Shading,bool Before=fal
     Pin("P",Node<UMaterialExpressionPreSkinnedPosition>(M,-3300,Y+130));
     if (Shading) Pin("N",Node<UMaterialExpressionVertexNormalWS>(M,-3300,Y+220));
     // The body is symmetrical, so only one side and the belly can be near.
-    FString Code=FString::Printf(TEXT("const int perSide=%d, start=%d; const float groove=%.4f, fade=%.4f;\n"),
-        PrimalMuscle::PerSide,Before?PrimalMuscle::Count:0,PrimalMuscle::Groove,PrimalMuscle::EdgeWidth);
+    FString Code=FString::Printf(TEXT("const int perSide=%d, start=%d; const float groove=%.4f, firmGroove=%.4f, fade=%.4f;\n"),
+        PrimalMuscle::PerSide,Before?PrimalMuscle::Count:0,PrimalMuscle::Groove,PrimalMuscle::FirmGroove,PrimalMuscle::EdgeWidth);
     Code+=TEXT(R"(
         float3 move=0., tilt=0.;
-        float hollow=0.;
+        float crown=0.;
         int first=P.y>=0. ? 0 : perSide;
         [loop] for (int i=0;i<=perSide;++i)
         {
@@ -54,21 +54,23 @@ UMaterialExpressionCustom* MuscleField(UMaterial* M,bool Shading,bool Before=fal
             float side=(i<perSide ? abs(P.y) : 1e6)-centre.w;
             if (axis.w<=0. || q>=1. || side<=0.) continue;
             float s=saturate(side/fade), mask=s*s*(3.-2.*s);
-            float e=1.-q*q, f=e*e*(1.-groove*q*q);
-            float3 push=Muscles.Load(int3(2,row,0)).xyz;
+            float4 push4=Muscles.Load(int3(2,row,0));
+            float3 push=push4.xyz;
+            float e=1.-q, h=1.-q*q, f=lerp(e*e*(1.-groove*q),h*h*(1.-firmGroove*q*q),push4.w);
             move+=push*(f*mask);
     )");
     if (Shading) Code+=TEXT(R"(
-            float slope=-2.*q*e*(2.*(1.-groove*q*q)+groove*e);
+            float slope=lerp(-e*(2.*(1.-groove*q)+groove*e),-2.*q*h*(2.*(1.-firmGroove*q*q)+firmGroove*h),push4.w);
             float3 g=(d*fat+axis.xyz*(along*(1.-fat/len)))*(2.*slope*mask);
             g.y+=(P.y>=0. ? 1. : -1.)*f*6.*s*(1.-s)/fade;
             float4 r=Muscles.Load(int3(3,row,0));
+            float scale=max(.1,dot(r,r));
+            r/=sqrt(scale);
             g+=2.*cross(r.xyz,cross(r.xyz,g)+r.w*g);
-            float scale=max(.1,Muscles.Load(int3(2,row,0)).w);
             tilt-=g*(dot(push,N)/scale);
-            hollow+=length(push)/scale*max(0.,-f)*mask;
+            crown+=length(push)/scale*max(0.,f)*mask;
     )");
-    Code+=Shading?TEXT("} return float4(tilt,hollow);"):TEXT("} return move;");
+    Code+=Shading?TEXT("} return float4(tilt,crown);"):TEXT("} return move;");
     Field->Code=Code;
     return Field;
 }
@@ -80,6 +82,11 @@ UMaterialExpression* MusclePush(UMaterial* M)
     Frame->PreviousFrame.Connect(0,MuscleField(M,false,true));
     return Frame;
 }
+
+// Under the trees nearly all light falls from above, and black hair shows form
+// mainly by its sheen. Hair stretched over a tense muscle shines, and the flank
+// that turns away from the sky and the viewer goes dark.
+#define MUSCLE_SHEEN TEXT("clamp((1.+.075*Muscle.w)*exp2(1.35*dot(Muscle.xyz,normalize(float3(0,0,1)+.6*Parameters.CameraVector))),.55,1.8)")
 
 UMaterialExpressionVertexInterpolator* MuscleLight(UMaterial* M)
 {

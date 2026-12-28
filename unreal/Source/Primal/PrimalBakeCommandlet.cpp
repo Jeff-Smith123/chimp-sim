@@ -516,12 +516,11 @@ UMaterial* GuardHair(bool Western=false)
             }
             return C;
         };
-        D->BaseColor.Connect(0,Fiber(-350,CMOT_Float3,
+        auto* Dye=Fiber(-350,CMOT_Float3,
             TEXT("float grey=saturate(floor(Coord.x)/15.); float3 dye=lerp(float3(.0165,.0142,.0131),float3(.17,.163,.147),grey*grey*grey); ")
             TEXT("float w=saturate(Damp*(.75+.54*Strand.g)); ")
-            TEXT("return dye*(.49+.85*Strand.g+.49*Strand.b)*(1.-.54*w);")));
+            TEXT("return dye*(.49+.85*Strand.g+.49*Strand.b)*(1.-.54*w)*") MUSCLE_SHEEN TEXT(";"));
         // Hairs lie on the muscles, so they catch the light with their slope.
-        // The furrow between two of them is a little darker.
         auto* Muscle=MuscleLight(M);
         auto Light=[Muscle](UMaterialExpressionCustom* C)
         {
@@ -529,20 +528,19 @@ UMaterial* GuardHair(bool Western=false)
             Pin.InputName=TEXT("Muscle");
             Pin.Input.Connect(0,Muscle);
         };
+        Light(Dye);
+        D->BaseColor.Connect(0,Dye);
         auto* Lie=Fiber(1100,CMOT_Float3,
             TEXT("return normalize(float3(0,0,1)+mul(Parameters.TangentToWorld,Muscle.xyz)*1.5);"),false);
         Light(Lie);
         D->Normal.Connect(0,Lie);
-        auto* Furrow=Fiber(1290,CMOT_Float1,TEXT("return saturate(1.-1.7*Muscle.w);"),false);
-        Light(Furrow);
-        D->AmbientOcclusion.Connect(0,Furrow);
         D->OpacityMask.Connect(0,Fiber(-80,CMOT_Float1,
             TEXT("return saturate(Strand.r*1.37-.014);"),false));
         auto* Rim=Fiber(180,CMOT_Float3,
             TEXT("float3 N=normalize(Parameters.TangentToWorld[2]+Muscle.xyz*1.5); float rim=1.-saturate(abs(dot(N,Parameters.CameraVector))); ")
             TEXT("float sky=saturate(.46+.54*N.z); float grey=floor(Coord.x)/15.; ")
             TEXT("float3 soil=float3(1.,.78,.58)*.0034*saturate(.25-N.z);")
-            TEXT("return max(1.,Daylight)*(soil+float3(.94,.969,1.)*(.0006+.009*grey*grey+.0014*sky+.009*rim*rim*sky))*(.31+.72*Strand.g+.46*Strand.b)*(1.-.55*Damp)*saturate(1.-1.7*Muscle.w);"));
+            TEXT("return max(1.,Daylight)*(soil+float3(.94,.969,1.)*(.0006+.009*grey*grey+.0014*sky+.009*rim*rim*sky))*(.31+.72*Strand.g+.46*Strand.b)*(1.-.55*Damp)*") MUSCLE_SHEEN TEXT(";"));
         Light(Rim);
         auto& Scale=Rim->Inputs.AddDefaulted_GetRef();
         Scale.InputName=TEXT("Daylight");
