@@ -8,7 +8,7 @@ from pathlib import Path
 import json, os, struct, zipfile
 import cv2
 import numpy as np
-import trees
+import critters, trees
 
 root=Path(__file__).resolve().parents[1]
 source=Path(os.environ.get('FOREST_ASSETS',root.parent/'ForestAssets'))
@@ -20,16 +20,22 @@ leaves=('ms_taro','ms_ginger','ms_palm','ms_leather','ms_silver','ms_climber')
 tau=2*np.pi
 
 
+def glb(raw):
+    size,=struct.unpack('<I',raw[12:16])
+    return json.loads(raw[20:20+size]),raw[28+size:]
+
+
+def picture(doc,raw,index=0):
+    view=doc['bufferViews'][doc['images'][index]['bufferView']]
+    return cv2.imdecode(np.frombuffer(raw,'u1',view['byteLength'],view.get('byteOffset',0)),1)
+
+
 def read(asset):
-    """(meshes, images): positions in metres, normals, UVs and triangles of
-    the most detailed version of each variant, and a reader for its maps."""
+    """The meshes of an asset and a reader for its maps."""
     path,=source.glob(files[asset])
     if path.suffix=='.glb':
-        raw=path.read_bytes()
-        size,=struct.unpack('<I',raw[12:16])
-        doc,raw=json.loads(raw[20:20+size]),raw[28+size:]
-        image=lambda _:cv2.imdecode(np.frombuffer(raw,'u1',doc['bufferViews'][doc['images'][0]['bufferView']]['byteLength'],
-                                                  doc['bufferViews'][doc['images'][0]['bufferView']].get('byteOffset',0)),1)
+        doc,raw=glb(path.read_bytes())
+        image=lambda _:picture(doc,raw)
     else:
         pack=zipfile.ZipFile(path)
         names=pack.namelist()
@@ -38,25 +44,42 @@ def read(asset):
         def image(suffix):
             name=next(n for n in names if n.endswith(suffix+'.png') and 'Billboard' not in n)
             return cv2.imdecode(np.frombuffer(pack.read(name),'u1'),-1)
+    return geometry(doc,raw),image
+
+
+def geometry(doc,raw):
+    """Positions in metres, UVs and triangles of the most detailed version of
+    each mesh. Animals come in the first pose of their animation."""
     def channel(index):
         a=doc['accessors'][index]
         v=doc['bufferViews'][a['bufferView']]
         kind=np.dtype({5121:'u1',5123:'<u2',5125:'<u4',5126:'<f4'}[a['componentType']])
-        n={'SCALAR':1,'VEC2':2,'VEC3':3,'VEC4':4}[a['type']]
+        n={'SCALAR':1,'VEC2':2,'VEC3':3,'VEC4':4,'MAT4':16}[a['type']]
         return np.ndarray((a['count'],n),kind,raw,v.get('byteOffset',0)+a.get('byteOffset',0),
                           (v.get('byteStride',kind.itemsize*n),kind.itemsize)).copy()
-    meshes=[]
-    def visit(index,frame):
+    for move in doc.get('animations',[])[:1]:
+        for part in move['channels']:
+            doc['nodes'][part['target']['node']][part['target']['path']]=channel(move['samplers'][part['sampler']]['output'])[0]
+    frames,meshes={},[]
+    def place(index,frame):
+        frames[index]=frame=frame@matrix(doc['nodes'][index])
+        for child in doc['nodes'][index].get('children',[]): place(child,frame)
+    for index in doc['scenes'][doc.get('scene',0)]['nodes']: place(index,np.eye(4))
+    for index,frame in frames.items():
         node=doc['nodes'][index]
-        frame=frame@matrix(node)
-        if 'mesh' in node and 'lod' not in node.get('extras',{}):
-            for part in doc['meshes'][node['mesh']]['primitives']:
-                a=part['attributes']
-                p=channel(a['POSITION'])@frame[:3,:3].T+frame[:3,3]
-                meshes.append((p,channel(a['TEXCOORD_0']),channel(part['indices']).reshape(-1,3).astype(np.uint32)))
-        for child in node.get('children',[]): visit(child,frame)
-    for index in doc['scenes'][doc.get('scene',0)]['nodes']: visit(index,np.eye(4))
-    return meshes,image
+        if 'mesh' not in node or 'lod' in node.get('extras',{}): continue
+        for part in doc['meshes'][node['mesh']]['primitives']:
+            a=part['attributes']
+            p=channel(a['POSITION'])
+            if 'skin' in node:
+                skin=doc['skins'][node['skin']]
+                rest=channel(skin['inverseBindMatrices']).reshape(-1,4,4).transpose(0,2,1)
+                bones=np.array([frames[j] for j in skin['joints']])@rest
+                bones=np.einsum('vj,vjab->vab',channel(a['WEIGHTS_0']),bones[channel(a['JOINTS_0'])])
+                p=np.einsum('vab,vb->va',bones[:,:3,:3],p)+bones[:,:3,3]
+            else: p=p@frame[:3,:3].T+frame[:3,3]
+            meshes.append((p,channel(a['TEXCOORD_0']),channel(part['indices']).reshape(-1,3).astype(np.uint32)))
+    return meshes
 
 
 def matrix(node):
@@ -276,3 +299,4 @@ def plant(Model,add,models,out,trunks,axes,bores,seed,spawn,floor_at,water,bank,
     near=lambda x,z:np.exp(-bank[tuple(np.clip((np.array([z,x])/1.5+128).astype(int),0,255))]/3.)
     dress(Model,add,models,trunks,axes,bores,rng,spawn,floor_at,water,plot)
     swap(models,Model,rng,spawn,near)
+    critters.animals(Model,add,models,out,trunks,rng,spawn,floor_at,water)

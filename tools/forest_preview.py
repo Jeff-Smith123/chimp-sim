@@ -24,7 +24,8 @@ barks = ('bark_platanus', 'eucalyptus_bark', 'chinese_hackberry_bark')
 reach = {'tuft': 24, 'grass': 24, 'shoot': 24, 'litter': 15, 'duff': 15, 'figfall': 40, 'fern_02': 42, 'nettle_plant': 34,
          'periwinkle_plant': 34, 'shrub_sorrel_01': 19, 'calathea_orbifolia_01_leaves': 44,
          'anthurium_botany_01_leaves': 44, 'shrub_01_leaves': 60, 'rock_moss_set_02': 85,
-         'ms_taro': 60, 'ms_ginger': 60, 'ms_palm': 75, 'ms_leather': 44, 'ms_silver': 50, 'ms_climber': 70, 'ms_mushroom': 15, 'ms_bracket': 34, 'dry_branches_medium_01': 22}
+         'ms_taro': 60, 'ms_ginger': 60, 'ms_palm': 75, 'ms_leather': 44, 'ms_silver': 50, 'ms_climber': 70, 'ms_mushroom': 15, 'ms_bracket': 34,
+         'ms_butterfly': 45, 'cc0_pieris': 26, 'cc0_frog': 18, 'cc0_spider': 18, 'cc0_web': 22, 'dry_branches_medium_01': 22}
 
 
 class Archive:

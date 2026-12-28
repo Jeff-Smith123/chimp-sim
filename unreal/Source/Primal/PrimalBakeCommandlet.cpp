@@ -45,6 +45,7 @@ UPrimalBakeCommandlet::UPrimalBakeCommandlet()
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionVertexColor.h"
+#include "Materials/MaterialExpressionTransformPosition.h"
 #include "Materials/MaterialExpressionTextureSample.h"
 #include "Materials/MaterialExpressionTextureObject.h"
 #include "Materials/MaterialExpressionTextureObjectParameter.h"
@@ -178,6 +179,7 @@ void AddContactFields(UMaterialParameterCollection* Fields)
 
 #include "ValleyMaterials.inl"
 #include "Airborne.inl"
+#include "Critters.inl"
 #include "CameraMaterials.inl"
 
 UMaterial* Material(FString Name,float Rough,bool Skin=false,bool Plant=false,bool River=false,UMaterialParameterCollection* Fields=nullptr)
@@ -325,6 +327,12 @@ UStaticMesh* Mesh(FReader& R,FString Name,UMaterial* M,bool Plant=false,bool Riv
         Nanite.ShapePreservation=ENaniteShapePreservation::Voxelize;
         Nanite.PositionPrecision=4;
         Nanite.FallbackRelativeError=.2f;
+    }
+    if (Name.StartsWith(TEXT("ms_butterfly")) || Name.StartsWith(TEXT("cc0_pieris")))
+    {
+        // They circle around the place they are drawn for.
+        S->SetPositiveBoundsExtension(FVector(170,170,160));
+        S->SetNegativeBoundsExtension(FVector(170,170,70));
     }
     const bool GroveLeaf=IsGroveLeaf(Name);
     if (GroveLeaf)
@@ -1142,6 +1150,8 @@ void Populate(UWorld* World)
         if (!IsMissing(Key)) Scans.Add(Key,ValleyMaterial(Key,Forest->Interaction));
     for (const TCHAR* Key:LeafNames)
         if (!IsMissing(Key)) Scans.Add(Key,ValleyMaterial(Key,Forest->Interaction));
+    for (const TCHAR* Key:CritterNames)
+        if (!IsMissing(Key)) Scans.Add(Key,CritterMaterial(Key,Forest->Interaction));
     for (const TCHAR* Key:FigNames)
         Scans.Add(Key,ValleyMaterial(Key,Forest->Interaction));
     TMap<FString,UMaterial*> Slender;
@@ -1186,16 +1196,17 @@ void Populate(UWorld* World)
         if (Scan) Surface=Scan;
         const bool PlantScan=IsLeafScan(Kind);
         const bool Woody=IsTree(Kind), GroveLeaf=IsGroveLeaf(Kind);
-        const bool Solid=Wood || (Scan && !PlantScan) || Ridge || GroveLeaf;
+        const bool Critter=IsCritter(Kind), Winged=Kind==TEXT("ms_butterfly") || Kind==TEXT("cc0_pieris"), Web=Kind==TEXT("cc0_web");
+        const bool Solid=Wood || (Scan && !PlantScan && !Winged && !Web) || Ridge || GroveLeaf;
         const int Profile=Kind==TEXT("trunk")?Forest->Boles.AddDefaulted():INDEX_NONE;
         auto* S=Mesh(R,Label,Surface,true,false,Solid,Profile==INDEX_NONE?nullptr:&Forest->Boles[Profile]);
         auto* C=NewObject<UHierarchicalInstancedStaticMeshComponent>(Forest,*Label,RF_Transactional);
         C->InstancingRandomSeed=Forest->Seed+I*7919;
         bool Tall=Kind==TEXT("trunk") || Kind==TEXT("limb");
         bool Fine=Surface==Undergrowth || Surface==Litter;
-        C->SetCastShadow(!Fine && !Ridge);
+        C->SetCastShadow(!Fine && !Ridge && !Web);
         const bool Blade=Kind==TEXT("figleaf");
-        C->bAffectDistanceFieldLighting=Solid && !Blade && !GroveLeaf && !(Woody && Kind.EndsWith(TEXT("_branch"))) && Kind!=TEXT("figfall") &&
+        C->bAffectDistanceFieldLighting=Solid && !Critter && !Blade && !GroveLeaf && !(Woody && Kind.EndsWith(TEXT("_branch"))) && Kind!=TEXT("figfall") &&
             Kind!=TEXT("figform") && Kind!=TEXT("figtwig");
         if (Surface==Foliage || Surface==Undergrowth || PlantScan || Blade)
         {
@@ -1463,6 +1474,7 @@ int32 UPrimalBakeCommandlet::Main(const FString& Params)
             if (PrimalBake::IsTree(Key)) PrimalBake::ValleyMaterial(Key,Fields,true);
         }
         for (const TCHAR* Key:PrimalBake::LeafNames) if (!PrimalBake::IsMissing(Key)) PrimalBake::ValleyMaterial(Key,Fields);
+        for (const TCHAR* Key:PrimalBake::CritterNames) if (!PrimalBake::IsMissing(Key)) PrimalBake::CritterMaterial(Key,Fields);
         for (const TCHAR* Key:PrimalBake::FigNames) PrimalBake::ValleyMaterial(Key,Fields);
         PrimalBake::AirMaterial(false);
         PrimalBake::AirMaterial(true);

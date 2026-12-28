@@ -20,11 +20,21 @@ constexpr const TCHAR* BarkNames[]={
 constexpr const TCHAR* FigNames[]={
     TEXT("figleaf"),TEXT("figfall"),TEXT("figform"),TEXT("figwood"),TEXT("figtwig")
 };
+// Small animals of tools/critters.py, with the materials in Critters.inl.
+constexpr const TCHAR* CritterNames[]={
+    TEXT("ms_butterfly"),TEXT("cc0_pieris"),TEXT("cc0_frog"),TEXT("cc0_spider"),TEXT("cc0_web")
+};
+bool IsCritter(const FString& Name)
+{
+    for (auto* Critter:CritterNames) if (Name.StartsWith(Critter)) return true;
+    return false;
+}
 // The downloaded models of tools/found.py. Not everybody has the files.
 bool IsFound(const FString& Name) { return Name.StartsWith(TEXT("ms_")) || Name.StartsWith(TEXT("bayfig_")); }
 bool IsMissing(const FString& Name)
 {
-    return IsFound(Name) && !FPaths::FileExists(FPaths::ProjectDir()/TEXT("Intermediate/Valley")/(Name+TEXT("_nor_dx.png")));
+    const FString File=FPaths::ProjectDir()/TEXT("Intermediate/Valley")/Name;
+    return (IsFound(Name) || IsCritter(Name)) && !FPaths::FileExists(File+TEXT("_leaf.png")) && !FPaths::FileExists(File+TEXT("_diff.png"));
 }
 bool IsLeafScan(const FString& Name)
 {
@@ -63,6 +73,7 @@ float PlantReach(const FString& Name)
         {TEXT("calathea_orbifolia_01_leaves"),4400.f},{TEXT("anthurium_botany_01_leaves"),4400.f},{TEXT("shrub_01_leaves"),6000.f},
         {TEXT("ms_taro"),6000.f},{TEXT("ms_ginger"),6000.f},{TEXT("ms_palm"),7500.f},{TEXT("ms_leather"),4400.f},{TEXT("ms_silver"),5000.f},
         {TEXT("ms_climber"),7000.f},{TEXT("ms_mushroom"),1500.f},{TEXT("ms_bracket"),3400.f},
+        {TEXT("ms_butterfly"),4500.f},{TEXT("cc0_pieris"),2600.f},{TEXT("cc0_frog"),1800.f},{TEXT("cc0_spider"),1800.f},{TEXT("cc0_web"),2200.f},
         {TEXT("bayfig_2"),18000.f},{TEXT("bayfig_3"),18000.f},{TEXT("bayfig_6"),18000.f}};
     for (const auto& Kind:Kinds) if (Name.Equals(Kind.Key,ESearchCase::CaseSensitive)) return Kind.Value;
     return 0.f;
@@ -70,7 +81,7 @@ float PlantReach(const FString& Name)
 
 UTexture2D* ValleyTexture(FString Name,bool Normal=false)
 {
-    const bool LeafScan=IsLeafScan(Name);
+    const bool LeafScan=IsLeafScan(Name) || IsCritter(Name);
     bool BarkMap=false;
     for (auto* Bark:BarkNames) BarkMap|=Name==Bark;
     const bool Shore=Name==TEXT("Waterline") || Name==TEXT("Land");
@@ -111,7 +122,7 @@ UTexture2D* ValleyTexture(FString Name,bool Normal=false)
         T->AddressX=TA_Clamp;
         T->AddressY=TA_Clamp;
     }
-    if (LeafScan && !Normal)
+    if (LeafScan && !Normal && Name!=TEXT("cc0_web"))
     {
         // Keep the fine leaflets visible in distant crowns as mips average
         // out the tiny gaps between them. Only the mask is rescaled.
