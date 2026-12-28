@@ -325,7 +325,7 @@ void APrimalPawn::Animate(double Dt,double Travel)
     FVector Hips=Tilt.RotateVector(FVector(Bind[Pelvis].X+Run*(2+2*Gather)+.72*Transfer+.38*Shift,Sway,Height));
     // Rest the rump on the soil behind the heels.
     const FVector SeatAt(Bind[Pelvis].X-13.+.8*Shift,.5*Shift,(ChimpIndex==0?24.:23.)+.4*Breath);
-    Hips=FMath::Lerp(Hips+FVector(Ground*(3.*Surge)+9.*Tall,0,-6.*Tall-5.*Wading*Ground),Tilt.RotateVector(SeatAt),Seat);
+    Hips=FMath::Lerp(Hips+FVector(Ground*(3.*Surge)+9.*Tall,0,(ChimpIndex==2?0.:-6.)*Tall-5.*Wading*Ground),Tilt.RotateVector(SeatAt),Seat);
     const FVector Perch=Mode==EPrimalMotion::Rock?FVector(-22,0,52):FVector(-7,0,61);
     Hips=FMath::Lerp(Hips,Perch+FVector(3.5*Pull-5.*Descend-9.*ClimbPower*(1.-.7*Descend)*(Tree>=0?1.:0.)-14.*Slide-13.*Coil-15.*Perched+.45*Jolt,12.5*Brace+4.*Search+Perched*(2.6*FMath::Sin(Clock*.8)+7.*FreeArm),
         -6.*ClimbAxis.X*Pull+(.62+.5*Perched)*Breath-6.*Perched-Descend*(3.+5.*FMath::Sin(4*PI*(ClimbPhase+.06)))-7.*Slide-10.*Coil+Slide*.8*FMath::Sin(Clock*47.)+Jolt),C);
