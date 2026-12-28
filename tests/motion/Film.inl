@@ -33,7 +33,7 @@ struct FScreen
 static void Draw(FScreen& S,APrimalPawn* P,const std::string& View)
 {
     const FVector Fwd=FRotator(0,P->Heading,0).Vector(),Right=FVector::UpVector^Fwd;
-    const double K=P->BodyScale; const FVector Aim=P->Pos+FVector(0,0,52*K);
+    const double K=P->BodyScale; const FVector Aim=P->Pos+FVector(0,0,(52+38*P->Upright)*K);
     // A fixed compass direction shows turns. The others follow the animal.
     S.Look(Aim+(View=="front"?Fwd*330+FVector(0,0,35):View=="back"?Fwd*-330+FVector(0,0,60):
         View=="fixed"?FVector(-60,340,70):View=="feet"?Right*190+FVector(0,0,-20):Right*340+FVector(0,0,15))*K,
@@ -69,7 +69,7 @@ static const std::map<std::string,std::vector<FBeat>>& Scenes()
 {
     const FVector O(0,0,0),W(1,0,0),D(0,1,0);
     static const std::map<std::string,std::vector<FBeat>> All={
-        {"idle",{{1500,O,0,0},{60,W,0,0},{60,O,0,0}}}, {"walk",{{40,O,0,0},{200,W,0,0},{100,O,0,0}}},
+        {"look",{{30,W,0,0},{420,O,0,0},{60,W,0,0}}}, {"idle",{{1500,O,0,0},{60,W,0,0},{60,O,0,0}}}, {"walk",{{40,O,0,0},{200,W,0,0},{100,O,0,0}}},
         {"stroll",{{20,O,0,0},{300,W*.4,0,0},{60,O,0,0}}}, {"canter",{{20,O,0,0},{40,W,0,0},{220,W*.2,1,0},{60,O,0,0}}},
         {"paces",{{20,O,0,0},{150,W*.4,0,0},{120,W,0,0},{120,W*.2,1,0},{150,W,1,0},{80,W*.2,1,0},{100,W,0,0},{100,W*.35,0,0},{60,O,0,0}}},
         {"steps",{{40,O,0,0},{12,W,0,0},{50,O,0,0},{25,W,0,0},{50,O,0,0},{8,D,0,0},{60,O,0,0}}},
@@ -89,7 +89,7 @@ static void Play(APrimalPawn* P,const std::string& Scene,const std::function<voi
     if (Scene=="drop"){ P->Pos.Z+=350; P->Mode=EPrimalMotion::Fall; }
     int F=0;
     for (auto& B:Scenes().at(Scene)) for (int I=0;I<B.N;++I)
-    { P->Advance(1./60,B.Stick,B.Run,B.Jump&&I==0); P->Camera(1./60); Each(F++); }
+    { P->Curious|=Scene=="look"; P->Advance(1./60,B.Stick,B.Run,B.Jump&&I==0); P->Camera(1./60); Each(F++); }
 }
 static int Film(APrimalPawn* P,const std::string& Scene,const std::string& View)
 {

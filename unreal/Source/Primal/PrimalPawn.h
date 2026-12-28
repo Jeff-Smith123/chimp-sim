@@ -217,6 +217,7 @@ private:
     void PlantAll();
     void TouchDown();
     FStep StepLimb(int I,double Dt,const FStride& Gait,FVector Track,double Pace,bool Seated);
+    void HangingHand(int I,double Tall,FVector& Pad,FQuat& Grip);
     void SeatedHand(int I,double Seat,FVector& Pad,FQuat& Grip);
     FVector AirLimb(int I,double Dt);
     FVector LiftFrom[4], Bound[4], Shown[4], AirPad[4];
@@ -225,7 +226,8 @@ private:
     // Body response: acceleration, turning in rad/s and the give of the limbs.
     double Surge=0, LastAlong=0, TurnRate=0, LastHeading=0, Dip=0, DipSpeed=0, AirTime=0, AirLift=0, AirPitch=0;
     // A quiet moment, in seconds, and the resting behaviours it leads to.
-    double Still=0, Sit=0, Scratch=0, ChestScratch=0, Yawn=0;
+    double Still=0, Sit=0, Scratch=0, ChestScratch=0, Yawn=0, Upright=0;
+    bool Curious=false;
     // How far a canter has opened into a gallop, which side leads it, and
     // the slant of the body while walking, which passes one foot inside the
     // hands and the other outside.

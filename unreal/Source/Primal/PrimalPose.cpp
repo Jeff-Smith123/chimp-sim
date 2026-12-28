@@ -239,6 +239,7 @@ void APrimalPawn::Animate(double Dt,double Travel)
     double Drop=Dip+(1-Energy)*4.6;
     // Sitting down starts slowly and ends softly.
     const double Seat=FMath::SmoothStep(0.,1.,Sit);
+    const double Tall=FMath::SmoothStep(0.,1.,Upright);
     const double Stance=FMath::SmoothStep(12.,110.,S);
     // As momentum falls, bring the next contact closer before swinging
     // back to the standing tracks. Do not extend the last stride at a stop.
@@ -313,7 +314,7 @@ void APrimalPawn::Animate(double Dt,double Travel)
     FQuat Torso=FQuat(FVector::ForwardVector,SideLean)*Tilt*Bend((-BankPitch+.075*Pull+.036*Descend+.10*Perched-.012*Jolt)*C+
         SwimBlend*(FMath::Lerp(-.66,-.20,SwimDrive)-.10*SwimDrive*FMath::Sin(2*PI*Phase))+AirPitch+PitchCycle+
         // Rear up out of a start, sit back into a stop and nod into a landing.
-        Ground*(-.075*FMath::Max(0.,Surge)+.20*FMath::Min(0.,Surge)+.011*Dip)-1.02*Seat);
+        Ground*(-.075*FMath::Max(0.,Surge)+.20*FMath::Min(0.,Surge)+.011*Dip)-1.02*Seat-.80*Tall);
     double Bob=(.9-1.6*FMath::Cos(2*ArmPhase))*Walk+Run*((ChimpIndex==2?3.8:6.4)*LaunchWave-4.)
         -Ground*(5.5*FMath::Max(0.,-Surge)+2.2*FMath::Max(0.,Surge));
     double Sway=Walk*(3.9*FMath::Sin(ArmPhase-.36)+.8*Wave)+Run*1.65*Wave+Shift;
@@ -324,7 +325,7 @@ void APrimalPawn::Animate(double Dt,double Travel)
     FVector Hips=Tilt.RotateVector(FVector(Bind[Pelvis].X+Run*(2+2*Gather)+.72*Transfer+.38*Shift,Sway,Height));
     // Rest the rump on the soil behind the heels.
     const FVector SeatAt(Bind[Pelvis].X-13.+.8*Shift,.5*Shift,(ChimpIndex==0?24.:23.)+.4*Breath);
-    Hips=FMath::Lerp(Hips+FVector(Ground*(3.*Surge),0,0),Tilt.RotateVector(SeatAt),Seat);
+    Hips=FMath::Lerp(Hips+FVector(Ground*(3.*Surge)+9.*Tall,0,-2.*Tall),Tilt.RotateVector(SeatAt),Seat);
     const FVector Perch=Mode==EPrimalMotion::Rock?FVector(-22,0,52):FVector(-7,0,61);
     Hips=FMath::Lerp(Hips,Perch+FVector(3.5*Pull-5.*Descend-9.*ClimbPower*(1.-.7*Descend)*(Tree>=0?1.:0.)-14.*Slide-15.*Perched+.45*Jolt,12.5*Brace+4.*Search+Perched*(2.6*FMath::Sin(Clock*.8)+7.*FreeArm),
         -6.*ClimbAxis.X*Pull+(.62+.5*Perched)*Breath-6.*Perched-3.*Descend-7.*Slide+Slide*.8*FMath::Sin(Clock*47.)+Jolt),C);
@@ -363,7 +364,7 @@ void APrimalPawn::Animate(double Dt,double Travel)
     // Lift the neck and point the muzzle forwards to breathe during the
     // stroke. The juvenile has a shorter neck and a more projecting nose.
     const double SurfaceLook=(SwimBlend+.83*Wade)*(ChimpIndex==2?.26:.13);
-    Child(Index(TEXT("neck")),Twist(.42*Look)*Bend(Lean*.56-.56*Seat-.85*C+.6*Nod+.27*Stroll-SurfaceLook-.40*SwimBlend+
+    Child(Index(TEXT("neck")),Twist(.42*Look)*Bend(Lean*.56-.56*Seat-.42*Tall-.85*C+.6*Nod+.27*Stroll-SurfaceLook-.40*SwimBlend+
         (Native?-.245*Ground+.117*Walk+.14*Run:.28*Ground+.55*Walk+.38*Run)-.32*PitchCycle));
     FQuat Gaze=Twist(Look)*Bend(Lean*.29+C*(-.37+.74*Descend+.026*Pull)+Drop*.0065+Nod-.27*Yawn+.24*Stroll-.79*SurfaceLook-.14*SwimBlend+
         (Native?-.08*Ground+.09*Walk+.06*Run:.16*Ground+.24*Walk+.12*Run)-.28*PitchCycle);
@@ -459,9 +460,10 @@ void APrimalPawn::Animate(double Dt,double Travel)
             {
                 const double Rock=.21*RollOff[I]-.22*Touching[I];
                 Grip=Tilt*Bend(Rock)*Twist(-Side*(Native?.18+.16*LiftArc:1.15))*Bend(.38*LiftArc);
-                if (Seat>0.)
+                if (Seat>0. || Tall>0.)
                 {
-                    SeatedHand(I,Seat,Goal,Grip);
+                    if (Tall>0.) HangingHand(I,Tall,Goal,Grip);
+                    if (Seat>0.) SeatedHand(I,Seat,Goal,Grip);
                     // The hand is off the ground. It steps down from here.
                     Planted[I]=false;
                     Early[I]=true;
@@ -492,7 +494,7 @@ void APrimalPawn::Animate(double Dt,double Travel)
         FVector Wrist=Goal-Grip.RotateVector(Pad);
         BlendEnds(I,Wrist,Grip);
         Limbs[I]={A,B,End,Wrist,Grip,ToeRoll};
-        if (OnGround && !(Front && Seat>0.))
+        if (OnGround && !(Front && (Seat>0. || Tall>0.)))
         {
             // Lower the whole body once for the most extended supporting
             // limb. Keep a little flexion in reserve on uneven terrain.

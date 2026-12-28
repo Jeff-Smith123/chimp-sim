@@ -30,8 +30,9 @@ void APrimalPawn::ResetPlayer()
     ResetCoat();
     for (bool& P:Planted) P=false;
     WasGrounded=false;
-    Surge=LastAlong=TurnRate=LastHeading=Dip=DipSpeed=AirTime=AirLift=AirPitch=Still=Sit=Scratch=ChestScratch=Yawn=Extended=LeadSide=Slant=0;
+    Surge=LastAlong=TurnRate=LastHeading=Dip=DipSpeed=AirTime=AirLift=AirPitch=Still=Sit=Scratch=ChestScratch=Yawn=Upright=Extended=LeadSide=Slant=0;
     SlantGoal=1;
+    Curious=false;
     StepCount=0;
     Advance(1./60,FVector::ZeroVector,false,false);
     Camera(1);

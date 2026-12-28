@@ -1494,13 +1494,15 @@ void APrimalPawn::CaptureReview()
             RestInReview=true;
         }
         const bool Out=F>=45 && F<375, Back=F>=435 && F<585;
+        // Always stand up for a look round before sitting, for the camera.
+        if (F>640) Curious=true;
         const FVector Stick=Out?FVector::ForwardVector*(F<165?.4:F<255?1.:.2):Back?-FVector::ForwardVector:FVector::ZeroVector;
         if (F>=0) Advance(1./60,Stick,(Out && F>=255) || (Back && F>=450),F==525);
         Camera(1./60);
         const bool FrontView=FParse::Param(FCommandLine::Get(),TEXT("FrontView"));
         // Close enough to stay inside the line of trunks beside the path.
-        FVector At=Pos+(FrontView?FVector(330,60,70):FVector(20,235,60))*BodyScale;
-        FVector Target=Pos+FVector(0,0,50)*BodyScale;
+        FVector At=Pos+(FrontView?FVector(330,60,70):FVector(20,235,60))*(1.+.3*Upright)*BodyScale;
+        FVector Target=Pos+FVector(0,0,50+38*Upright)*BodyScale;
         if (Airborne())
         {
             // Hold the height so that the jump reads against the ground.

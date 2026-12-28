@@ -65,6 +65,10 @@ void APrimalPawn::GroundState(double Dt,bool OnGround)
     const double Patience=ChimpIndex==2?4.5:6.5;
     const double Wanted=Still>Patience && Seat?1.:0.;
     Sit=FMath::Clamp(Sit+Dt*(Wanted>0.?.85:-1.9),0.,1.);
+    // Now and then rise onto two legs first, for a look over the plants.
+    if (Still<=0.) Curious=Chance(StepCount*3+ChimpIndex)<.45;
+    const double Tall=Curious && Seat && Still>.22*Patience && Still<.74*Patience?1.:0.;
+    Upright=FMath::Clamp(Upright+Dt*(Tall>0.?1.5:Quiet?-1.3:-2.6),0.,1.);
     // Once seated, scratch the other arm now and then.
     const double Seated=FMath::Max(0.,Still-Patience-2.4);
     const double Beat=FMath::Fmod(Seated,9.5);
@@ -278,6 +282,25 @@ void APrimalPawn::TouchDown()
         Early[I]=!Running;
         Overreach[I]=0.;
     }
+}
+
+// Standing on two legs, the arms hang from the shoulders with loose hands.
+void APrimalPawn::HangingHand(int I,double Tall,FVector& Pad,FQuat& Grip)
+{
+    const bool Left=I==0;
+    const double Side=Left?1.:-1.;
+    const int A=Id.FindChecked(Left?TEXT("upperL"):TEXT("upperR"));
+    const int B=Id.FindChecked(Left?TEXT("foreL"):TEXT("foreR"));
+    const int End=Id.FindChecked(Left?TEXT("handL"):TEXT("handR"));
+    const int Parent=Valley->Chimp->GetRefSkeleton().GetParentIndex(A);
+    const FVector Shoulder=Pose[Parent].TransformPosition(Bind[A]-Bind[Parent]);
+    const double Length=(Bind[B]-Bind[A]).Size()+(Bind[End]-Bind[B]).Size();
+    const double Swinging=2.*FMath::Sin(Clock*1.3+Side);
+    const FVector Wrist=Shoulder+FVector(13.+Swinging,Side*5.,-.955*Length);
+    const FQuat Hang=Twist(-Side*.55)*Bend(.32);
+    const double Take=FMath::SmoothStep(.12,.9,Tall);
+    Grip=FQuat::Slerp(Grip,Hang,Take);
+    Pad=FMath::Lerp(Pad,Wrist+Hang.RotateVector(ContactPoint(I,true)),Take);
 }
 
 // One hand rests on the knee and the other on the soil, until it is time
