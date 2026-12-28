@@ -271,14 +271,15 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
         auto* C=Coords(TEXT("return UV*.59;"));
         auto* Factor=Code(-1040,1860,
             TEXT("float2 u=Point.xy*.01; float n=sin(u.x*.91+sin(u.y*1.4))+sin(u.y*1.87+sin(u.x*2.4))+sin(dot(u,float2(.27,.51)))*1.3; ")
-            TEXT("float f=smoothstep(-1.22,1.32,n+.85*(Detail.g-Detail.r)+.33*sin(u.x*6.8+u.y*3.7)); return float3(f,smoothstep(.20,1.,Tint.r+.12*n),Tint.g);"));
+            TEXT("float f=smoothstep(-2.3,.5,n+.85*(Detail.g-Detail.r)+.33*sin(u.x*6.8+u.y*3.7)); return float3(f,smoothstep(.20,1.,Tint.r+.12*n),Tint.g);"));
         Input(Factor,"Point",Point);
         Input(Factor,"Tint",Tint);
         auto* Mud=Map(TEXT("brown_mud_leaves_01"),A);
         Input(Factor,"Detail",Mud);
         Input(Color,"Mixes",Factor);
         Input(Color,"Mud",Mud);
-        Input(Color,"Contacts",Map(TEXT("Contacts"),Coords(TEXT("return float2(-UV.y,UV.x)/384.+.5;"))));
+        auto* Contacts=Map(TEXT("Contacts"),Coords(TEXT("return float2(-UV.y,UV.x)/384.+.5;")));
+        Input(Color,"Contacts",Contacts);
         auto* Curl=Coords(TEXT("return float2(UV.x*.466-UV.y*.23,UV.y*.466+UV.x*.23);"));
         auto* Dry=Map(TEXT("dry_decay_leaves"),Curl);
         auto* Litter=Map(TEXT("forest_leaves_03"),B);
@@ -299,6 +300,45 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
         auto* Trail=Map(TEXT("FigFloor"),Plot);
         Input(Pool,"Path",Trail);
         Input(Color,"Pool",Pool);
+        // Single fallen leaves, painted on the floor one by one from the same
+        // scans as the loose ones. Four turned grids hold at most one leaf in
+        // each cell, so no pattern shows and none is cut off. Returns the
+        // colour of the leaves, and how much of the floor below still shows
+        // through them and their shade.
+        auto* Scans=Node<UMaterialExpressionTextureObject>(M,-1300,2500);
+        Scans->Texture=ValleyTexture(TEXT("Botany"));
+        Scans->SamplerType=SAMPLERTYPE_Color;
+        auto* Leaf=Code(-710,2500,
+            TEXT("float3 ray=Point.xyz-Eye.xyz;float away=length(ray);float2 u=Point.xy*.01;")
+            TEXT("float thick=sin(u.x*.83+1.9*sin(u.y*.61))+sin(u.y*.97-u.x*.44+1.1*sin(u.x*.37));")
+            TEXT("float keep=saturate(.72+.18*thick+.4*(1.-Contacts.r))*(1.-.85*Mixes.y)*(1.-.8*Path.r);")
+            TEXT("float fade=smoothstep(2200.,4200.,away);float3 add=0.;float left=1.;")
+            TEXT("[branch] if(fade<1.){")
+            // About the width of a pixel on the floor, in cm.
+            TEXT("float foot=away*.0008/sqrt(max(.12,abs(ray.z)/max(away,1.)));")
+            TEXT("const float cell[4]={16.,13.2,10.6,8.8};const float kind[8]={4.,5.,8.,7.,12.,13.,13.,5.};")
+            TEXT("[unroll] for(int k=0;k<4;++k){float a=.6+k*1.13;float2 g=float2(Point.x*cos(a)-Point.y*sin(a),Point.x*sin(a)+Point.y*cos(a))/cell[k];float2 id=floor(g);")
+            TEXT("float2 q=id+float2(k*17.,0.);float3 h=frac(sin(float3(dot(q,float2(127.1,311.7)),dot(q,float2(269.5,183.3)),dot(q,float2(419.2,371.9))))*43758.547);")
+            TEXT("float3 j=frac(h.zxy*7.31+h*3.17);float on=step(j.x,keep);")
+            TEXT("float2 d=(g-id-.5-(h.yz-.5)*.16)*cell[k];float size=cell[k]*(.60+.32*j.y);float slim=.38+.30*j.z;")
+            TEXT("float2 turn=float2(cos(h.x*6.2832),sin(h.x*6.2832));float t=dot(d,turn)/size;float w=(d.y*turn.x-d.x*turn.y)/(size*slim);")
+            // Shade under and beside the leaf, away from the light.
+            TEXT("float shade=1.-.55*on*(1.-smoothstep(.62,1.22,2.*length(float2(w*.92-.06,t+.06))));")
+            TEXT("float tile=kind[min(int(frac(h.x*5.7+j.y)*8.),7)];float2 at=clamp(float2(.5+w,.5-t),.02,.98);")
+            TEXT("float4 blade=Texture2DSampleLevel(Scan,GetMaterialSharedSampler(ScanSampler,View.MaterialTextureBilinearWrapedSampler),(at+float2(fmod(tile,4.),floor(tile*.25)))*.25,clamp(log2(max(foot*512./size,1.)),0.,5.));")
+            TEXT("float cover=on*smoothstep(.30,.62,blade.a)*step(max(abs(t),abs(w)),.49);")
+            TEXT("float3 hue=j.y>.93?float3(.93,1.16,.70):lerp(float3(1.,.97,.86),float3(.90,.82,.74),j.z);")
+            TEXT("float3 c=blade.g*(.36+.74*h.y*h.y)*hue*float3(.96,.65,.39)*(1.+1.5*w*(h.y-.5)+.5*t*(h.z-.5));")
+            TEXT("left*=shade*(1.-cover);add=add*shade*(1.-cover)+c*cover;}}")
+            // Their mean, for where they are smaller than a pixel.
+            TEXT("return lerp(float4(add,left),float4(float3(.0498,.0327,.0168)*keep,1.-.655*keep),fade);"),CMOT_Float4);
+        Input(Leaf,"Point",Point);
+        Input(Leaf,"Eye",Node<UMaterialExpressionCameraPositionWS>(M,-1300,2660));
+        Input(Leaf,"Scan",Scans);
+        Input(Leaf,"Contacts",Contacts);
+        Input(Leaf,"Mixes",Factor);
+        Input(Leaf,"Path",Trail);
+        Input(Color,"Leaf",Leaf);
         auto* Track=Coords(TEXT("return UV*.47;"));
         auto* Soil=Map(TEXT("red_dirt_mud_01"),Track);
         Input(Color,"Path",Trail);
@@ -321,14 +361,16 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
             TEXT("base*=(1.-saturate(Press.r*(.51+.30*Press.b)))*(1.-.58*Press.g);")
             TEXT("base=lerp(dot(base,float3(.33,.45,.22)).xxx,base,.62)*float3(.60,.57,.53);")
             TEXT("base*=lerp(1.,2.*Crumb.g/(Crumb.g+Clay.g+.02),.62);")
+            TEXT("base=base*Leaf.a*lerp(.8,1.,Path.r)+Leaf.rgb;")
             TEXT("return base*shade*Tint.b*Contacts.r*lerp(1.,.57,Wet)*(1.-.45*Pool.z);");
         auto* Normal=Code(-320,400,
             TEXT("float3 old=float3(B.x*.927-B.y*.375,B.x*.375+B.y*.927,B.z);")
             TEXT("float3 dry=float3(D.x*.897+D.y*.443,D.y*.897-D.x*.443,D.z);")
             TEXT("float3 under=lerp(lerp(A,lerp(old,dry,Deposit),max(W.x,Path.b*.78)),C,W.y);")
-            TEXT("float3 n=lerp(under*float3(1,1,.89),Clay*float3(1.05,1.05,1),Path.r);n.xy+=float2(Fine.x*.949+Fine.y*.316,Fine.y*.949-Fine.x*.316)*lerp(.6,1.05,Path.r);")
+            TEXT("float3 n=lerp(under*float3(1,1,.89),Clay*float3(1.05,1.05,1),Path.r);n.xy+=float2(Fine.x*.949+Fine.y*.316,Fine.y*.949-Fine.x*.316)*lerp(.6,1.05,Path.r);n.xy*=lerp(.35,1.,Leaf.a);")
             TEXT("return normalize(lerp(n,float3(Pool.xy,1.),Pool.z));"));
         Input(Normal,"Pool",Pool);
+        Input(Normal,"Leaf",Leaf);
         Input(Normal,"Path",Trail);
         Input(Normal,"Fine",Map(TEXT("red_dirt_mud_01"),Close,true));
         Input(Normal,"Clay",Map(TEXT("red_dirt_mud_01"),Track,true));
@@ -340,8 +382,9 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
         Input(Normal,"C",Map(TEXT("river_small_rocks"),C,true));
         D->Normal.Connect(0,Normal);
         D->Roughness.UseConstant=false;
-        auto* R=Code(-330,100,TEXT("float dry=.51+.16*W.x+.15*saturate(Soil.r*4.)-.10*W.y;float mud=smoothstep(.08,.42,Path.g+.35*Path.r-.7*Soil.r);return lerp(lerp(lerp(dry,.66,Path.r),.26+.18*Soil.r,max(Wet,mud*.62)),.055,Pool.z);"),CMOT_Float1);
+        auto* R=Code(-330,100,TEXT("float dry=lerp(.60,.51+.16*W.x+.15*saturate(Soil.r*4.)-.10*W.y,Leaf.a);float mud=smoothstep(.08,.42,Path.g+.35*Path.r-.7*Soil.r);return lerp(lerp(lerp(dry,.66,Path.r),.26+.18*Soil.r,max(Wet,mud*.62)),.055,Pool.z);"),CMOT_Float1);
         Input(R,"Pool",Pool);
+        Input(R,"Leaf",Leaf);
         Input(R,"Path",Trail);
         Input(R,"Wet",Wet);
         Input(R,"W",Factor);

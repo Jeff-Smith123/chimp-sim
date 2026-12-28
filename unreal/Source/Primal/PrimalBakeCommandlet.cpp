@@ -43,6 +43,7 @@ UPrimalBakeCommandlet::UPrimalBakeCommandlet()
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionVertexColor.h"
 #include "Materials/MaterialExpressionTextureSample.h"
+#include "Materials/MaterialExpressionTextureObject.h"
 #include "Materials/MaterialExpressionReflectionVectorWS.h"
 #include "Engine/Texture2D.h"
 #include "ImageUtils.h"

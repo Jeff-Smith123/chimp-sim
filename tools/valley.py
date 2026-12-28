@@ -353,8 +353,8 @@ def ground_line(models):
     return np.vstack(found)
 
 def settle(models,add,trees,water):
-    """Dead leaves around every plant and trunk that is left, and in uneven
-    drifts on the open floor between them."""
+    """Dead leaves around every plant and trunk that is left, and a few loose
+    ones on the open floor. M_ForestFloor paints most of the leaves there."""
     gen=np.random.default_rng(seed+6137)
     spots=[[],[],[]]
     spread={'nettle_plant':0,'fern_02':1,'calathea_orbifolia_01_leaves':1,'anthurium_botany_01_leaves':1,
@@ -364,7 +364,7 @@ def settle(models,add,trees,water):
     # The wind leaves some along the foot of the trunks and roots as well.
     foot=ground_line(models)
     spots[1].append(foot[:,:2]+foot[:,2:]*gen.uniform(.02,.26,(len(foot),1)))
-    x,z=gen.uniform(-187,187,(2,150000))
+    x,z=gen.uniform(-187,187,(2,42000))
     thick=np.sin(.83*x+1.9*np.sin(.61*z))+np.sin(.97*z-.44*x+1.1*np.sin(.37*x))
     plot=(np.abs(x-kibale.origin[0]-kibale.extent/2)<kibale.extent/2)&(np.abs(z-kibale.origin[1]-kibale.extent/2)<kibale.extent/2)
     spots.append([np.stack([x,z],1)[~plot&(gen.random(len(x))<.62+.26*thick)]])
