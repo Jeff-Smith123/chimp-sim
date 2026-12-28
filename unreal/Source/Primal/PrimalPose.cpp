@@ -355,7 +355,7 @@ void APrimalPawn::Animate(double Dt,double Travel)
     // Only the head and the top of the shoulders stay above the water.
     Hips.Z+=SwimBlend*(FMath::Lerp(-58.,-48.,SwimDrive)+1.6*FMath::Sin(4*PI*Phase)+.8*Jolt);
     auto Index=[this](FName N){ return Id.FindChecked(N); };
-    const auto& Ref=Valley->Chimp->GetRefSkeleton();
+    const auto& Ref=Body->GetSkinnedAsset()->GetRefSkeleton();
     auto Origin=[&](int I)
     {
         int P=Ref.GetParentIndex(I);
@@ -387,6 +387,7 @@ void APrimalPawn::Animate(double Dt,double Travel)
     // Lift the neck and point the muzzle forwards to breathe during the
     // stroke. The juvenile has a shorter neck and a more projecting nose.
     const double SurfaceLook=(SwimBlend+.83*Wade*(1.-Wading))*(ChimpIndex==2?.26:.13);
+    Look=FMath::Lerp(Look,Social.Yaw,Social.Attention*Ground);
     Child(Index(TEXT("neck")),Twist(.42*Look)*Bend(Lean*.56-.56*Seat-.42*Tall-.85*C-.62*W+.6*Nod+.14*Stroll-.10*Walk-.12*Run-SurfaceLook-(.40+.5*SwimDrive)*SwimBlend+
         (Native?-.245*Ground+.117*Walk+.14*Run:.28*Ground+.55*Walk+.38*Run)-.32*PitchCycle));
     FQuat Gaze=Twist(Look)*Bend(Lean*.29-.16*W+.4*HangPitch+C*(-.37+.74*Descend+.026*Pull)+Drop*.0065+Nod-.27*Yawn+.18*Stroll+.05*Walk+.08*Run-.79*SurfaceLook-(.14+.2*SwimDrive)*SwimBlend+
@@ -399,7 +400,7 @@ void APrimalPawn::Animate(double Dt,double Travel)
         Gaze=Gaze*FQuat(FVector::ForwardVector,Listen*(.018+.081*FMath::Sin(.83*Clock+.53)));
     }
     if (ShakePower>0.) Gaze=Gaze*FQuat(FVector::ForwardVector,.85*Shake(0.));
-    Child(Index(TEXT("head")),Gaze);
+    Child(Index(TEXT("head")),Gaze*Bend(Social.Nod*Ground));
     // Sweep the clavicles independently, giving the arms more reach
     // without lengthening either bone or twisting the whole chest.
     const double SupportLift=(ChimpIndex==0?.058:.03)*Extension;
@@ -550,6 +551,14 @@ void APrimalPawn::Animate(double Dt,double Travel)
         if (OnGround && !(Front && (Seat>0. || Tall>0.)))
             Grip=Twist(FMath::DegreesToRadians(FMath::Clamp(FMath::FindDeltaAngleDegrees(Heading,PadYaw[I]),Front?-22.:-30.,Front?22.:30.)))*Grip;
         else PadYaw[I]=Heading;
+        if (OnGround && Social.Hand==I && Social.Reach>0.)
+        {
+            Goal=FMath::Lerp(Goal,Actor.InverseTransformPosition(Social.Pad),Social.Reach);
+            Grip=FQuat::Slerp(Grip,Social.Grip,Social.Reach);
+            Planted[I]=false;
+            Early[I]=true;
+            LiftFrom[I]=Bound[I]=Actor.TransformPosition(Goal);
+        }
         Shown[I]=Actor.TransformPosition(Goal);
         if (!Airborne()) AirPad[I]=Goal;
 
@@ -713,7 +722,7 @@ void APrimalPawn::Animate(double Dt,double Travel)
             if (N==Spine1) Q=FQuat::Slerp(Q,Pose[Index(TEXT("lumbar"))].GetRotation(),.5);
             else if (N==Spine3) Q=FQuat::Slerp(Q,Chest,.5);
             else if (N==Neck2) Q=FQuat::Slerp(Q,Gaze,.5);
-            else if (N==Jaw) Q=Q*Bend(-.05+.46*Yawn+Effort*(.10+.05*FMath::Sin(Clock*8.2)));
+            else if (N==Jaw) Q=Q*Bend(-.05+Social.Mouth+.46*Yawn+Effort*(.10+.05*FMath::Sin(Clock*8.2)));
             else if (N==EyeL || N==EyeR) Q=Q*Fixation;
             else if (N==UpperL || N==UpperR) Q=Q*Bend(UpperArc*Blink+(.31*EyePitch+Relax+.55*UpperArc*Yawn)*(1.-Blink));
             else if (N==LowerL || N==LowerR) Q=Q*Bend(-LowerArc*Blink+(.16*EyePitch-.27*Relax)*(1.-Blink));
@@ -779,7 +788,7 @@ void APrimalPawn::Animate(double Dt,double Travel)
             }
             else if (!Thumb)
             {
-                const double Open=FMath::Min(1.,SwimBlend+(.73+.23*Reach)*Hook);
+                const double Open=FMath::Min(1.,(Social.Hand==D%2?.23*Social.Reach:0.)+SwimBlend+(.73+.23*Reach)*Hook);
                 Child(Base,Palm*Bend(-1.12*Open));
                 Child(Middle,Palm*Bend(-2.32*Open));
                 Child(Tip,Palm*Bend(Curl-2.51*Open));
