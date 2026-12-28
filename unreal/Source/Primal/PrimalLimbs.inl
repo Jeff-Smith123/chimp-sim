@@ -85,6 +85,33 @@ void APrimalPawn::LeapTo(int32 Goal,FVector Target)
     EdgeTime=0;
 }
 
+// A hand must not reach for bark that a limb grows out of, or for bark above
+// it while the shoulders are still below: the arm would go through the wood.
+// Such a hold moves round the trunk to the side where the body passes.
+FVector APrimalPawn::BesideLimbs(FVector Radial,double Height)
+{
+    if (Valley->Limbs.IsEmpty()) return Radial;
+    const auto& T=Valley->Trees[Tree];
+    Valley->LimbsNear(Pos,150.,Around);
+    for (int32 I:Around)
+    {
+        if (Valley->Limbs[I].Tree!=Tree) continue;
+        auto On=Valley->OnLimb(I,Pos);
+        On=Valley->OnLimb(I,T.Base+On.Along*(T.Radius+20.*BodyScale));
+        const double Room=On.Radius+15.*BodyScale;
+        const double Under=On.Middle.Z-Height;
+        if (Under>Room || Pos.Z+75.*BodyScale>On.Middle.Z+On.Radius) continue;
+        const double Side=(On.Middle-T.Base).Rotation().Yaw;
+        const double Hold=FMath::DegreesToRadians(FMath::FindDeltaAngleDegrees(Side,Radial.Rotation().Yaw))*T.Radius;
+        const double Chest=FMath::DegreesToRadians(FMath::FindDeltaAngleDegrees(Side,Outward.Rotation().Yaw))*T.Radius;
+        const double Way=ClimbSide!=0.?ClimbSide:Chest<0.?-1.:1.;
+        const double Need=FMath::Sqrt(FMath::Max(0.,Room*Room-FMath::Square(FMath::Max(0.,Under))));
+        if (Hold*Way>=Need || (Hold*Way<-Need && Chest*Way<0.)) continue;
+        Radial=FRotator(0,Side+FMath::RadiansToDegrees(FMath::Min(Need/T.Radius,2.))*Way,0).Vector();
+    }
+    return Radial;
+}
+
 // While climbing up, or down onto one, change over to a limb of this trunk.
 // Returns true when the chimp has left the bark. `Aside` is a sideways push
 // around the trunk, in the units of the stick, that keeps the body clear of

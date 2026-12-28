@@ -201,6 +201,7 @@ private:
     FVector Narrow(FVector P) const;
     void FindPerch();
     void LeapTo(int32 Goal,FVector Target);
+    FVector BesideLimbs(FVector Radial,double Height);
     bool StepOntoLimb(double Up,double& Aside);
     FVector AlongLimb(FVector Wish,double Dt);
     void KeepBalance(FVector Wish,double Dt);

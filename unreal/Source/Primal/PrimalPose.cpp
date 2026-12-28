@@ -103,6 +103,7 @@ void APrimalPawn::ClimbContacts(double Dt)
             const auto& Tr=Valley->Trees[Tree];
             const double Arc=FMath::Clamp(Lane/Radius,-1.21,1.21);
             Normal=Outward.RotateAngleAxis(-FMath::RadiansToDegrees(Arc),FVector::UpVector);
+            if (Hand) Normal=BesideLimbs(Normal,HoldHeight()+Level);
             Target=Tr.Base+Normal*Surface(Normal,HoldHeight()+Level,Hand);
             Target.Z=HoldHeight()+Level;
         }
