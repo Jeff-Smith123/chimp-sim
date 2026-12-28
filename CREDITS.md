@@ -52,6 +52,10 @@ Epic's Electric Dreams project served as a visual and technical reference. No as
 From the project root, run `python tools/forest_assets.py` to download and validate the original maps. The level generator uses the surface photographs and DirectX normals, plus colour and opacity from plant textures. It synthesizes the tree geometry, foliage atlas and animated ripple normals locally. 
 
 
+## Interface font
+
+[Alegreya Sans](https://github.com/google/fonts/tree/main/ofl/alegreyasans) by Juan Pablo del Peral, Huerta Tipográfica, under the SIL Open Font License. The licence is next to the font files in unreal/Content/Interface/Fonts.
+
 ## Character models and textures
 
 The project owner confirmed public redistribution of the included character models and textures. The Poly Haven CC0 terms above apply only to the listed environment assets.
