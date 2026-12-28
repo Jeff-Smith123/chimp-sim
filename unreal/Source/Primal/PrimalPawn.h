@@ -363,13 +363,16 @@ private:
         FVector Point=FVector::ZeroVector, Start=FVector::ZeroVector;
         FQuat Rotation=FQuat::Identity, From=FQuat::Identity;
         double Reach=0;
+        FVector2D Vary=FVector2D::ZeroVector;
         bool Locked=false, FromEnd=false;
     };
     FHold Holds[4];
     TMap<int,FVector> FingerPads,ToePads;
     FVector SupportShift=FVector::ZeroVector;
     FVector2D ClimbTravel=FVector2D::ZeroVector, ClimbAxis=FVector2D::ZeroVector;
-    double ClimbPhase=0, ClimbPower=0, ClimbTransition=0, ClimbSign=1, StartBlend=0;
+    double ClimbPhase=0, ClimbPower=0, ClimbTransition=0, ClimbSign=1, ClimbPace=1, StartBlend=0;
+    int HoldCount=0;
+    FVector BendWay[4]={FVector::ZeroVector,FVector::ZeroVector,FVector::ZeroVector,FVector::ZeroVector};
     bool WasClimbing=false;
     FTransform PreviousEnds[4];
     bool Tired=false;
