@@ -214,13 +214,15 @@ UMaterial* WesternSurface(const FString& Variant,bool Eyes)
             face*=1.-.67*lip*(1.-smoothstep(.4,2.4,abs(seam)));
             // An adult's face is close to black. In a sun patch it still has to
             // stay darker than dry leaves.
-            face=lerp(dot(face,float3(.33,.45,.22)).xxx,face,.8)*.60;
+            face=lerp(dot(face,float3(.33,.45,.22)).xxx,face,.8)*.34;
             float3 skin=lerp(under,face,Region.r*(1.-Region.g*.86));
             float3 pad=lerp(float3(.052,.045,.043),float3(.036,.035,.034),Digits.g);
             float3 tint=clamp(pow(max(.002,Base)/float3(.090,.047,.032),.29),.47,1.49);
             pad*=tint*(.26+2.81*Digits.r*Digits.r);
             skin=lerp(skin,pad,Hand*.82);
             float water=saturate(Damp*(1.17-.45*Grain.r));
+            // Bare skin anywhere else is as dark. Only the brightest gives way.
+            skin/=1.+6.*dot(skin,float3(.2126,.7152,.0722));
             return skin*(.32+.68*Cavity.r)*Region.b*(1.-water*lerp(.23,.48,Region.g));
         )"));
         In(Color,"Base",Albedo);
@@ -265,7 +267,7 @@ UMaterial* WesternSurface(const FString& Variant,bool Eyes)
         In(Fine,"Hand",Hand);
         In(Fine,"Creases",Lines);
         D->Normal.Connect(0,Fine);
-        auto* Sheen=Code(330,TEXT("Low sheen beneath the coat"),TEXT("return lerp(.42,.14,Region.g);"),CMOT_Float1);
+        auto* Sheen=Code(330,TEXT("Low sheen beneath the coat"),TEXT("return lerp(.27,.14,Region.g);"),CMOT_Float1);
         In(Sheen,"Region",Mask);
         D->Specular.UseConstant=false;
         D->Specular.Connect(0,Sheen);

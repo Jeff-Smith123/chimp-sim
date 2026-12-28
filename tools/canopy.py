@@ -43,19 +43,23 @@ def runner(m,path,top,wide,colour,phase):
     across=normalize(np.cross(up,ahead))
     t=np.linspace(0,1,len(path))[:,None]
     u=np.linspace(-1,1,15)[None,:]
-    # Two or three strands fused into one root, so its back is never round.
-    strands=.13*np.cos(u*7.4+3.1*t+phase)+.07*np.cos(u*13.+phase*2.-6.*t)
-    rise=(1.-abs(u)**2.3)*(1.+strands)-.5*abs(u)**5-.24*abs(u+.35*np.sin(phase))**2
-    top=top[:,None]
-    y=np.where(top>0,top,0)*rise+np.minimum(top,0)-(.10+.45*wide[:,None])*abs(u)**3
-    spread=wide[:,None]*(u+.10*np.sin(5*t+phase+u*2.))
+    # A broad back, never round or folded: two or three strands show as low
+    # swellings a few centimetres high, whatever the height of the root.
+    top,wide=top[:,None],wide[:,None]
+    strands=.62*np.cos(u*5.6+2.3*t+phase)+.38*np.cos(u*9.7+phase*2.-4.*t)
+    back=np.maximum(top,0)*(1.-u*u)**1.25+np.minimum(top,0)
+    y=back+.085*wide*strands*(1.-u**4)-(.16+.5*wide)*abs(u)**5
+    spread=wide*(u+.09*np.sin(5*t+phase+u*1.6))
     pts=path[:,None,:]+spread[:,:,None]*across[:,None,:]+up*y[:,:,None]
     n=normalize(np.cross(np.gradient(pts,axis=0),np.gradient(pts,axis=1)))
     if n[1,7,1]<0:n=-n
     along=np.r_[0,np.cumsum(np.linalg.norm(np.diff(path,axis=0),axis=1))][:,None]
-    tex=np.stack([spread/1.5+.41*phase,np.broadcast_to(along/1.5,spread.shape)],2)
+    # Measured over the back, so that the bark keeps its size on the flanks.
+    over=np.hypot(np.diff(spread,axis=1),np.diff(y,axis=1)).cumsum(1)
+    over=np.hstack([np.zeros((len(path),1)),over])
+    tex=np.stack([(over-over[:,7:8])/1.5+.41*phase,np.broadcast_to(along/1.5,spread.shape)],2)
     # Damp soil has stained the flanks. The back is worn paler.
-    shade=np.clip(.47+.46*rise+.5*strands,.33,1.)*colour
+    shade=np.clip(.45+.47*(1.-u*u)+.10*strands,.33,1.)*colour
     m.grid(pts,n,tex,shade[:,:,None]*[1,.99,.97,1])
 
 def surface_roots(m,angles,lengths,base,colour,rng):
@@ -69,9 +73,11 @@ def surface_roots(m,angles,lengths,base,colour,rng):
         v,s=radial(angle),radial(angle+tau/4)
         sway=base*(r(-1.,1.)*t**1.6+.30*t*np.sin(6.5*t+phase))
         path=v*(base*.60+t*length)[:,None]+s*sway[:,None]
-        flare=(1-t)**4.2
-        top=base*(r(1.1,2.)*flare+.27*(1-t)**.7+.05*np.sin(11*t+phase)*t*(1-t)*4)-.72*t**5
-        wide=base*(.15*flare+.27*(1-t)**.9+.05)
+        # Low and wide at the bole. A tall narrow flare reads as a sheet of
+        # card, and belongs to the trees with buttresses.
+        flare=(1-t)**2.6
+        top=base*(r(.42,.78)*flare+.19*(1-t)**.6+.04*np.sin(11*t+phase)*t*(1-t)*4)-.72*t**5
+        wide=base*(.38*flare+.17*(1-t)**.8+.05)
         runner(m,path,top,wide,colour,phase)
         for j in range(int(rng.integers(1,3))):
             k=int(rng.integers(5,12))
