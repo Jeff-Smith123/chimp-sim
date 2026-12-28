@@ -50,7 +50,7 @@ float PlantReach(const FString& Name)
 {
     static const TPair<const TCHAR*,float> Kinds[]={
         {TEXT("Undergrowth"),2400.f},{TEXT("shoot"),2400.f},{TEXT("tuft"),2400.f},{TEXT("grass"),2400.f},
-        {TEXT("Litter"),2200.f},{TEXT("litter"),2200.f},{TEXT("duff"),2200.f},
+        {TEXT("Litter"),1500.f},{TEXT("litter"),1500.f},{TEXT("duff"),1500.f},
         {TEXT("fern_02"),4200.f},{TEXT("nettle_plant"),3400.f},{TEXT("periwinkle_plant"),3400.f},{TEXT("shrub_sorrel_01"),1900.f},
         {TEXT("calathea_orbifolia_01_leaves"),4400.f},{TEXT("anthurium_botany_01_leaves"),4400.f},{TEXT("shrub_01_leaves"),6000.f}};
     for (const auto& Kind:Kinds) if (Name.Equals(Kind.Key,ESearchCase::CaseSensitive)) return Kind.Value;
