@@ -290,7 +290,7 @@ private:
     int32 NestAt=INDEX_NONE, NestLeft=INDEX_NONE;
     bool NestPress=false, NestSettled=false;
     int NestStep=INDEX_NONE, NestLead=0;
-    double NestReach[2]={}, NestTake[2]={}, NestSlip=0, NestShift=0, NestEffort=0, NestTurn=0, NestLeave=0, NestYaw=0;
+    double NestReach[2]={}, NestTake[2]={}, NestSlip=0, NestShift=0, NestEffort=0, NestTurn=0, NestLeave=0, NestYaw=0, NestAid=0, NestFar=0, NestClear=0;
     FVector NestFrom[2], NestHeld[2];
     // The pull from a trunk up onto a limb, see Haul().
     void StartHaul(int32 Goal,FVector Target);

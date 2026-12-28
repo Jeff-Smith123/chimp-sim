@@ -383,7 +383,9 @@ int main(int Argc,char** Argv)
         for (int F=0;F<1500;++F)
         {
             P->NestPress=F==60; P->Advance(1./60,FVector::ZeroVector,false,false); P->Camera(1./60);
-            if (F%10) continue;
+            // How far each hand goes in a frame, seen from the body. HANDS=1 lists it.
+            static FVector Was[2]; static double Went[2]={}; for (int I=0;I<2;++I) { const auto Now=P->Pose[P->Id.FindChecked(I?"handR":"handL")].GetLocation(); Went[I]=(Now-Was[I]).Size(); Was[I]=Now; if (getenv("HANDS") && F>60) std::printf("hand %.1f frame %d %s step %d of %.2f lead %d take %.2f to %.0f %.0f %.0f aid %.2f knee %.0f %.0f %.0f foot %.0f %.0f %.0f\n",Went[I],F,I?"R":"L",P->NestStep,Forest->NestDone[N],P->NestLead,P->NestReach[I],Now.X,Now.Y,Now.Z,P->NestAid,P->Pose[P->Id.FindChecked(I?"shankR":"shankL")].GetLocation().X,P->Pose[P->Id.FindChecked(I?"shankR":"shankL")].GetLocation().Y,P->Pose[P->Id.FindChecked(I?"shankR":"shankL")].GetLocation().Z,P->Pose[P->Id.FindChecked(I?"footR":"footL")].GetLocation().X,P->Pose[P->Id.FindChecked(I?"footR":"footL")].GetLocation().Y,P->Pose[P->Id.FindChecked(I?"footR":"footL")].GetLocation().Z); }
+            if (F%10 || getenv("HANDS")) continue;
             double Off[2]={}; for (int I=0;I<2;++I) { const auto Hand=P->Pose[P->Id.FindChecked(I?"handR":"handL")]; Off[I]=(P->GetActorTransform().TransformPosition(Hand.TransformPosition(P->ContactPoint(I,true)*.72))-P->NestHeld[I]).Size(); }
             const auto Sh=P->Pose[P->Id.FindChecked("upperL")].GetLocation(); const auto Bn=[&](const char* A,const char* B){ return (P->Bind[P->Id.FindChecked(A)]-P->Bind[P->Id.FindChecked(B)]).Size(); };
             const auto Tg=P->ActorPose.InverseTransformPosition(P->NestHeld[P->NestLead]); const auto Lead=P->Pose[P->Id.FindChecked(P->NestLead?"upperR":"upperL")].GetLocation(); std::printf("target %.0f %.0f %.0f far %.0f lead %.0f %.0f %.0f slip %.2f over %.0f ",Tg.X,Tg.Y,Tg.Z,(Tg-Lead).Size(),Lead.X,Lead.Y,Lead.Z,P->NestSlip,P->Overreach[P->NestLead]);

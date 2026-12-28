@@ -81,7 +81,7 @@ TSharedPtr<FPrimalTroop> FPrimalTroop::Start(APrimalPawn& Player)
     const TCHAR* Args=FCommandLine::Get();
     const bool Bench=FParse::Param(Args,TEXT("TroopBench"));
     const bool Alone=FParse::Param(Args,TEXT("Solo"));
-    if ((Alone && !Bench) || Player.Review || !Player.Western() ||
+    if ((Alone && !Bench) || (Player.Review && !FParse::Param(Args,TEXT("WithTroop"))) || !Player.Western() ||
         FParse::Param(Args,TEXT("InputStudy")) || FParse::Param(Args,TEXT("MenuStudy"))) return nullptr;
     TSharedPtr<FPrimalTroop> T=MakeShareable(new FPrimalTroop(Player));
     T->Testing=FParse::Param(Args,TEXT("TroopReview"));
@@ -92,7 +92,7 @@ TSharedPtr<FPrimalTroop> FPrimalTroop::Start(APrimalPawn& Player)
     T->Solo=Alone;
     int Seed;
     if (FParse::Value(Args,TEXT("TroopSeed="),Seed)) T->Random.Initialize(Seed);
-    T->SaveEnabled=!T->Testing && !T->Study && !T->Keys && !Bench && !FParse::Param(Args,TEXT("NoTroopSave"));
+    T->SaveEnabled=!Player.Review && !T->Testing && !T->Study && !T->Keys && !Bench && !FParse::Param(Args,TEXT("NoTroopSave"));
     T->SavePath=FPaths::ProjectSavedDir()/TEXT("Troop/Relationships.txt");
     if (T->SaveEnabled) T->ReadMemory();
     if (!Alone && !T->Spawn())
@@ -253,7 +253,8 @@ void FPrimalTroop::Play(float Dt)
         PlayerMesh=Host.ChimpIndex;
         Host.Social={};
     }
-    if (FVector::Dist2D(At(0),LastPlayer)>1500.) Place();
+    // A review starts its route after the troop has come into the world.
+    if (FVector::Dist2D(At(0),LastPlayer)>1500. || (Host.Review && Seconds<=0.)) Place();
     LastPlayer=At(0);
     auto Hit=[&](FKey Key){ return PC->WasInputKeyJustPressed(Key); };
     if (Hit(EKeys::B) || Hit(EKeys::Gamepad_RightThumbstick)) Panel=!Panel;

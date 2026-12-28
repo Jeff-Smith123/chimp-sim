@@ -646,6 +646,13 @@ void APrimalPawn::Animate(double Dt,double Travel)
         FQuat Grip=Limb.Grip;
         FVector Root=Origin(A), AB=Bind[B]-Bind[A], BC=Bind[End]-Bind[B];
         FVector Ray=Limb.Wrist-Root;
+        // In a nest the body moves while the feet stand. They stay ahead of
+        // the hips and below them, or the knees would fold the other way.
+        if (!Front && NestAt!=INDEX_NONE)
+        {
+            Ray.X=FMath::Lerp(Ray.X,FMath::Max(Ray.X,17.*BodyScale),Seat);
+            Ray.Z=FMath::Lerp(Ray.Z,FMath::Min(Ray.Z,-8.*BodyScale),Seat);
+        }
         Overreach[I]=Ray.Size()-(AB.Size()+BC.Size()-.1);
         double Len=FMath::Clamp(Ray.Size(),FMath::Abs(AB.Size()-BC.Size())+.1,AB.Size()+BC.Size()-.1);
         FVector Dir=Ray.GetSafeNormal(UE_SMALL_NUMBER,-FVector::UpVector);

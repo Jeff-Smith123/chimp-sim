@@ -512,8 +512,9 @@ void APrimalPawn::RunNestChecks()
         for (int F=0;F<40;++F) Advance(1./60,FVector::ZeroVector,false,false);
         NestPress=true;
     };
+    FVector Palms[2]={FVector::ZeroVector,FVector::ZeroVector};
     int Built=0, Tried=0, Gripped=0, Off=0, Longest=0, WorstNest=0, WorstStep=0;
-    double Worst=0, Sum=0, Bob=0;
+    double Worst=0, Sum=0, Bob=0, Fastest=0;
     for (int32 K=0;K<Valley->NestKinds.Num();++K)
     {
         int32 Nest=0;
@@ -529,6 +530,13 @@ void APrimalPawn::RunNestChecks()
             const double Height=Pos.Z;
             Advance(1./60,FVector::ZeroVector,false,false);
             Bob=FMath::Max(Bob,FMath::Abs(Pos.Z-Height));
+            // Seen from the body, no hand ever jumps.
+            for (int H=0;H<2;++H)
+            {
+                const FVector Now=Pose[Id.FindChecked(H?TEXT("handR"):TEXT("handL"))].GetLocation();
+                if (NestStep!=INDEX_NONE) Fastest=FMath::Max(Fastest,FVector::Distance(Now,Palms[H]));
+                Palms[H]=Now;
+            }
             const double U=Valley->NestDone[Nest]-NestStep;
             if (NestStep==INDEX_NONE || NestStep>=Valley->NestBranches || U<.32 || U>.84) continue;
             const int I=NestLead;
@@ -543,10 +551,11 @@ void APrimalPawn::RunNestChecks()
         Built+=Valley->NestDone[Nest]>=Valley->NestSteps && Mode==EPrimalMotion::Idle;
         Valley->NestDone[Nest]=Before;
     }
-    UE_LOG(LogTemp,Display,TEXT("PRIMAL nests: %d of %d built, %.0f seconds at most; the leading hand is %.1f cm off the branch on average, %.0f at worst (place %d, branch %d), more than 8 for %d of %d frames; the body moves %.1f cm a frame at most"),
-        Built,Tried,Longest/60.,Sum/FMath::Max(1,Gripped),Worst,WorstNest,WorstStep,Off,Gripped,Bob);
+    UE_LOG(LogTemp,Display,TEXT("PRIMAL nests: %d of %d built, %.0f seconds at most; the leading hand is %.1f cm off the branch on average, %.0f at worst (place %d, branch %d), more than 8 for %d of %d frames; the body moves %.1f cm a frame at most, a hand %.0f"),
+        Built,Tried,Longest/60.,Sum/FMath::Max(1,Gripped),Worst,WorstNest,WorstStep,Off,Gripped,Bob,Fastest);
     Test(Built==Tried && Longest<60*30,TEXT("weaves living branches into a nest"));
     Test(Off*12<Gripped,TEXT("holds on to the branches it draws in"));
+    Test(Fastest<24.,TEXT("moves its hands smoothly while it builds"));
     // The leaves turn with the branches and never flip over. This follows
     // the sides of a branch the way that a spline mesh draws them.
     double Twist=0, Flip=0;

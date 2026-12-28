@@ -173,8 +173,9 @@ void APrimalPawn::NestWork(double Dt,FVector& Stick,bool& Jump,bool& Grab)
     U+=Dt/Lasts*(U<.26?FMath::Lerp(1.,.12,FMath::SmoothStep(28.,70.,FMath::Abs(Aside))):
         // Nor does it pull before the hand is there.
         Branches && U<.84?FMath::Lerp(1.,.2,FMath::SmoothStep(0.,9.,Overreach[NestLead])):1.);
-    const double Hold=FMath::SmoothStep(0.,.28,U)*(1.-FMath::SmoothStep(.90,1.,U));
+    const double Hold=FMath::SmoothStep(0.,.28,U)*(1.-FMath::SmoothStep(.84,1.,U));
     NestReach[0]=NestReach[1]=Hold;
+    NestAid+=((NestFar<98.*BodyScale?1.:0.)-NestAid)*(1.-FMath::Exp(-Dt*6.));
     NestEffort+=(FMath::SmoothStep(.02,.20,U)*(1.-FMath::SmoothStep(.84,1.,U))-NestEffort)*(1.-FMath::Exp(-Dt*10.));
     const double Across=FMath::Clamp(Aside/40.,-1.,1.);
     NestTurn+=(Across-NestTurn)*(1.-FMath::Exp(-Dt*5.));
@@ -213,14 +214,25 @@ void APrimalPawn::NestHand(int I,FVector Root,FVector& Pad,FQuat& Grip)
         To=Valley->Nests[NestAt].Frame.GetLocation()+Flat*(38.*BodyScale)+FVector(0,0,(17.+20.*(1.-Beat))*BodyScale);
     }
     To=Actor.InverseTransformPosition(To);
+    if (I!=NestLead) NestFar=To.X<Root.X?1.e3:FVector::Distance(To,Root);
     // The second hand only helps where it can.
-    if (I!=NestLead) Take*=1.-FMath::SmoothStep(92.,104.,FVector::Distance(To,Root));
+    if (I!=NestLead) Take*=NestAid;
     const FVector Way=(To-Root).GetSafeNormal();
-    // The palm comes down over the branch and the fingers close round it.
-    const FQuat Close=FQuat::FindBetweenNormals(-FVector::UpVector,Way)*FQuat(FVector::RightVector,-.35);
+    // The palm comes down over the branch and the fingers close round it. The
+    // arm swings up in front, so the hand never turns over on its way.
+    const FVector Level=FVector(Way.X,0,Way.Z).GetSafeNormal();
+    double Raised=FMath::Atan2(Level.X,-Level.Z);
+    if (Raised<-.5*PI) Raised+=2.*PI;
+    const FQuat Close=FQuat::FindBetweenNormals(Level,Way)*FQuat(FVector::RightVector,-Raised-.35);
     const FVector Palm=ContactPoint(I,true)*.72;
     const FVector Goal=To+Close.RotateVector(ContactPoint(I,true)-Palm);
     NestHeld[I]=Actor.TransformPosition(To);
-    Pad=FMath::Lerp(Pad,Goal,Take);
+    // Blend the wrist and not the palm, which would swing round it.
+    const FVector Whole=ContactPoint(I,true);
+    FVector There=Goal-Close.RotateVector(Whole)-Root;
+    // The second hand goes round in front of the shoulder and never through it.
+    if (I!=NestLead) There.X=FMath::Max(There.X,FMath::Sqrt(FMath::Max(0.,FMath::Square(36.*BodyScale)-There.Y*There.Y-There.Z*There.Z)));
+    const FVector Wrist=FMath::Lerp(Pad-Grip.RotateVector(Whole),Root+There,Take);
     Grip=FQuat::Slerp(Grip,Close,Take);
+    Pad=Wrist+Grip.RotateVector(Whole);
 }

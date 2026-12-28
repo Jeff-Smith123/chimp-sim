@@ -673,7 +673,13 @@ void APrimalPawn::Tick(float Dt)
     Super::Tick(Dt);
     if (Troop && Troop->ReviewTick(Dt)) return;
     KeepMuscles();
-    if (Review) { CaptureReview(); return; }
+    if (Review)
+    {
+        CaptureReview();
+        // -WithTroop, to film and to time the reviews with the others around.
+        if (Troop) Troop->Play(Dt);
+        return;
+    }
     auto* PC=Cast<APlayerController>(Controller);
     if (!PC) return;
     auto Press=[PC](FKey Key){ return PC->WasInputKeyJustPressed(Key); };
@@ -893,9 +899,10 @@ void APrimalPawn::Camera(double Dt)
     if (Valley->Interaction)
     {
         WaterTrail();
+        NestClear=FMath::Clamp(NestClear+(NestAt==INDEX_NONE?-1.4:1.4)*Dt,0.,1.);
         UKismetMaterialLibrary::SetVectorParameterValue(this,Valley->Interaction,TEXT("Chimp"),
             // Plants bend away from it. The branches of its nest should not.
-            FLinearColor(Pos.X,Pos.Y,Pos.Z+(NestAt==INDEX_NONE?0.:75.),Climbing()?1.f:0.f));
+            FLinearColor(Pos.X,Pos.Y,Pos.Z+75.*FMath::SmoothStep(0.,1.,NestClear),Climbing()?1.f:0.f));
         // Soft local occlusion falls away as a limb leaves the terrain.
         static const FName Pads[]={"HandL","HandR","FootL","FootR"};
         if (Valley->Interaction->GetParameterId(Pads[0]).IsValid())
