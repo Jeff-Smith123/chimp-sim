@@ -1,3 +1,4 @@
+#include <map>
 // Runs the game's own movement and animation code without Unreal, on the
 // real terrain, trunks and rigs. See run.py for the commands.
 #include "Unreal.h"
@@ -265,6 +266,69 @@ int main(int Argc,char** Argv)
             }
             std::printf("PRIMAL route %d: lens close %d frames, in a trunk %d, turns %.1f degrees and moves %.0f cm a frame at most; body in wood %d frames, %.0f cm at most\n",I,Close,Inside,Turn,Jolt,Deep,Worst);
             std::printf("PRIMAL route %d ends in mode %d, %.1f m up, %d limbs\n",I,int(P->Mode),(P->Pos.Z-P->Valley->HeightAt(P->Pos))*.01,P->Trips);
+        }
+        return 0;
+    }
+    if (What=="hang")
+    {
+        // Swings below many limbs: how deep the body sits in the wood, which
+        // part of it, and how the camera copes. CHIMP=0..2, or all of them.
+        const int Only=getenv("CHIMP")?atoi(getenv("CHIMP")):-1;
+        for (int I=0;I<3;++I)
+        {
+            if (Only>=0 && I!=Only) continue;
+            auto* P=Spawn(I);
+            const int Tries=60, Count=P->Valley->Limbs.Num();
+            int Frames=0, Close=0, Behind=0, Waits=0, Free=0, Deep=0; double Turn=0, Jolt=0, Worst=0; std::map<std::string,int> Parts;
+            for (int N=0;N<Tries;++N)
+            {
+                const int L0=int(double(N)*Count/Tries);
+                if (!P->StartSwingRoute(L0)) continue;
+                FVector LastBack=(P->View->At-P->Focus).GetSafeNormal(); double LastBoom=P->Boom;
+                int First=-1, Bad=0; double Most=0; std::string Told;
+                for (int F=0;F<900;++F)
+                {
+                    P->StepSwingRoute(F<300?F:F+400*(N%2)); P->Camera(1./60);
+                    const FVector Back=(P->View->At-P->Focus).GetSafeNormal();
+                    const double T=std::acos(FMath::Clamp(Back|LastBack,-1.,1.))*180/PI, J=std::abs(P->Boom-LastBoom);
+                    LastBack=Back; LastBoom=P->Boom;
+                    if (F<5) continue;
+                    ++Frames; Turn=std::max(Turn,T); Jolt=std::max(Jolt,J);
+                    Close+=P->Boom<150*P->BodyScale;
+                    // Something solid between the lens and the chest.
+                    const FVector Chest=P->GetActorTransform().TransformPosition(P->Pose[P->Id.FindChecked("thorax")].GetLocation());
+                    const FVector To=Chest-P->View->At; const double Far=To.Size();
+                    bool Hidden=false; double In=0; std::string Where;
+                    P->Valley->LimbsNear(P->Pos,400,P->Around);
+                    for (int K=1;K<16 && !Hidden;++K)
+                    {
+                        const FVector Q=P->View->At+To*(K/16.); if ((Chest-Q).Size()<45*P->BodyScale) break;
+                        for (int L:P->Around) { const auto On=P->Valley->OnLimb(L,Q); if (On.Radius>10 && std::hypot(On.Aside,Q.Z-On.Middle.Z)<On.Radius) Hidden=true; }
+                        for (int M:P->Nearby) { const auto& Tr=P->Valley->Trees[M]; const FVector G=Q-Tr.Base; if (G.Z<Tr.Height && G.Size2D()<Tr.Radius) Hidden=true; }
+                    }
+                    Behind+=Hidden;
+                    if (P->Hanging())
+                    {
+                        Waits+=P->HangWait>.5; Free+=!P->Holds[0].Locked && !P->Holds[1].Locked;
+                        for (const char* Bone:{"hips","lumbar","thorax","neck","head"})
+                        {
+                            if (!P->Id.Contains(Bone)) continue;
+                            const FVector At=P->GetActorTransform().TransformPosition(P->Pose[P->Id.FindChecked(Bone)].GetLocation());
+                            for (int L:P->Around)
+                            {
+                                const auto On=P->Valley->OnLimb(L,At);
+                                const double D=On.Radius+7*P->BodyScale-std::hypot(On.Aside,At.Z-On.Middle.Z);
+                                if (D>In && On.Travel>1 && On.Travel<On.Length-1) { In=D; Where=std::string(Bone)+(L==P->HangOn[0]||L==P->HangOn[1]?"":" in another limb")+(P->HangTurn>0?" turning":P->HangWait>.5?" waiting":""); }
+                            }
+                        }
+                    }
+                    if (In>3) { ++Deep; ++Bad; ++Parts[Where]; if (In>Most) { Most=In; Told=Where; First=F; } }
+                    Worst=std::max(Worst,In);
+                }
+                if (getenv("DETAIL") && Bad>20) std::printf("  limb %d: %d frames, %.0f cm at %d, %s\n",L0,Bad,Most,First,Told.c_str());
+            }
+            std::printf("PRIMAL hang %d: %d frames, body in wood %d, %.0f cm at most, waiting %d, no hand on %d; lens close %d, chimp hidden %d, turns %.1f degrees and moves %.0f cm a frame at most\n",I,Frames,Deep,Worst,Waits,Free,Close,Behind,Turn,Jolt);
+            for (const auto& [Name,N]:Parts) std::printf("  %s: %d\n",Name.c_str(),N);
         }
         return 0;
     }

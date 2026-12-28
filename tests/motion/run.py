@@ -72,7 +72,7 @@ def build():
 if __name__ == '__main__':
     args = sys.argv[1:] or ['checks']
     exe = build()
-    if args[0] in ('checks', 'measure', 'limbs', 'route', 'swings', 'roam', 'nests', 'muscles'):
+    if args[0] in ('checks', 'measure', 'limbs', 'route', 'swings', 'hang', 'roam', 'nests', 'muscles'):
         sys.exit(subprocess.run([exe, root, args[0]]).returncode)
     if args[0] in ('trace', 'swing', 'roams', 'walk', 'nest'):
         sys.exit(subprocess.run([exe, root, *args]).returncode)

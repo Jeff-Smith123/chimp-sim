@@ -560,7 +560,7 @@ void APrimalPawn::RunNestChecks()
                 double From, To;
                 const auto Path=Valley->Branch(Nest,I,J/50.);
                 Path.Span(K,Up,From,To);
-                FVector Along, Side;
+                FVector Along=FVector::ZeroVector, Side=FVector::ZeroVector;
                 for (int N=0;N<=6;++N)
                 {
                     const FVector Now=Path.Ahead(K,N/6.);

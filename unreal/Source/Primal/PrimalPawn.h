@@ -123,6 +123,8 @@ public:
     FPrimalPad Gamepad;
     void MenuRows(TArray<FPrimalRow>& Rows) const;
     FString MenuNote(EPrimalItem Item) const;
+    // Whether the nest next to the chimp is finished.
+    bool NestReady() const;
     FString PhotoSettings() const;
     bool OutOfBreath() const { return Tired; }
 private:
@@ -271,8 +273,6 @@ private:
     FVector StickWay=FVector::ZeroVector;
     // Building a nest from living branches, see PrimalNest.inl.
     int32 NestNear() const;
-    // Whether the nest next to the chimp is finished.
-    bool NestReady() const;
     bool StartNestRoute(int32 Nest);
     void NestWork(double Dt,FVector& Stick,bool& Jump,bool& Grab);
     void LeaveNest();

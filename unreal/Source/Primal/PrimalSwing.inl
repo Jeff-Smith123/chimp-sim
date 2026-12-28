@@ -5,12 +5,11 @@
 // Where the hips of the hanging body are, above its position.
 static constexpr double HangHips=61.;
 
-// Below wood that is too thick for the arms to go round, the chimp hangs
-// beside the limb with both hands over the same edge. 0 is below, 1 beside.
+// Its head only has room right below thin wood. Else the chimp hangs beside
+// the limb with both hands over the same edge. 0 is below, 1 beside.
 double APrimalPawn::Bulky(double Radius) const
 {
-    const double Room=(ArmReach()-6.*BodyScale)/1.64;
-    return FMath::SmoothStep(.86*Room,1.04*Room,Radius);
+    return FMath::SmoothStep(5.*BodyScale,11.*BodyScale,Radius);
 }
 
 double APrimalPawn::ArmReach() const
@@ -28,7 +27,7 @@ FVector APrimalPawn::HangHook(int32 Limb,double Travel,FVector Aside) const
     if (Beside<=0.) return On.Middle;
     FVector Out(-On.Along.Y,On.Along.X,0);
     if ((Out|Aside)<0.) Out=-Out;
-    return On.Middle+(Out*(On.Radius+14.*BodyScale)+FVector(0,0,.84*On.Radius))*Beside;
+    return On.Middle+(Out*(On.Radius+19.*BodyScale)+FVector(0,0,.84*On.Radius))*Beside;
 }
 
 // From that point down to the hips, with a long arm.
@@ -38,7 +37,7 @@ double APrimalPawn::HangLength(double Radius) const
     const double Reach=ArmReach(), Beside=Bulky(Radius);
     auto Straight=[&](double Spread){ return FMath::Sqrt(FMath::Max(.2*Reach*Reach,Reach*Reach-Spread*Spread)); };
     const double Below=Straight(FMath::Max(0.,.76*Radius-13.*BodyScale))-.64*Radius;
-    return FMath::Lerp(Below,Straight(.46*Radius+16.*BodyScale),Beside)+.97*Trunk;
+    return FMath::Lerp(Below,Straight(.46*Radius+21.*BodyScale),Beside)+.80*Trunk;
 }
 
 // The place of a hand on the wood. Each holds the edge on its own side with
@@ -63,11 +62,13 @@ void APrimalPawn::HangHold(int I,double Over)
 }
 
 // Move a hold on by one step, along the same limb or over to another that
-// lies ahead. Not up against a trunk.
+// lies ahead. Not up against a trunk, and not on to wood so thick that the
+// arms hardly reach round it: there it climbs up on top.
 bool APrimalPawn::NextHold(int32& Limb,double& Travel,FVector Way,double Step) const
 {
     const auto Here=Valley->LimbAt(Limb,Travel);
     const double Ahead=(Here.Along|Way)<0.?-1.:1.;
+    const double Stout=22.*FMath::Max(.7,BodyScale);
     auto Free=[&](const APrimalForest::FPerch& On)
     {
         for (int I:Nearby)
@@ -75,7 +76,7 @@ bool APrimalPawn::NextHold(int32& Limb,double& Travel,FVector Way,double Step) c
             const auto& T=Valley->Trees[I];
             if (On.Middle.Z-T.Base.Z<T.Height && FVector::Dist2D(On.Middle,T.Base)<T.Radius+46.*BodyScale) return false;
         }
-        return On.Radius>=4.;
+        return On.Radius>=4. && (On.Radius<Stout || On.Radius<Here.Radius-.5);
     };
     const auto On=Valley->LimbAt(Limb,Travel+Ahead*Step);
     if (Travel+Ahead*Step>8. && Travel+Ahead*Step<On.Length-6. && Free(On)) { Travel=On.Travel; return true; }
@@ -201,6 +202,31 @@ void APrimalPawn::HangSwing(double Dt,FVector Wish,bool Run,bool Jump,bool Grab)
     auto Steepness=[&](double Far){ const double C=1.-FMath::Square(FMath::Min(Far/HangRope,.98)); return C*FMath::Sqrt(C); };
     const double Most=Omega*HangRope*FMath::Sqrt(FMath::Max(.01,(Steepness(Off.Size())-Steepness(.94*Widest))/1.5));
     if (HangSpeed.Size()>Most) HangSpeed*=1.-(1.-Most/HangSpeed.Size())*(1.-FMath::Exp(-13.*Dt));
+    // Chest and head keep clear of the wood, to the side that is nearer.
+    const FVector Upwards=(HangPivot-HangBob).GetSafeNormal();
+    Valley->LimbsNear(HangBob+Upwards*(60.*S),75.*S,Around);
+    FVector Dodge=FVector::ZeroVector;
+    double Deepest=0;
+    for (int32 I:Around) for (double High:{26.,50.,78.})
+    {
+        const FVector Part=HangBob+Upwards*(High*S);
+        const auto On=Valley->OnLimb(I,Part);
+        if (On.Radius<6.*S || On.Travel<2. || On.Travel>On.Length-2.) continue;
+        FVector Side(-On.Along.Y,On.Along.X,0);
+        const FVector From=Part-On.Middle;
+        const double Beside=From|Side, Deep=On.Radius+(High>70.?13.:17.)*S-FMath::Sqrt(Beside*Beside+FMath::Square(FMath::Min(0.,From.Z)));
+        if (Deep<=Deepest) continue;
+        // Straight below or above it goes the way that it already hangs.
+        if ((FMath::Abs(Beside)>5.*S?Beside:HangAside|Side)<0.) Side=-Side;
+        Deepest=Deep;
+        Dodge=Side;
+    }
+    if (Deepest>0.)
+    {
+        // Not back against the way it swings.
+        Dodge-=Way*FMath::Min(0.,Dodge|Way);
+        HangSpeed+=Dodge*((60.*FMath::Min(Deepest,25.*S)-FMath::Min(0.,HangSpeed|Dodge)*9.)*Dt);
+    }
     HangBob.X+=HangSpeed.X*Dt;
     HangBob.Y+=HangSpeed.Y*Dt;
     for (int I:Nearby)
@@ -323,7 +349,7 @@ void APrimalPawn::HangSwing(double Dt,FVector Wish,bool Run,bool Jump,bool Grab)
     if (Jump) LetGo(Push>.1?Wish.GetSafeNormal():Way,false);
     else if (Grab) StartTurnover(true);
     // Nothing left to reach: up on top, where it can walk on or leap.
-    else if ((Going && HangWait>(HangDone?.8:2.6)) || (Across && HangWait>.9)) StartTurnover(true);
+    else if ((Going && HangWait>(HangDone?.35:1.1)) || (Across && HangWait>.6)) StartTurnover(true);
     // From the last hold over to the trunk that it swings at.
     else if (Going && !Led && V>0. && X>-10.*S && GrabTrunk(Way,Run)) return;
     // At the end of the wood it flings itself across to the next limb.
@@ -528,7 +554,20 @@ void APrimalPawn::StartTurnover(bool Up)
 {
     const int32 Limb=Up?HangOn[HangHand]:LimbUnderfoot;
     const auto On=Valley->OnLimb(Limb,Pos);
-    const double Travel=FMath::Clamp(On.Travel,30.,FMath::Max(31.,On.Length-22.));
+    double Travel=FMath::Clamp(On.Travel,30.,FMath::Max(31.,On.Length-22.));
+    // It comes up clear of the trunk.
+    for (int J=0;Up && J<12 && Travel<On.Length-32.;++J)
+    {
+        const auto At=Valley->LimbAt(Limb,Travel);
+        bool Blocked=false;
+        for (int I:Nearby)
+        {
+            const auto& T=Valley->Trees[I];
+            Blocked|=At.Middle.Z-T.Base.Z<T.Height && FVector::Dist2D(At.Middle,T.Base)<T.Radius+34.*BodyScale;
+        }
+        if (!Blocked) break;
+        Travel+=10.;
+    }
     // Not beside a trunk, where there is no room to swing.
     if (!Up)
     {
