@@ -36,7 +36,7 @@ static void Draw(FScreen& S,APrimalPawn* P,const std::string& View)
     const double K=P->BodyScale; const FVector Aim=P->Pos+FVector(0,0,(52+38*P->Upright)*K);
     // A fixed compass direction shows turns. The others follow the animal.
     S.Look(Aim+(View=="front"?Fwd*330+FVector(0,0,35):View=="back"?Fwd*-330+FVector(0,0,60):
-        View=="fixed"?FVector(-60,340,70):View=="feet"?Right*190+FVector(0,0,-20):Right*340+FVector(0,0,15))*K,
+        View=="fixed"?FVector(-60,340,70):View=="out"?FVector(P->Outward.X,P->Outward.Y,0).RotateAngleAxis(55,FVector::UpVector)*420+FVector(0,0,130):View=="feet"?Right*190+FVector(0,0,-20):Right*340+FVector(0,0,15))*K,
         View=="feet"?Aim-FVector(0,0,30*K):Aim,46);
     const int GX=int(P->Pos.X/50),GY=int(P->Pos.Y/50);
     auto At=[&](int X,int Y){ FVector V(X*50.,Y*50.,0); V.Z=P->Valley->HeightAt(V); return V; };
@@ -47,10 +47,23 @@ static void Draw(FScreen& S,APrimalPawn* P,const std::string& View)
         const auto& T=P->Valley->Trees[I]; if (T.Radius>400) continue;
         // Leave out trunks between the camera and the animal.
         { FVector D=P->Pos-S.Eye; D.Z=0; FVector G=T.Base-S.Eye; G.Z=0; const double A=(G|D)/D.Size(); if (A>-T.Radius && A<D.Size()+T.Radius && std::abs((G^D).Z)/D.Size()<T.Radius+130) continue; }
+        const double Tall=FMath::Max(900.,P->Pos.Z-T.Base.Z+400.);
         for (int A=0;A<16;++A)
         {
             auto E=[&](int B,double H){ return T.Base+FRotator(0,B*22.5,0).Vector()*T.Radius+FVector(0,0,H); };
-            const FVector Q[]={E(A,-50),E(A+1,-50),E(A+1,900),E(A,-50),E(A+1,900),E(A,900)}; S.Tri(Q,FVector(120,105,90),false); S.Tri(Q+3,FVector(120,105,90),false);
+            const FVector Q[]={E(A,-50),E(A+1,-50),E(A+1,Tall),E(A,-50),E(A+1,Tall),E(A,Tall)}; S.Tri(Q,FVector(120,105,90),false); S.Tri(Q+3,FVector(120,105,90),false);
+        }
+    }
+    TArray<int32> Close; if (P->Valley->Limbs.Num()) P->Valley->LimbsNear(P->Pos,600,Close);
+    for (int32 I:Close)
+    {
+        const auto& L=P->Valley->Limbs[I]; const auto& Line=P->Valley->Boughs[L.Bough].Line;
+        for (int N=0;N+1<Line.Num();++N) for (int A=0;A<12;++A)
+        {
+            auto E=[&](int M,int B){ const auto& Q=Line[M]; const auto& R=Line[M+1<Line.Num()?M+1:M]; const auto& O=Line[M?M-1:0];
+                const FVector D=FVector(R.X-O.X,R.Y-O.Y,R.Z-O.Z).GetSafeNormal(), U=(FVector::UpVector^D).GetSafeNormal();
+                return L.Instance.TransformPosition(FVector(Q.X,Q.Y,Q.Z)+(U*std::cos(B*PI/6)+(D^U)*std::sin(B*PI/6))*Q.W); };
+            const FVector Q[]={E(N,A),E(N,A+1),E(N+1,A+1),E(N,A),E(N+1,A+1),E(N+1,A)}; S.Tri(Q,FVector(135,115,85),false); S.Tri(Q+3,FVector(135,115,85),false);
         }
     }
     const char* Names[]={"male","female","juvenile"}; const auto& Skin=Meshes[Names[P->ChimpIndex]].second;
@@ -78,7 +91,7 @@ static const std::map<std::string,std::vector<FBeat>>& Scenes()
         {"turn",{{20,O,0,0},{90,W,0,0},{90,D,0,0},{90,W*-1,0,0},{60,O,0,0}}},
         {"runturn",{{20,O,0,0},{90,W,1,0},{60,D,1,0},{60,W*-1,1,0},{60,O,0,0}}},
         {"jump",{{40,O,0,0},{1,O,0,1},{90,O,0,0},{70,W,1,0},{1,W,1,1},{90,W,1,0},{60,O,0,0}}},
-        {"drop",{{160,O,0,0}}}};
+        {"drop",{{160,O,0,0}}}, {"haul",{{220,W,0,0},{60,O,0,0}}}, {"haulfar",{{220,W,0,0},{60,O,0,0}}}};
     return All;
 }
 // Returns after each simulated frame of a scene, at 60 per second.
@@ -88,6 +101,15 @@ static void Play(APrimalPawn* P,const std::string& Scene,const std::function<voi
     P->Pos=FVector(8700,6750,0); P->Pos.Z=P->Valley->HeightAt(P->Pos); for (bool& B:P->Planted) B=false;
     for (int I=0;I<30;++I) P->Advance(1./60,FVector(),false,false);
     if (Scene=="drop"){ P->Pos.Z+=350; P->Mode=EPrimalMotion::Fall; }
+    if (Scene.substr(0,4)=="haul")
+    {
+        // On a trunk below its limb, a little or far round to the side.
+        P->Pos=P->Valley->Limbs[0].Instance.GetLocation(); const auto& T=P->Valley->Trees[P->Valley->Limbs[0].Tree];
+        const auto On=P->Valley->OnLimb(0,P->Pos); const auto Out=P->Valley->OnLimb(0,T.Base+On.Along*(T.Radius+60.));
+        P->Outward=(Out.Middle-T.Base).GetSafeNormal2D().RotateAngleAxis(FMath::RadiansToDegrees((Scene=="haul"?-35.:95.)*P->BodyScale/T.Radius),FVector::UpVector);
+        P->Tree=P->Valley->Limbs[0].Tree; P->Mode=EPrimalMotion::Climb; P->LimbUnderfoot=INDEX_NONE;
+        P->Pos=T.Base+P->Outward*(T.Radius+35.*P->BodyScale); P->Pos.Z=Out.Top-100.; P->Heading=P->Yaw=(-P->Outward).Rotation().Yaw;
+    }
     int F=0;
     for (auto& B:Scenes().at(Scene)) for (int I=0;I<B.N;++I)
     { P->Curious|=Scene=="look"; P->Advance(1./60,B.Stick,B.Run,B.Jump&&I==0); P->Camera(1./60); Each(F++); }

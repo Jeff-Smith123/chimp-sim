@@ -197,3 +197,93 @@ void APrimalPawn::WadingHand(int I,FVector& Pad,FQuat& Grip)
     Grip=FQuat::Slerp(Grip,Loose,Take);
     Pad=FMath::Lerp(Pad,Wrist+Loose.RotateVector(ContactPoint(I,true)),Take);
 }
+
+// Take hold of a limb beside the trunk and climb over its edge.
+void APrimalPawn::StartHaul(int32 Goal,FVector Target)
+{
+    const auto& T=Valley->Trees[Tree];
+    const auto On=Valley->OnLimb(Goal,Target);
+    HaulFrom=Pos;
+    HaulTo=Target;
+    HaulYaw=Heading;
+    HaulTurn=FMath::FindDeltaAngleDegrees(Heading,On.Along.Rotation().Yaw);
+    HaulArc=FMath::FindDeltaAngleDegrees((Pos-T.Base).Rotation().Yaw,(Target-T.Base).Rotation().Yaw);
+    // Come round on the side where the limb is.
+    if (FMath::Abs(HaulTurn)>120. && HaulTurn*HaulArc<0.) HaulTurn+=HaulTurn<0.?360.:-360.;
+    HaulTime=HaulLeft=FMath::Lerp(.80,1.05,FMath::SmoothStep(40.,150.,FVector::Dist2D(Pos,Target)))*(ChimpIndex==2?.85:1.);
+    LimbUnderfoot=Goal;
+    Tree=-1;
+    Mode=EPrimalMotion::Jump;
+    Lift=0;
+    PushOff=0;
+    Speed=FVector::ZeroVector;
+    // The first hold is the part of the limb that is nearest to the chest.
+    const FTransform End(FRotator(0,HaulYaw+HaulTurn,0).Quaternion(),Target,FVector(BodyScale));
+    const auto Near=Valley->OnLimb(Goal,Pos);
+    for (int I=0;I<4;++I)
+    {
+        HaulRest[I]=Narrow(End.TransformPosition(RestTrack(I,1,0)));
+        HaulRest[I].Z=Footing(HaulRest[I])-.32*BodyScale;
+        if (I>1) continue;
+        // The hand on the side of the trunk holds closer to it.
+        const FVector Left=FRotator(0,Heading,0).Quaternion().RotateVector(FVector::RightVector);
+        const double Along=(I?-1.:1.)*((Left|Near.Along)<0.?-13.:13.)*BodyScale;
+        const double Out=FMath::Max(0.,T.Radius+24.*BodyScale-FVector::Dist2D(Near.Middle,T.Base));
+        FVector Hold=Near.Middle+Near.Along*(Along+Out);
+        Hold+=(Pos-Near.Middle).GetSafeNormal2D()*(.35*Near.Radius);
+        Hold.Z=Footing(Hold);
+        HaulHold[I]=Hold;
+    }
+}
+
+// Pull up on both hands, bring the body over the edge and turn outwards.
+void APrimalPawn::Haul(double Dt)
+{
+    const auto& T=Valley->Trees[Valley->Limbs[LimbUnderfoot].Tree];
+    HaulLeft=FMath::Max(0.,HaulLeft-Dt);
+    const double Done=1.-HaulLeft/HaulTime;
+    const double Over=FMath::SmoothStep(.12,.92,Done), Raise=FMath::SmoothStep(.10,.72,Done);
+    const FVector A=HaulFrom-T.Base, B=HaulTo-T.Base;
+    const double Far=FMath::Lerp(A.Size2D(),B.Size2D(),Over);
+    const FVector Way=FRotator(0,A.Rotation().Yaw+HaulArc*Over,0).Vector();
+    Pos=FVector(T.Base.X+Way.X*Far,T.Base.Y+Way.Y*Far,FMath::Lerp(HaulFrom.Z,HaulTo.Z,Raise));
+    Heading=HaulYaw+HaulTurn*FMath::SmoothStep(.25,1.,Done);
+    Energy-=Dt*.065;
+    if (HaulLeft>0.) return;
+    Mode=EPrimalMotion::Idle;
+    Pos=HaulTo;
+    Leaping=false;
+}
+
+// The hands take hold one after the other and later step to where they carry
+// the body on the limb. The feet push off the bark and step up last.
+FVector APrimalPawn::HaulLimb(int I,FQuat& Grip)
+{
+    const FTransform& Actor=GetActorTransform();
+    const double Done=1.-HaulLeft/HaulTime;
+    // The hand on the side of the limb goes first, the foot there last.
+    const bool First=(HaulArc>0.)==(I%2==0);
+    auto Reach=[&](FVector From,FVector To,double Start,double End,double Arc)
+    {
+        const double U=FMath::Clamp((Done-Start)/(End-Start),0.,1.);
+        return FMath::Lerp(From,To,FMath::SmoothStep(0.,1.,U))+FVector(0,0,Arc*BodyScale*FMath::Square(FMath::Sin(PI*U)));
+    };
+    const double Side=I%2?-1.:1.;
+    const FQuat Rest=Twist(-Side*(I<2?.18:.02));
+    const FQuat Bark=Actor.InverseTransformRotation(Holds[I].Rotation);
+    FVector World;
+    if (I<2)
+    {
+        const double Start=First?0.:.13;
+        World=Reach(Holds[I].Point,HaulHold[I],Start,Start+.26,13.);
+        if (Done>.5) World=Reach(HaulHold[I],HaulRest[I],First?.52:.70,First?.76:.94,9.);
+        Grip=FQuat::Slerp(Bark,Rest,FMath::SmoothStep(Start,Start+.24,Done));
+    }
+    else
+    {
+        const double Start=First?.36:.52;
+        World=Reach(Holds[I].Point,HaulRest[I],Start,First?.80:.98,15.);
+        Grip=FQuat::Slerp(Bark,Rest,FMath::SmoothStep(Start,Start+.3,Done));
+    }
+    return AirPad[I]=Actor.InverseTransformPosition(World);
+}

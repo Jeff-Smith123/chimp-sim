@@ -23,6 +23,7 @@ void APrimalPawn::ResetPlayer()
     WasSwimming=ShakeDue=false;
     Fly=Tired=false;
     LimbUnderfoot=LeftLimb=INDEX_NONE;
+    HaulLeft=0;
     EdgeTime=0;
     Leaping=CarryOut=false;
     Speed=Outward=FVector::ZeroVector;
@@ -96,7 +97,7 @@ void APrimalPawn::Advance(double Dt,FVector Stick,bool Run,bool Jump)
     };
     Stick=Stick.GetClampedToMaxSize(1);
     FVector Wish=Stick.RotateAngleAxis(Yaw,FVector::UpVector);
-    FindPerch();
+    if (HaulLeft<=0) FindPerch();
     if (LimbUnderfoot!=INDEX_NONE && !Airborne()) Wish=AlongLimb(Wish,Dt);
     const FVector G=FootingSlope(Pos);
     const FVector Hill=G.GetSafeNormal();
@@ -184,6 +185,7 @@ void APrimalPawn::Advance(double Dt,FVector Stick,bool Run,bool Jump)
         else if (Pos.Z>=T.Base.Z+T.Height) { Release(400); Speed=Outward*180; }
         else if (Up<0 && Pos.Z<=Floor+5) { Tree=-1; Cooldown=.3; Mode=EMove::Idle; Pos.Z=Floor; }
     }
+    else if (HaulLeft>0) Haul(Dt);
     else if (Mode==EMove::Rock)
     {
         Outward=-Hill;

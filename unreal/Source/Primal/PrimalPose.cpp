@@ -429,10 +429,10 @@ void APrimalPawn::Animate(double Dt,double Travel)
         }
         else if (Airborne())
         {
-            Goal=AirLimb(I,Dt);
             // Trailing feet point back, and wrists hang loose until the reach.
             const double Up=FMath::SmoothStep(-150.,300.,Lift);
             Grip=Torso*Bend(Front?.55*Up:.75*Up);
+            Goal=HaulLeft>0.?HaulLimb(I,Grip):AirLimb(I,Dt);
         }
         else if (Swimming)
         {

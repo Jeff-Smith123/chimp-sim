@@ -79,7 +79,7 @@ void APrimalPawn::LeapTo(int32 Goal,FVector Target)
 // While climbing up, or down onto one, change over to a limb of this trunk.
 // Returns true when the chimp has left the bark. `Aside` is a sideways push
 // around the trunk, in the units of the stick, that keeps the body clear of
-// a limb overhead. The pull-up animation belongs here.
+// a limb overhead. Going up it hauls itself over the edge, see Haul().
 bool APrimalPawn::StepOntoLimb(double Up,double& Aside)
 {
     Aside=0;
@@ -108,9 +108,11 @@ bool APrimalPawn::StepOntoLimb(double Up,double& Aside)
             Pos=T.Base+FVector(Outward.X*Bark,Outward.Y*Bark,Pos.Z-T.Base.Z);
             PushOff=1;
             for (int J=0;J<2;++J) PushPoint[J]=Holds[J+2].Point;
-            LeapTo(I,FVector(On.Middle.X,On.Middle.Y,On.Top));
+            const FVector Place(On.Middle.X,On.Middle.Y,On.Top);
+            if (Up>0) StartHaul(I,Place);
+            else LeapTo(I,Place);
             LeftLimb=I;
-            Cooldown=.5;
+            Cooldown=.5+HaulLeft;
             CarryOut=true;
             return true;
         }

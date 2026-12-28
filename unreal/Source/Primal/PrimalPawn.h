@@ -205,6 +205,12 @@ private:
     void RunLimbChecks();
     int32 LimbUnderfoot=INDEX_NONE, LeftLimb=INDEX_NONE, LeapFrom=INDEX_NONE, LeapGoal=INDEX_NONE;
     double EdgeTime=0;
+    // The pull from a trunk up onto a limb, see Haul().
+    void StartHaul(int32 Goal,FVector Target);
+    void Haul(double Dt);
+    FVector HaulLimb(int I,FQuat& Grip);
+    double HaulLeft=0, HaulTime=1, HaulYaw=0, HaulTurn=0, HaulArc=0;
+    FVector HaulFrom, HaulTo, HaulHold[2], HaulRest[4];
     bool Leaping=false, CarryOut=false;
     TArray<int32> Around;
     FVector Pos, Speed, Outward, Focus;
