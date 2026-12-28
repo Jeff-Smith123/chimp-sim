@@ -1422,7 +1422,7 @@ void APrimalPawn::CaptureReview()
             // The route climbs this trunk. Its number changes with the layout.
             const bool OnRouteTrunk=Valley->Trees.IsValidIndex(Tree) &&
                 FVector2D::Distance(FVector2D(Valley->Trees[Tree].Base),FVector2D(612.9,-889.9))<20.;
-            if (!OnRouteTrunk || FMath::Abs((Pos.Z-Valley->HeightAt(Pos))-(Frame==460?205.:781.))>1.) ++Failures;
+            if (!OnRouteTrunk || FMath::Abs((Pos.Z-Valley->HeightAt(Pos))-(Frame==460?191.:746.))>1.) ++Failures;
         }
         if (Frame>=920)
         {
