@@ -11,6 +11,7 @@ Y up. The same centre lines go into the level as walkable supports.
 """
 import numpy as np
 from scipy.interpolate import PchipInterpolator, make_interp_spline
+from scipy.ndimage import gaussian_filter
 from scipy.spatial import Delaunay, cKDTree
 
 if __package__:
@@ -108,7 +109,7 @@ def wander(rng, count, size):
     return make_interp_spline(knots, values, k=3)
 
 
-def bark_tube(m, path, radius, rng, kind, colour=.9, ribs=1., rows=None, sides=30):
+def bark_tube(m, path, radius, rng, kind, colour=.9, ribs=1., rows=None, sides=30, moss=0.):
     """A sweep with folds, knots and an uneven outline. `path` may be coarse."""
     at = np.r_[0, np.linalg.norm(np.diff(path, axis=0), axis=1).cumsum()]
     length = at[-1]
@@ -140,6 +141,16 @@ def bark_tube(m, path, radius, rng, kind, colour=.9, ribs=1., rows=None, sides=3
         shape = shape+.17*w*np.exp(-d*d*1.5)-.20*w*np.exp(-d*d*7.)
     full = r[:, None]*(1+ribs*shape)
     out = np.cos(a)[None, :, None]*frames[:, None, 0]+np.sin(a)[None, :, None]*frames[:, None, 1]
+    if moss:
+        # Cushions of moss and matted roots on top, a few centimetres thick,
+        # and furrows in the bark below them.
+        cell = length/rows, tau*np.mean(r)/sides
+        def lumps(size):
+            field = gaussian_filter(rng.normal(size=(len(s), sides)), (size/cell[0], size/cell[1]), mode=('nearest', 'wrap'))
+            return np.column_stack([field, field[:, 0]])/field.std()
+        above = np.clip((out[:, :, 1]-.15)/.6, 0, 1)
+        patch = np.clip(.55+.7*lumps(.30), 0, 1)
+        full = full+moss*above*patch*(.018+.011*lumps(.045)+.006*lumps(.020))+.0035*lumps(.022)*np.clip(r/.2, 0, 1)[:, None]
     pts = p[:, None]+out*full[:, :, None]
     around = np.gradient(pts, axis=1)
     around[:, 0] = around[:, -1] = (pts[:, 1]-pts[:, -2])*.5
@@ -174,23 +185,23 @@ class Bough:
         size = girth*(1.-.40*t**1.2)
         for f in forks: size = size*(1-.10/(1+np.exp(-(t-f)*60)))
         # It widens into the trunk, more above and below than sideways.
-        size = size*(1+.75*np.exp(-t*reach/.42))
+        size = size*(1+1.05*np.exp(-t*reach/.70))
         size[-3:] *= [.95, .86, .80]
-        self.path, self.radius = bark_tube(self.wood, path, size, rng, kind, sides=44, rows=130)
-        self.tips.append((self.path[-6], normalize(self.path[-6]-self.path[-16]), self.radius[-7]))
+        self.path, self.radius = bark_tube(self.wood, path, size, rng, kind, sides=84, rows=260, moss=1.)
+        self.tips.append((self.path[-6], normalize(self.path[-6]-self.path[-30]), self.radius[-7]))
         hand = 1 if u() < .5 else -1
         for j, f in enumerate(forks):
             i = int(np.searchsorted(self.path[:, 2], f*reach))
             hand = -hand
             root, thick = self.path[i], self.radius[i]*u(.50, .66)
-            ahead = normalize(self.path[i+2]-self.path[i-2])
+            ahead = normalize(self.path[i+4]-self.path[i-4])
             away = normalize(np.cross(up, ahead))*hand
             long = u(2.1, 3.7)
             q = np.linspace(0, 1, 9)[:, None]
             start = normalize(ahead*u(.8, 1.2)+away*u(.75, 1.1)+up*u(.25, .6))
             line = root+start*q*long+up*(q**2)*long*u(.10, .34)+away*np.sin(q*np.pi)*u(-.16, .16)
             width = thick*(1-.42*q[:, 0])*(1+.55*np.exp(-q[:, 0]*long/.24))
-            p, r = bark_tube(self.wood, line, width, rng, kind, sides=22)
+            p, r = bark_tube(self.wood, line, width, rng, kind, sides=36, rows=64, moss=.6)
             self.tips.append((p[-6], normalize(p[-6]-p[-14]), r[-7]))
             # Bare twigs and stubs, some of them dead.
             for _ in range(2):
@@ -203,7 +214,7 @@ class Bough:
         for _ in range(9):
             i = int(np.searchsorted(self.path[:, 2], u(1.3, 8.2)))
             turn = u(.35, 1.15)*(1 if u() < .5 else -1)
-            ahead = normalize(self.path[i+1]-self.path[i-1])
+            ahead = normalize(self.path[i+2]-self.path[i-2])
             side = normalize(np.cross(up, ahead))
             out = up*np.cos(turn)+side*np.sin(turn)
             self.seats.append((self.path[i]+out*self.radius[i]*.90, out))
