@@ -101,11 +101,11 @@ void APrimalPawn::MuscleWork(double (&Work)[PrimalMuscle::Count],double (&Slip)[
         const double Bear=Planted[Hand]?.58+.42*Pace:0., Push=Planted[Foot]?.54+.46*Pace:0.;
         const double Recover=Planted[Hand]?0.:Ground*(.25+.6*Pace), Swinging=Planted[Foot]?0.:Ground*(.2+.6*Pace);
         // On a trunk the arms hang and pull while the legs push.
-        const double Hold=ClimbBlend*(1.-Holds[Hand].ArmTurn), Step=ClimbBlend*(1.-Holds[Foot].ArmTurn);
+        const double Hold=ClimbBlend*(1.-Holds[Hand].Reach), Step=ClimbBlend*(1.-Holds[Foot].Reach);
         const double Pull=Hold*(.45+.55*ClimbPower), Drive=Step*(.35+.65*ClimbPower);
         const double Paddle=SwimBlend*(.5+.5*FMath::Sin(2*PI*(Phase-.05*S)));
         const double Kick=SwimBlend*(.5+.5*FMath::Sin(2*PI*(Phase-.53+.05*S)));
-        W[Deltoid]=FMath::Max3(Recover+.35*Bear,ClimbBlend*Holds[Hand].ArmTurn+.55*Raised*Pull,.45*Launch+.6*Paddle);
+        W[Deltoid]=FMath::Max3(Recover+.35*Bear,ClimbBlend*Holds[Hand].Reach+.55*Raised*Pull,.45*Launch+.6*Paddle);
         W[Triceps]=FMath::Max3(Bear*(1.-.5*Bent)+.5*Land,.25*Pull,.75*Paddle);
         W[Biceps]=FMath::Max3(.75*Bent*(Ground*(.45+.55*Pace)+AirBlend),Pull*(.45+.55*Bent),.5*Paddle*Bent);
         W[Extensors]=FMath::Max3(.75*Bear+.3*Recover,.75*Pull,.4*Paddle);
