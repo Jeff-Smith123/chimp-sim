@@ -223,7 +223,7 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
                 TEXT("float bank=MapRG.b*(1.-smoothstep(2.,26.,Point.z-h+edge*3.4));"))+
                 // Loose litter drains, so rain leaves it damp in patches and
                 // not evenly glossy, which looks like tarmac.
-                (Ground?TEXT("return max(bank,max(Storm.x*saturate(.40+.08*edge),Pool.z));"):TEXT("return max(bank,.30*Storm.x);"))),CMOT_Float1);
+                (Ground?TEXT("return max(bank,max(Storm.x*saturate(.70+.10*edge),Pool.z));"):TEXT("return max(bank,.30*Storm.x);"))),CMOT_Float1);
             auto* Storm=Param(TEXT("Storm"));
             Input(Wet,"Storm",Storm);
             if (Ground)
@@ -361,7 +361,7 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
             TEXT("base*=(1.-saturate(Press.r*(.51+.30*Press.b)))*(1.-.58*Press.g);")
             TEXT("base=lerp(dot(base,float3(.33,.45,.22)).xxx,base,.62)*float3(.60,.57,.53);")
             TEXT("base*=lerp(1.,2.*Crumb.g/(Crumb.g+Clay.g+.02),.62);")
-            TEXT("base=base*Leaf.a*lerp(.8,1.,Path.r)+Leaf.rgb;")
+            TEXT("base=base*Leaf.a*lerp(.8,1.,Path.r)+Leaf.rgb*(1.-.6*Pool.z);")
             TEXT("return base*shade*Tint.b*Contacts.r*lerp(1.,.57,Wet)*(1.-.45*Pool.z);");
         auto* Normal=Code(-320,400,
             TEXT("float3 old=float3(B.x*.927-B.y*.375,B.x*.375+B.y*.927,B.z);")
