@@ -115,11 +115,11 @@ void APrimalPawn::ClimbContacts(double Dt)
             Target=Pos+Along*Lane+(Along^Normal)*Level;
             Target.Z=Valley->HeightAt(Target);
         }
-        // Palms face the trunk. The feet turn out with the knees, so the soles
-        // hold the sides of the trunk and the ankles do not fold flat.
+        // Palms face the trunk. The toes point up and a little outwards, and
+        // the ankle bends far, as in filmed climbs (DeSilva 2009).
         // Rotate about the length of each wrist so the row of knuckles
         // faces the same patch of bark. The fingers flex independently.
-        const FQuat Contact=FQuat(FVector::ForwardVector,Side*(Hand?.30:1.05))
+        const FQuat Contact=FQuat(FVector::ForwardVector,Side*(Hand?.30:-.30))
             *Bend(Hand?(FitHands?-2.963:Western()?-2.72:-PI*.5):-1.36)
             *Twist(Hand && FitHands?Side*.524:0.);
         auto Orient=[&](FVector Radial,double Height){
@@ -687,9 +687,10 @@ void APrimalPawn::Animate(double Dt,double Travel)
             const FVector* Pad=FingerPads.Find(Tip);
             if ((Tree>=0 || (!Climbing() && ClimbTransition>0.)) && C>0. && Pad)
             {
-                const double Proximal=Thumb?0.:(-1.03-.12*Reach)*C;
-                const double Medial=Thumb?0.:(-2.78-.14*Reach)*C;
-                const double Distal=Thumb?0.:(-3.22-.19*Reach)*C+Curl;
+                // Hook the fingers: the knuckles stand off and the tips press in.
+                const double Proximal=Thumb?0.:(-1.35-.12*Reach)*C;
+                const double Medial=Thumb?0.:(-2.60-.14*Reach)*C;
+                const double Distal=Thumb?0.:(-2.85-.19*Reach)*C+Curl;
                 // The socket lies on the skin of the terminal pad. Rotate
                 // the entire finger about its base, retaining its joint
                 // angles. Keep a soft limit on wrapping around sharp flutes.
@@ -697,6 +698,8 @@ void APrimalPawn::Animate(double Dt,double Travel)
                     Bend(Medial).RotateVector(Bind[Tip]-Bind[Middle])+Bend(Distal).RotateVector(*Pad);
                 const FVector Root=Origin(Base);
                 const double Touch=FMath::SmoothStep(.79,.998,C)*(1.-FMath::SmoothStep(0.,.62,Reach));
+                // Spread the fingers a little over the bark.
+                const FQuat Fan=Palm*FQuat((Arm^FVector::RightVector).GetSafeNormal(),Thumb?0.:(D%2?-1.:1.)*.085*(D/2-1.5)*C);
                 double Flex=0.;
                 if (Tree>=0 && Touch>0.)
                 {
@@ -704,16 +707,16 @@ void APrimalPawn::Animate(double Dt,double Travel)
                     const double Length=FMath::Max(5.,FMath::Abs(Arm.Z)*.90);
                     for (int Pass=0;Pass<3;++Pass)
                     {
-                        const FVector Pt=Actor.TransformPosition(Root+(Palm*Bend(Flex)).RotateVector(Arm));
+                        const FVector Pt=Actor.TransformPosition(Root+(Fan*Bend(Flex)).RotateVector(Arm));
                         const FVector Relative=Pt-Centre;
                         const double R=Valley->BarkRadius(Tree,Relative.GetSafeNormal2D(),Pt.Z);
                         const double Free=(Relative.Size2D()-R)/BodyScale-16.*Reach;
                         Flex=FMath::Clamp(Flex+Free/Length,-.28,.31);
                     }
                 }
-                Child(Base,Palm*Bend(Proximal+Flex*Touch));
-                Child(Middle,Palm*Bend(Medial+Flex*Touch));
-                Child(Tip,Palm*Bend(Distal+Flex*Touch));
+                Child(Base,Fan*Bend(Proximal+Flex*Touch));
+                Child(Middle,Fan*Bend(Medial+Flex*Touch));
+                Child(Tip,Fan*Bend(Distal+Flex*Touch));
             }
             else if (!Thumb)
             {
