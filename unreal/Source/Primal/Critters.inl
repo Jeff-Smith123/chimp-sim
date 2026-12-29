@@ -85,7 +85,7 @@ UMaterial* CritterMaterial(const FString& Name,UMaterialParameterCollection* Fie
         M->TranslucencyLightingMode=TLM_VolumetricNonDirectional;
         M->TranslucencyPass=MTP_BeforeDOF;
         D->BaseColor.Connect(0,Skin);
-        auto* Seen=Code(-300,200,TEXT("return Thread*.8*(1.-smoothstep(900.,2100.,length(Here.xyz-Eye.xyz)));"),CMOT_Float1,{{TEXT("Thread"),Skin,4},{TEXT("Here"),Here},{TEXT("Eye"),Eye}});
+        auto* Seen=Code(-300,200,TEXT("return Thread*.55*(1.-smoothstep(900.,2100.,length(Here.xyz-Eye.xyz)));"),CMOT_Float1,{{TEXT("Thread"),Skin,4},{TEXT("Here"),Here},{TEXT("Eye"),Eye}});
         D->Opacity.Connect(0,Seen);
     }
     else D->BaseColor.Connect(0,Skin);

@@ -139,11 +139,11 @@ def buttress(p,uv,f,soil):
     p[:,[0,2]]-=np.median(core[:,[0,2]],axis=0)
     p/=np.quantile(np.hypot(*(p[(p[:,1]>.9)&(p[:,1]<1.6)][:,[0,2]].T)),.6)
     f=f[(p[f][:,:,1]>soil).any(1)&(p[f][:,:,1]<2.5).any(1)]
-    t=np.clip((p[:,1]-.2)/.95,0,1)
-    p[:,[0,2]]*=(1-.38*t*t*(3-2*t))[:,None]
+    # What stands out from the trunk shrinks with height, so that each root
+    # tapers off along the bark at a height of its own.
     far=np.hypot(p[:,0],p[:,2])
-    most=.84+4.*(1-t)**2.5
-    p[:,[0,2]]*=np.minimum(1,most/np.maximum(far,1e-6))[:,None]
+    t=np.clip((p[:,1]-.35)/2.,0,1)
+    p[:,[0,2]]*=((np.minimum(far,.78)+np.maximum(far-.78,0)*(1-t)**1.5)/np.maximum(far,1e-6))[:,None]
     return p,uv,f
 
 
