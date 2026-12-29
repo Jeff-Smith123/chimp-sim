@@ -30,7 +30,7 @@ int FPrimalTroop::Target() const
     int Choice=INDEX_NONE;
     for (int I=1;I<Count;++I)
     {
-        if (Gap(0,I)>InteractionRange || !Grounded(I)) continue;
+        if (Gap(0,I)>InteractionRange || !Settled(I)) continue;
         const FVector Direction=(At(I)-At(0)).GetSafeNormal2D();
         // Camera aim takes precedence but an animal beside the player is easy to select.
         const double Score=Gap(0,I)+235.*(1.-(Look|Direction));
@@ -52,7 +52,7 @@ bool FPrimalTroop::Request(ERequest What,int J)
         {
             auto& M=Members[I];
             const auto& T=CastList[I];
-            if (Gap(I,0)>CallRange || !M.Available() || !Grounded(I)) continue;
+            if (Gap(I,0)>CallRange || !M.Available() || !Settled(I)) continue;
             if (M.Memory[0].Affinity()+.32*T.Social+.16*T.Curious-.18*T.Aggressive<.16)
             {
                 Set(I,EAct::Watch,2.7,0);
@@ -68,9 +68,9 @@ bool FPrimalTroop::Request(ERequest What,int J)
         else Notice(TEXT("All three answer your call."));
         return !Replies.IsEmpty();
     }
-    if (J<=0 || J>=Count || Gap(0,J)>InteractionRange || !Grounded(0) || !Grounded(J))
+    if (J<=0 || J>=Count || Gap(0,J)>InteractionRange || !Settled(0) || !Settled(J))
     {
-        Notice(TEXT("Move closer on dry ground or call the troop."));
+        Notice(Host.Aloft()?TEXT("Move closer along the limbs or call the troop."):TEXT("Move closer on dry ground or call the troop."));
         return false;
     }
     auto& M=Members[J];
@@ -117,6 +117,20 @@ bool FPrimalTroop::Request(ERequest What,int J)
         M.Goal=At(J)+(At(J)-At(0)).GetSafeNormal2D()*260.;
         Notice(FString::Printf(TEXT("%s keeps away. Try offering food."),Name));
         return false;
+    }
+    if (Perched(0) || Perched(J))
+    {
+        // It comes over to this limb. The way there takes a while.
+        const bool Same=Host.LimbUnderfoot==P(J).LimbUnderfoot;
+        if (Same && Gap(0,J)<240.) PairUp(0,J);
+        else
+        {
+            M.NextWay=0;
+            if (!SetOff(J,EErrand::Join,0)) { Notice(FString::Printf(TEXT("%s can't get to this limb."),Name)); return false; }
+            M.Giving=true;
+        }
+        Notice(FString::Printf(TEXT("Stay still while %s settles beside you."),Name));
+        return true;
     }
     if (Forest.Gradient(At(0)).Size()>.38)
     {
@@ -167,12 +181,22 @@ void FPrimalTroop::BreakPair(int I,bool Interrupted)
 void FPrimalTroop::Challenge(int I,int Victim)
 {
     auto& V=Members[Victim];
+    V.Pause=0;
     if (V.State==EAct::Groom || V.State==EAct::Receive || V.State==EAct::Meet ||
         V.State==EAct::Chase || V.State==EAct::RunAway) BreakPair(Victim,false);
     Set(I,EAct::Challenge,3.2,Victim);
     Members[I].Voice=1.1;
     Members[I].Cooldown=24.;
     Remember(Victim,I,EEvent::Threat,-.31,.48);
+    if (Perched(Victim))
+    {
+        // Nobody steps in between on a limb. It leaves for another one.
+        V.NextWay=0;
+        if (!SetOff(Victim,EErrand::Away,I)) Set(Victim,EAct::Yield,4.2,I);
+        V.Cooldown=12.;
+        Notice(FString::Printf(TEXT("%s backs away from %s."),CastList[Victim].Name,I?CastList[I].Name:TEXT("you")));
+        return;
+    }
     int Guard=INDEX_NONE;
     double Best=.36;
     for (int K=1;K<Count;++K)
@@ -236,7 +260,7 @@ void FPrimalTroop::SocialStep(int I)
     }
     if (M.State!=EAct::Groom && M.State!=EAct::Receive && M.State!=EAct::Meet) return;
     const int G=M.Giving?I:J, R=G==I?J:I;
-    if (I==0 && (Host.Speed.Size2D()>28. || !Grounded(0) || FVector::Dist2D(At(0),M.Start)>32.))
+    if (I==0 && (Host.Speed.Size2D()>28. || !Settled(0) || FVector::Dist2D(At(0),M.Start)>32.))
     {
         BreakPair(I,true);
         return;
@@ -244,11 +268,20 @@ void FPrimalTroop::SocialStep(int I)
     if (M.State==EAct::Meet)
     {
         const FVector Fwd=FRotator(0,M.Face,0).Vector();
+        // On a limb there is only room straight behind.
+        const bool Aloft=Perched(R);
         const FVector Offset=Fwd*(53.*P(G).BodyScale+23.*P(R).BodyScale)
-            +FVector::CrossProduct(FVector::UpVector,Fwd)*(M.Side*22.*P(G).BodyScale);
+            +FVector::CrossProduct(FVector::UpVector,Fwd)*(Aloft?0.:M.Side*22.*P(G).BodyScale);
+        // The player turns to or from its partner there, as long as it waits.
+        if (Aloft && I==0) Host.Heading+=FMath::Clamp(FMath::FindDeltaAngleDegrees(Host.Heading,M.Face),-2.5,2.5);
         const int Walker=G==0?R:G;
         auto& W=Members[Walker];
         W.Goal=G==0?At(G)+Offset:At(R)-Offset;
+        if (Aloft)
+        {
+            const auto On=Forest.OnLimb(P(R).LimbUnderfoot,W.Goal);
+            W.Goal=FVector(On.Middle.X,On.Middle.Y,On.Top);
+        }
         const double Error=(W.Goal-At(Walker)).Size2D();
         const bool Facing=FMath::Abs(FMath::FindDeltaAngleDegrees(P(Walker).Heading,M.Face))<15.;
         if (Error<13. && Facing && P(Walker).Speed.Size2D()<14. && FMath::Abs(At(I).Z-At(J).Z)<29.)
@@ -261,14 +294,14 @@ void FPrimalTroop::SocialStep(int I)
             if (I==0) Notice(G==0?FString::Printf(TEXT("Grooming %s"),CastList[J].Name):
                 FString::Printf(TEXT("%s is grooming you."),CastList[J].Name));
         }
-        else if (M.Age>M.Limit || !Grounded(I) || !Grounded(J))
+        else if (M.Age>M.Limit || !Settled(I) || !Settled(J) || P(I).LimbUnderfoot!=P(J).LimbUnderfoot)
         {
             BreakPair(I,false);
             if (I==0) Notice(TEXT("No room here. Try a clearer spot."));
         }
         return;
     }
-    if (Gap(I,J)>125. || !Grounded(I) || !Grounded(J))
+    if (Gap(I,J)>125. || !Settled(I) || !Settled(J))
     {
         BreakPair(I,false);
         return;
@@ -300,7 +333,10 @@ void FPrimalTroop::Choose(int I)
 {
     auto& M=Members[I];
     const auto& Traits=CastList[I];
+    if (InTrees(I)) { ChooseInTrees(I); return; }
     if (!M.Available() || !Grounded(I)) return;
+    // After the player into the trees, the boldest and fondest first.
+    if (PlayerUp>1.2+1.1*I-.8*M.Memory[0].Affinity() && SetOff(I,EErrand::Follow,0)) return;
 
     // A calm chimp ranges further from a stranger. A wary one keeps more
     // space and will ignore a summons, while a friend keeps the player close.
@@ -320,6 +356,12 @@ void FPrimalTroop::Choose(int I)
         NextVisit=Seconds+55.;
         Approach(I,0);
         Notice(FString::Printf(TEXT("%s comes over to groom you."),Traits.Name));
+        return;
+    }
+    // They feed and rest up there on their own as well.
+    if (Random.FRand()<(M.Hunger>.67?.45:.16) && SetOff(I,EErrand::Feed))
+    {
+        M.Stay=Seconds+Random.FRandRange(35.f,80.f);
         return;
     }
     if (M.Hunger>.67)
@@ -377,7 +419,11 @@ void FPrimalTroop::Step()
     Seconds+=Dt;
     const bool Decide=Seconds>=NextChoice;
     if (Decide) NextChoice=Seconds+.20;
-    if (Grounded(0) && FVector::Dist2D(At(0),Home)>350.) Home=At(0);
+    // Above the bushes counts, and so does a leap on the way.
+    const bool Aloft=Host.Aloft() && At(0).Z-Forest.HeightAt(At(0))>300.;
+    PlayerUp=Aloft?PlayerUp+Dt:0.;
+    PlayerDown=Grounded(0)?PlayerDown+Dt:Aloft?0.:PlayerDown;
+    if ((Grounded(0) || Aloft) && FVector::Dist2D(At(0),Home)>350.) Home=At(0);
     for (int I=0;I<Count;++I)
     {
         auto& M=Members[I];
@@ -386,7 +432,7 @@ void FPrimalTroop::Step()
         M.Voice=FMath::Max(0.,M.Voice-Dt);
         for (auto& Memory:M.Memory) Memory.Fear=FMath::Max(0.,Memory.Fear-Dt*.0035);
         if (!I) continue;
-        const bool Quiet=M.State==EAct::Rest || M.State==EAct::Receive || M.State==EAct::Eat;
+        const bool Quiet=M.State==EAct::Nest || M.State==EAct::Rest || M.State==EAct::Receive || M.State==EAct::Eat;
         M.Hunger=FMath::Min(1.,M.Hunger+Dt*.010);
         M.Company=FMath::Min(1.,M.Company+Dt*(.006+.021*CastList[I].Social));
         M.Fatigue=FMath::Clamp(M.Fatigue+Dt*(Quiet?-.09:.005+.0001*P(I).Speed.Size2D()),0.,1.);
@@ -398,8 +444,10 @@ void FPrimalTroop::Step()
     {
         auto& M=Members[I];
         if (M.State==EAct::Answer && M.Reply>0. && (M.Reply-=Dt)<=0.) M.Voice=1.2;
+        // Up or down to the player who called.
+        if (M.State==EAct::Answer && M.Reply<=0. && (PlayerUp>0. || Perched(I))) { M.NextWay=M.Stay=0; if (!SetOff(I,PlayerUp>0.?EErrand::Follow:EErrand::Down,0)) Set(I,EAct::Watch,3.,0); }
         if (M.Age>=M.Limit && !M.Available() && M.State!=EAct::Meet && M.State!=EAct::Groom &&
-            M.State!=EAct::Receive && M.State!=EAct::Climb && M.State!=EAct::Chase && M.State!=EAct::RunAway)
+            M.State!=EAct::Receive && M.State!=EAct::Climb && M.State!=EAct::Travel && M.State!=EAct::Nest && M.State!=EAct::Chase && M.State!=EAct::RunAway)
             Set(I,EAct::Watch,1.8,M.Peer);
         if (Decide) Choose(I);
         Gesture(I);
@@ -407,7 +455,7 @@ void FPrimalTroop::Step()
     }
     Gesture(0);
     const double Nearest=FMath::Min3(Gap(0,1),Gap(0,2),Gap(0,3));
-    const double Wanted=Grounded(0)?1.-FMath::SmoothStep(380.,790.,Nearest):0.;
+    const double Wanted=Settled(0)?1.-FMath::SmoothStep(380.,790.,Nearest):0.;
     GroupFocus+=(Wanted-GroupFocus)*(1.-FMath::Exp(-5.*Dt));
     // Figs can be gathered on the ground under trees. A cooldown limits stock.
     if (Fruit<FoodCapacity && Seconds>NextGather && Host.Speed.Size2D()<10. && Grounded(0) && Members[0].Available())

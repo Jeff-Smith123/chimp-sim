@@ -20,7 +20,18 @@ namespace PrimalSocial
     enum class EAction : uint8
     {
         Rest, Roam, Forage, Eat, Climb, Return, Answer, Meet, Groom, Receive,
-        Chase, RunAway, Challenge, Yield, Guard, Watch, Count
+        Chase, RunAway, Challenge, Yield, Guard, Watch, Travel, Nest, Count
+    };
+    // What a way through the trees is for. See PrimalTroopTrees.cpp.
+    enum class EErrand : uint8 { Follow, Feed, Rest, Nest, Join, Away, Down };
+    enum class EHop : uint8 { Fork, Leap, Trunk, Ground };
+    // One part of that way: off this limb, or from the soil, and onto the next.
+    struct FHop
+    {
+        EHop Kind=EHop::Fork;
+        int32 From=INDEX_NONE, To=INDEX_NONE;
+        int Tree=INDEX_NONE;
+        double Leave=0, Land=0;
     };
     enum class EEvent : uint8 { None, Groom, Fruit, Play, Threat, Defend, Left, Reciprocate, Count };
     enum class ERequest : uint8 { Call, Groom, Share, Display };
@@ -56,6 +67,16 @@ namespace PrimalSocial
         double Cooldown=0, Voice=0, Reply=0, LastDistance=0, Blocked=0;
         double Face=0, Side=1, LastTag=0, ContactTime=0;
         bool Descending=false, Giving=false;
+        // In the trees: the parts of the way that are left, and the place at its end.
+        TArray<FHop> Way;
+        EErrand Errand=EErrand::Follow;
+        int32 Limb=INDEX_NONE;
+        double Spot=0, Stay=0, Pause=0, Stuck=0, NextWay=0, Round=0;
+        int Over=0;       // goes round the trunk above (1) or below (-1) the limb it wants
+        bool Under=false; // past somebody, below the limb
+        FVector Aim=FVector::ZeroVector, Aim2=FVector::ZeroVector;
+        // Hops that this animal could not make.
+        TSet<FIntPoint> Refused;
         int Visits[int(EAction::Count)]={};
         bool Available() const;
     };
@@ -91,7 +112,7 @@ private:
     FVector Home=FVector::ZeroVector, LastPlayer=FVector::ZeroVector;
     int Fruit=PrimalSocial::FoodCapacity, Focus=INDEX_NONE, PlayerMesh=INDEX_NONE;
     bool Panel=false, Testing=false, Study=false, Timed=false, Solo=false, SaveEnabled=false, Dirty=false;
-    bool Keys=false, Reel=false;
+    bool Keys=false, Reel=false, TreeTest=false;
     double PausedAt=0, StartZoom=0;
     FString Toast, SavePath;
     APrimalPawn& P(int I) const { return *Members[I].Pawn.Get(); }
@@ -106,6 +127,31 @@ private:
     FVector Steering(int I,FVector Goal,double Speed,bool Sprint) const;
     bool PickTree(int I);
     void Move(int I);
+    // Ways through the trees. See PrimalTroopTrees.cpp.
+    struct FWay { int32 To; float Leave, Land, Cost; bool Leap; };
+    struct FSpot { FVector At; float Travel, Radius, Slope; };
+    TArray<TArray<FWay>> Ways;
+    TArray<TArray<FSpot>> Spots;
+    TMap<int32,TArray<int32>> Roots;
+    // How long the player has been up in the trees, or down on the soil.
+    FVector LastStick=FVector::ZeroVector;
+    double PlayerUp=0, PlayerDown=0;
+    void MapTrees();
+    bool Perched(int I) const;
+    bool Settled(int I) const { return Grounded(I) || Perched(I); }
+    bool InTrees(int I) const;
+    bool FindWay(int I);
+    bool PlanWay(int I,TFunctionRef<double(int32,const FSpot&)> Price);
+    bool CanLeap(int I,PrimalSocial::FHop& Hop);
+    bool SetOff(int I,PrimalSocial::EErrand What,int Other=INDEX_NONE);
+    void Arrive(int I);
+    void Refuse(int I,const TCHAR* Why);
+    FVector OnBark(int I,int32 Goal);
+    int Blocked(int I,FVector Way) const;
+    void MoveInTrees(int I);
+    void ChooseInTrees(int I);
+    void PairUp(int Giver,int Receiver);
+    void ReviewTrees();
     void Gesture(int I);
     void ShowFig(int I);
     FVector TouchPoint(int I) const;
@@ -137,5 +183,7 @@ private:
         int Contacts=0, Touching=0, CloseFrames=0, WetFrames=0, Misses=0, Invalid=0;
         int Activities[int(EAct::Count)]={};
         FVector Last[Count]={};
+        int Refusals=0, Leaps=0, Falls=0, Plans=0, Lost=0;
+        double PlanWorst=0;
     } Stats;
 };

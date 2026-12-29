@@ -50,7 +50,7 @@ bool APrimalPawn::FindLeap(FVector Way,double Pace,bool Wide,FLeapGoal& Best)
     Best=FLeapGoal();
     for (int32 I:InTheWay)
     {
-        if (I==Own) continue;
+        if (I==Own || (LimbGoal!=INDEX_NONE && I!=LimbGoal)) continue;
         for (int K=0;K<7;++K)
         {
             const auto To=Valley->OnLimb(I,Pos+Way*(50.+.16*Reach*K));
@@ -99,7 +99,7 @@ bool APrimalPawn::FindLeap(FVector Way,double Pace,bool Wide,FLeapGoal& Best)
     }
     for (int I:Nearby)
     {
-        if (I==Tree) continue;
+        if (I==Tree || LimbGoal!=INDEX_NONE) continue;
         const auto& T=Valley->Trees[I];
         FVector Gap(T.Base.X-Pos.X,T.Base.Y-Pos.Y,0);
         const double Far=Gap.Size(), Flat=Far-T.Radius-42.*S, Straight=(Gap|Way)/FMath::Max(1.,Far);

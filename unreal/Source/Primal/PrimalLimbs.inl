@@ -141,14 +141,15 @@ bool APrimalPawn::StepOntoLimb(double Up,double& Aside)
         const bool Beside=Arc<FMath::Max(150.*BodyScale,Room+40.*BodyScale) && Above<62.*BodyScale && Above>-55.*BodyScale;
         if (I==LeftLimb) { Passing|=Beside; if (Beside) continue; }
         const bool Below=Up<0 && Arc<On.Radius+30.*BodyScale && Above<0. && Above>-30.*BodyScale;
-        if (Up>0?Beside:Below)
+        if ((LimbGoal==INDEX_NONE || I==LimbGoal) && (Up>0?Beside:Below))
         {
             const double Bark=T.Radius+30.*BodyScale;
             // Around the bark first when the limb is far round to the side.
             Pos=T.Base+FVector(Outward.X*Bark,Outward.Y*Bark,Pos.Z-T.Base.Z);
             PushOff=1;
             for (int J=0;J<2;++J) PushPoint[J]=Holds[J+2].Point;
-            const FVector Place(On.Middle.X,On.Middle.Y,On.Top);
+            // The top right above the middle. Beside it the bark is lower.
+            const FVector Place(On.Middle.X,On.Middle.Y,Valley->OnLimb(I,On.Middle).Top);
             if (Up>0) StartHaul(I,Place);
             else LeapTo(I,Place);
             LeftLimb=I;
@@ -190,12 +191,12 @@ void APrimalPawn::TakeFork(FVector Way)
     Valley->LimbsNear(Pos,40.,Around);
     for (int32 I:Around)
     {
-        if (I==LimbUnderfoot) continue;
+        if (I==LimbUnderfoot || (LimbGoal!=INDEX_NONE && I!=LimbGoal)) continue;
         const auto To=Valley->OnLimb(I,Pos);
         if (To.Radius<5. || To.Aside>To.Radius*.9+4. || FMath::Abs(To.Top-On.Top)>24.*BodyScale) continue;
         // A fork is a side way, taken when the stick means it. The way back
         // onto the limb that leads on to the next tree is easy.
-        const double Share=Leads(To)-(Kept<0.?0.:Valley->Rooted(I,Valley->Limbs[I].Tree)?.06:.34);
+        const double Share=I==LimbGoal?2.:Leads(To)-(Kept<0.?0.:Valley->Rooted(I,Valley->Limbs[I].Tree)?.06:.34);
         if (Share>Best) { Best=Share; Next=I; Top=To.Top; }
     }
     if (Next==INDEX_NONE) return;

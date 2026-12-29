@@ -218,7 +218,8 @@ void APrimalPawn::Advance(double Dt,FVector Stick,bool Run,bool Jump,bool Grab,b
         }
         if (Drop) Rise=Start.Z-FMath::Lerp(170.,390.,Slide)*Dt*BodyScale;
         Pos=T.Base+Outward*Gap;
-        double Floor=Valley->HeightAt(Pos);
+        // Rocks at the foot of the trunk count, as they do on the ground.
+        double Floor=Ride();
         Pos.Z=FMath::Max(Rise,Floor);
         Turn(-Outward,24);
         SlideStep=Drop?Pos.Z-Start.Z:0;

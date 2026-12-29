@@ -137,7 +137,7 @@ bool FPrimalTroop::ReviewTick(float& Dt)
     if (!(Testing || Study || Timed)) return false;
     if (Testing)
     {
-        if (Frame++==0) Review();
+        if (Frame++==0) { if (TreeTest) ReviewTrees(); else Review(); }
         return true;
     }
     StudyFrame();

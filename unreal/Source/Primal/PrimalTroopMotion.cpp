@@ -74,7 +74,7 @@ FVector FPrimalTroop::Steering(int I,FVector Goal,double Pace,bool Sprint) const
     FVector Delta=Flat(Goal-A.Pos);
     const double Dist=Delta.Size();
     const bool Meeting=M.State==EAct::Meet;
-    const bool Climb=M.State==EAct::Climb;
+    const bool Climb=M.State==EAct::Climb || M.State==EAct::Travel;
     FVector Avoid=FVector::ZeroVector;
     const FVector Here=A.Pos+Flat(A.Speed)*.16;
     // Walk well round a partner on the way to its other side, and come close
@@ -136,6 +136,8 @@ void FPrimalTroop::Move(int I)
     constexpr double Dt=PrimalSocial::TickSeconds;
     auto& A=P(I);
     auto& M=Members[I];
+    if (M.State==EAct::Travel || InTrees(I)) { MoveInTrees(I); return; }
+    A.LimbGoal=INDEX_NONE;
     FVector Stick=FVector::ZeroVector;
     bool Run=false, Walk=false;
     double Pace=.73, StopAt=38.;
@@ -265,12 +267,12 @@ void FPrimalTroop::Gesture(int I)
     auto& S=A.Social;
     const auto& M=Members[I];
     const double Ease=1.-FMath::Exp(-PrimalSocial::TickSeconds*10.);
-    const bool Still=Grounded(I) && A.Speed.Size2D()<18.;
+    const bool Still=Settled(I) && A.Speed.Size2D()<18.;
     const bool Groom=M.State==EAct::Groom;
     const bool Eating=M.State==EAct::Eat;
     const bool Display=M.State==EAct::Challenge || M.State==EAct::Guard;
-    S.Sit=Still && (Groom || M.State==EAct::Receive || Eating);
-    S.Stand=Still && Display;
+    S.Sit=Still && (Groom || M.State==EAct::Receive || Eating || (M.State==EAct::Rest && Perched(I) && M.Age>.6));
+    S.Stand=Still && Display && !Perched(I);
     const bool Looking=Still && M.Peer>=0 && M.State!=EAct::Receive;
     const double Look=Looking?FMath::Clamp(FMath::DegreesToRadians(
         FMath::FindDeltaAngleDegrees((At(M.Peer)-A.Pos).Rotation().Yaw,A.Heading)),-.92,.92):0.;

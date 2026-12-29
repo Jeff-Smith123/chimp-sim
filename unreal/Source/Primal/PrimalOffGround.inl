@@ -171,7 +171,7 @@ void APrimalPawn::BlendEnds(int I,FVector& Wrist,FQuat& Grip)
         if ((Climbing() || Airborne()) && Tuck>0.)
         {
             const int End=Id.FindChecked(I==0?TEXT("handL"):I==1?TEXT("handR"):I==2?TEXT("footL"):TEXT("footR"));
-            const auto& Ref=Valley->Chimp->GetRefSkeleton();
+            const auto& Ref=Body->GetSkinnedAsset()->GetRefSkeleton();
             FVector Tips[7]={FVector::ZeroVector};
             int Count=1;
             for (const auto& Item:FingerPads)
@@ -219,7 +219,7 @@ void APrimalPawn::WadingHand(int I,FVector& Pad,FQuat& Grip)
     const bool Left=I==0;
     const double Side=Left?1.:-1.;
     const int A=Id.FindChecked(Left?TEXT("upperL"):TEXT("upperR"));
-    const int Parent=Valley->Chimp->GetRefSkeleton().GetParentIndex(A);
+    const int Parent=Body->GetSkinnedAsset()->GetRefSkeleton().GetParentIndex(A);
     const FVector Shoulder=Pose[Parent].TransformPosition(Bind[A]-Bind[Parent]);
     // Each arm dips as the weight goes over the leg on its side.
     const double Teeter=FMath::Sin(2*PI*Phase+(Left?0.:PI))*FMath::Min(1.,Speed.Size()/60.)+.4*FMath::Sin(Clock*1.7+2.*Side);

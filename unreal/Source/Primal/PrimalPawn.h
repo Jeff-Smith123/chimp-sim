@@ -251,6 +251,10 @@ private:
     void RunLimbChecks();
     bool StartLimbRoute();
     void StepLimbRoute();
+    // The one limb that a troop member is on its way to, or NoLimb. Always
+    // INDEX_NONE for the player, whose stick decides.
+    static constexpr int32 NoLimb=-2;
+    int32 LimbGoal=INDEX_NONE;
     int32 LimbUnderfoot=INDEX_NONE, LeftLimb=INDEX_NONE, LeapFrom=INDEX_NONE, LeapGoal=INDEX_NONE;
     // Aimed leaps, see PrimalLeap.inl.
     struct FLeapGoal

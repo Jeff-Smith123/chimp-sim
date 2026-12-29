@@ -361,7 +361,7 @@ void APrimalPawn::HangingHand(int I,double Tall,FVector& Pad,FQuat& Grip)
     const int A=Id.FindChecked(Left?TEXT("upperL"):TEXT("upperR"));
     const int B=Id.FindChecked(Left?TEXT("foreL"):TEXT("foreR"));
     const int End=Id.FindChecked(Left?TEXT("handL"):TEXT("handR"));
-    const int Parent=Valley->Chimp->GetRefSkeleton().GetParentIndex(A);
+    const int Parent=Body->GetSkinnedAsset()->GetRefSkeleton().GetParentIndex(A);
     const FVector Shoulder=Pose[Parent].TransformPosition(Bind[A]-Bind[Parent]);
     const double Length=(Bind[B]-Bind[A]).Size()+(Bind[End]-Bind[B]).Size();
     const double Swinging=2.*FMath::Sin(Clock*1.3+Side);

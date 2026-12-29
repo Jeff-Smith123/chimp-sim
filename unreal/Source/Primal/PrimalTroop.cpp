@@ -36,7 +36,8 @@ namespace PrimalSocial
             TEXT("Resting"),TEXT("Exploring"),TEXT("Foraging"),TEXT("Feeding"),
             TEXT("Climbing"),TEXT("Catching up"),TEXT("Answering"),TEXT("Approaching"),
             TEXT("Grooming"),TEXT("Being groomed"),TEXT("Giving chase"),TEXT("Playing"),
-            TEXT("Displaying"),TEXT("Backing off"),TEXT("Intervening"),TEXT("Watching")};
+            TEXT("Displaying"),TEXT("Backing off"),TEXT("Intervening"),TEXT("Watching"),
+            TEXT("On its way"),TEXT("Nesting")};
         static_assert(UE_ARRAY_COUNT(Names)==int(EAction::Count));
         return Names[int(State)];
     }
@@ -88,7 +89,8 @@ TSharedPtr<FPrimalTroop> FPrimalTroop::Start(APrimalPawn& Player)
     if ((Alone && !Bench) || (Player.Review && !FParse::Param(Args,TEXT("WithTroop"))) || !Player.Western() ||
         FParse::Param(Args,TEXT("InputStudy")) || FParse::Param(Args,TEXT("MenuStudy"))) return nullptr;
     TSharedPtr<FPrimalTroop> T=MakeShareable(new FPrimalTroop(Player));
-    T->Testing=FParse::Param(Args,TEXT("TroopReview"));
+    T->TreeTest=FParse::Param(Args,TEXT("TroopTrees"));
+    T->Testing=T->TreeTest || FParse::Param(Args,TEXT("TroopReview"));
     T->Keys=FParse::Param(Args,TEXT("TroopInput"));
     T->Reel=FParse::Param(Args,TEXT("TroopReel"));
     T->Study=T->Reel || FParse::Param(Args,TEXT("TroopStudy"));
@@ -160,6 +162,7 @@ bool FPrimalTroop::Spawn()
         New->Clock=2.47*I;
         New->SetActorHiddenInGame(Host.Menu);
     }
+    MapTrees();
     Place();
     UE_LOG(LogTemp,Display,TEXT("TROOP ready seed=%d player=(%.0f,%.0f,%.0f)"),Random.GetInitialSeed(),At(0).X,At(0).Y,At(0).Z);
     return true;
@@ -205,7 +208,10 @@ void FPrimalTroop::Place()
         A.Heading=A.LastHeading=(At(0)-A.Pos).Rotation().Yaw;
         A.Yaw=0;
         A.Speed=A.Outward=FVector::ZeroVector;
-        A.Tree=A.LimbUnderfoot=A.LeftLimb=INDEX_NONE;
+        A.LeaveNest();
+        A.Tree=A.LimbUnderfoot=A.LeftLimb=A.LimbGoal=A.OnwardLimb=A.LeapFrom=A.LeapGoal=A.CatchGoal=A.LetGoOf=INDEX_NONE;
+        A.Leaping=A.CarryOut=A.OnwardLeap=A.NestPress=false;
+        A.Lift=A.HaulLeft=A.HangTurn=A.FlingLeft=A.HangBlend=A.StepUp=A.Cooldown=0;
         A.Mode=EPrimalMotion::Idle;
         A.WasGrounded=A.WasClimbing=false;
         A.Sit=A.Upright=A.Still=A.MountLeft=A.ClimbBlend=A.ClimbTransition=A.Boulder=0;
@@ -217,7 +223,8 @@ void FPrimalTroop::Place()
         M.Hunger=I==3?.74:.24;
         M.Company=I==1?.79:.34;
         M.Fatigue=.14;
-        M.Voice=M.Cooldown=M.Reply=0;
+        M.Voice=M.Cooldown=M.Reply=M.Stay=M.NextWay=0;
+        M.Way.Reset();
         Set(I,EAct::Watch,I==1?3.:I==2?1.45:5.6,0);
         Stats.Last[I]=A.Pos;
         UE_LOG(LogTemp,Display,TEXT("TROOP %s offset=(%.0f,%.0f,%.0f)"),CastList[I].Name,(A.Pos-Home).X,(A.Pos-Home).Y,(A.Pos-Home).Z);
