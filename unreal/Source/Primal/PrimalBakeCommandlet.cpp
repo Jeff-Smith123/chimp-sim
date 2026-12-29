@@ -564,6 +564,18 @@ UMaterial* GuardHair(bool Western=false)
         Atlas->SamplerType=SAMPLERTYPE_Masks;
         M->DitherOpacityMask=true;
         M->OpacityMaskClipValue=.5f;
+        // How the locks stand out against the forest. "fur" in PrimalSpeed.inl
+        // tries other values.
+        auto Dial=[&](const TCHAR* Name,int Y,float Value)
+        {
+            auto* P=Node<UMaterialExpressionScalarParameter>(M,-1220,Y);
+            P->ParameterName=Name;
+            P->DefaultValue=Value;
+            return P;
+        };
+        // Reads the strands sharper than the distance asks for (negative).
+        Atlas->MipValueMode=TMVM_MipBias;
+        Atlas->MipValue.Connect(0,Dial(TEXT("Crisp"),-450,0));
         auto* Local=CoatSamples(M);
         auto* Wet=ToPixel(M,Local);
         auto Fiber=[&](int Y,ECustomMaterialOutputType Type,const TCHAR* Code,bool WithMoisture=true)
@@ -619,7 +631,12 @@ UMaterial* GuardHair(bool Western=false)
             TEXT("float outward=Facing.y*(Rest.y<0.?-1.:1.); ")
             TEXT("return (1.-smoothstep(4.,6.,length(away)))*(1.-smoothstep(20.,23.,abs(Rest.y)))*(1.-smoothstep(.72,.82,outward));");
         auto* Cover=Fiber(-80,CMOT_Float1,
-            TEXT("return saturate(Strand.r*1.37-.014)*(1.-Fold);"),false);
+            // .37 is the coverage that the smaller mips of the atlas preserve. A
+            // steeper edge around it gives whole locks instead of a thin haze.
+            TEXT("return saturate((Strand.r-.37)*Sharp+.493)*(1.-Fold);"),false);
+        auto& Edge=Cover->Inputs.AddDefaulted_GetRef();
+        Edge.InputName=TEXT("Sharp");
+        Edge.Input.Connect(0,Dial(TEXT("Sharp"),-250,1.37f));
         auto& Hidden=Cover->Inputs.AddDefaulted_GetRef();
         Hidden.InputName=TEXT("Fold");
         Hidden.Input.Connect(0,ToPixel(M,Fold));
@@ -654,8 +671,18 @@ UMaterial* GuardHair(bool Western=false)
         Hook("Tangent",Node<UMaterialExpressionVertexTangentWS>(M,-1210,1220));
         Hook("Up",Node<UMaterialExpressionVertexNormalWS>(M,-1210,1330));
         Hook("Muscle",MusclePush(M));
+        auto* At=Node<UMaterialExpressionWorldPosition>(M,-1210,1440);
+        At->WorldPositionShaderOffset=WPT_ExcludeAllShaderOffsets;
+        Hook("Here",At);
+        Hook("Eye",Node<UMaterialExpressionCameraPositionWS>(M,-1210,1550));
+        Hook("Broad",Dial(TEXT("Broad"),1660,0));
         Clump->OutputType=CMOT_Float3;
-        Clump->Code=TEXT("return Muscle-Weight*(Tangent*WidthLength.x*.43+(Up*.14+float3(0,0,.085))*WidthLength.y);");
+        // A hair thinner than a pixel breaks up into dots. Broad is the least
+        // half width in pixels, up to three times the real one.
+        Clump->Code=TEXT("float pixel=distance(Here,Eye)*2.*ResolvedView.ClipToView[0][0]*ResolvedView.ViewSizeAndInvSize.z; ")
+            TEXT("float wide=abs(WidthLength.x); ")
+            TEXT("Muscle+=Tangent*sign(WidthLength.x)*clamp(Broad*pixel*(1.-WidthLength.y*.12)-wide,0.,wide*2.); ")
+            TEXT("return Muscle-Weight*(Tangent*WidthLength.x*.43+(Up*.14+float3(0,0,.085))*WidthLength.y);");
         D->WorldPositionOffset.Connect(0,Clump);
         D->Specular.UseConstant=true;
         // A broad card reflects like a sheet, not a bundle of thin fibres.

@@ -1,0 +1,13 @@
+# The see-through band of loose hair around the chimp. Run it with -Look=1 and
+# -SpeedPictures, then with -SpeedMoving as well, then without both for the cost.
+place walk 0 0 0
+place limb
+rounds 3
+trial sharp3       | fur Sharp 3
+trial sharp6       | fur Sharp 6
+trial sharp12      | fur Sharp 12
+trial crisp        | fur Sharp 6 | fur Crisp -1.5
+trial broad        | fur Broad 1.25
+trial full         | fur Sharp 6 | fur Crisp -1 | fur Broad 1.25
+trial full_off     | fur Sharp 6 | fur Crisp -1 | fur Broad 1.25 | r.DepthOfFieldQuality=0
+trial off          | r.DepthOfFieldQuality=0
