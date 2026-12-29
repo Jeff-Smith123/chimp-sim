@@ -56,7 +56,7 @@ def butterflies(Model,out):
     return meshes
 
 
-def animal(Model,out,asset,pattern,triangles,shape):
+def animal(Model,out,asset,pattern,shape):
     """A scanned animal in its rest pose, as a closed coloured mesh."""
     path,=found.source.glob(pattern)
     raw=path.read_bytes()
@@ -71,7 +71,7 @@ def animal(Model,out,asset,pattern,triangles,shape):
     f=np.vstack([m[2]+k for m,k in zip(meshes,start)]).astype(np.uint32)
     color=cv2.resize(found.picture(doc,raw,-1),(1024,1024),interpolation=cv2.INTER_AREA)
     cv2.imwrite(str(out/(asset+'_leaf.png')),np.dstack([color,np.full((1024,1024),255,np.uint8)]))
-    return found.shaped(Model,asset,shape(p),uv,f,min(1.,triangles/len(f)))
+    return found.shaped(Model,asset,shape(p),uv,f)
 
 
 def web(Model,out):
@@ -187,7 +187,7 @@ def animals(Model,add,models,out,trunks,rng,spawn,floor_at,water):
     print('Butterflies:',len(x),'flying,',len(a),'drinking in',len(groups),'groups')
 
     def small_white(p): return np.c_[p[:,2],p[:,1],-p[:,0]]*1.3
-    white=animal(Model,out,'cc0_pieris','cc0-small-white*',1500,small_white)
+    white=animal(Model,out,'cc0_pieris','cc0-small-white*',small_white)
     white.color=np.c_[np.ones((len(white.p),3)),np.zeros(len(white.p))]
     some=rng.permutation(len(x))[:70]
     turn=r(0,tau,70)
@@ -197,7 +197,7 @@ def animals(Model,add,models,out,trunks,rng,spawn,floor_at,water):
     def seated(p):
         p=np.c_[p[:,2],p[:,1],-p[:,0]]*1.25
         return p-[0,np.quantile(p[:,1],.01),0]
-    frog=animal(Model,out,'cc0_frog','cc0-schlegels*',3000,seated)
+    frog=animal(Model,out,'cc0_frog','cc0-schlegels*',seated)
     spots=[]
     for p,rows in rocks:
         size=np.linalg.norm(rows[:,[1,5,9]],axis=1)
@@ -241,7 +241,7 @@ def animals(Model,add,models,out,trunks,rng,spawn,floor_at,water):
     add('cc0_web',web(Model,out),x,y,z,yaw,gap,high,gap)
     # She waits head down in the middle, her back to the open side.
     def waiting(p): return (np.c_[p[:,2],p[:,0],p[:,1]]*.024+[0,.07,.045])
-    spider=animal(Model,out,'cc0_spider','cc0___joro*',5000,waiting)
+    spider=animal(Model,out,'cc0_spider','cc0___joro*',waiting)
     spider.color=np.ones((len(spider.p),4))
     one=np.ones(len(x))
     add('cc0_spider',spider,x,y,z,yaw,one,one,one)

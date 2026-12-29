@@ -114,8 +114,8 @@ def save_maps(out,asset,image):
         cv2.imwrite(str(out/(asset+'_orm.png')),half(image('_ORM')))
 
 
-def shaped(Model,asset,p,uv,f,share=1.):
-    p,uv,f=trees.reduce(p,uv,f,share)
+def shaped(Model,asset,p,uv,f):
+    p,uv,f=trees.reduce(p,uv,f,1.)
     a,b,c=p[f].transpose(1,0,2)
     face=np.cross(b-a,c-a)
     f,face=f[np.linalg.norm(face,axis=1)>1e-12],face[np.linalg.norm(face,axis=1)>1e-12]
@@ -209,7 +209,7 @@ def dress(Model,add,models,trunks,axes,bores,rng,spawn,floor_at,water,plot):
     near=big[np.argsort(away[big])][:5]
     chosen=np.unique(np.r_[near,rng.permutation(big)[:70]])
     for asset,some in zip(('bayfig_2','bayfig_3','bayfig_6'),np.array_split(rng.permutation(chosen),3)):
-        mesh=stump(Model,asset,.40,.055)
+        mesh=stump(Model,asset,.055)
         s=np.array([bores[i](y[i]+1.6*radius[i]) for i in some])
         feet=np.array([axes[i](y[i]+radius[i]) for i in some])
         add(asset,mesh,feet[:,0],ring[some].mean(1)-.06-.25*np.ptp(ring[some],axis=1),feet[:,2],r(0,tau,len(some)),s,s,s)
@@ -219,7 +219,7 @@ def dress(Model,add,models,trunks,axes,bores,rng,spawn,floor_at,water,plot):
     slim=rng.permutation(slim)[:60]
     s=np.array([bores[i](y[i]+1.6*radius[i]) for i in slim])
     feet=np.array([axes[i](y[i]+radius[i]) for i in slim])
-    add('ms_ficus',stump(Model,'ms_ficus',.6,.03),feet[:,0],floor_at(feet[:,0],feet[:,2])-.06,feet[:,2],r(0,tau,len(slim)),s,s*1.3,s)
+    add('ms_ficus',stump(Model,'ms_ficus',.03),feet[:,0],floor_at(feet[:,0],feet[:,2])-.06,feet[:,2],r(0,tau,len(slim)),s,s*1.3,s)
 
     def on_bark(tree,height,angle,out):
         """Points on trunks, with the compass angle they face."""
@@ -244,7 +244,7 @@ def dress(Model,add,models,trunks,axes,bores,rng,spawn,floor_at,water,plot):
     s=r(.42,1.05,len(tree))
     p,uv,f=read('ms_bracket')[0][0]
     # The scan grows towards -Z.
-    add('ms_bracket',shaped(Model,'ms_bracket',p*[-1,1,-1],uv,f,.4),a,b,c,angle,s,s,s)
+    add('ms_bracket',shaped(Model,'ms_bracket',p*[-1,1,-1],uv,f),a,b,c,angle,s,s,s)
     logs=np.vstack([rows for kind,_,rows in models if kind in ('ms_rotten','dead_tree_trunk_02')])
     logs=logs[rng.permutation(len(logs))[:330]]
     for (p,uv,f),group in zip(read('ms_mushroom')[0],np.array_split(rng.permutation(len(logs)*9),12)):
@@ -254,7 +254,7 @@ def dress(Model,add,models,trunks,axes,bores,rng,spawn,floor_at,water,plot):
         side=side/np.linalg.norm(side,axis=1)[:,None]*(rng.choice([-1,1],len(m))*r(.16,.46,len(m)))[:,None]
         a,c=(m[:,[3,11]]+along+side).T
         s=r(.8,1.7,len(m))
-        add('ms_mushroom',shaped(Model,'ms_mushroom',p,uv,f,min(1.,2400/len(f))),a,floor_at(a,c)-.006,c,r(0,tau,len(m)),s,s,s)
+        add('ms_mushroom',shaped(Model,'ms_mushroom',p,uv,f),a,floor_at(a,c)-.006,c,r(0,tau,len(m)),s,s,s)
     # Mounds stand in dry gaps, away from trunks.
     a,c=r(-180,180,(2,6000))
     i,j=((np.array([a,c])+192)/1.5).astype(int)
@@ -265,7 +265,7 @@ def dress(Model,add,models,trunks,axes,bores,rng,spawn,floor_at,water,plot):
     add('ms_termite',shaped(Model,'ms_termite',*read('ms_termite')[0][0]),a,floor_at(a,c)-.07*s,c,r(0,tau,len(a)),s,s*r(.75,1.1,len(a)),s,.5)
 
 
-def stump(Model,asset,share,soil):
+def stump(Model,asset,soil):
     meshes,_=read(asset)
     start=np.cumsum([0]+[len(p) for p,_,_ in meshes])
     p,uv=np.vstack([m[0] for m in meshes]),np.vstack([m[1] for m in meshes])
@@ -273,7 +273,7 @@ def stump(Model,asset,share,soil):
     if asset.startswith('bayfig'): p=p*.01
     p,uv,f=buttress(p,uv,f,soil)
     used,f=np.unique(f,return_inverse=True)
-    return shaped(Model,asset,p[used],uv[used],np.uint32(f.reshape(-1,3)),share)
+    return shaped(Model,asset,p[used],uv[used],np.uint32(f.reshape(-1,3)))
 
 
 def sheet(Model,variant):
