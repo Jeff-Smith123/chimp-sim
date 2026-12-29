@@ -142,7 +142,7 @@ UMaterial* StrandMaterial()
     constexpr int BaseColor=7;
     Dye->Inputs[0].Input.Connect(BaseColor,Node<UMaterialExpressionHairAttributes>(M,-700,-200));
     Dye->Inputs[1].InputName=TEXT("Tint");
-    Dye->Inputs[1].Input.Connect(0,Knob(TEXT("Tint"),.75f,0));
+    Dye->Inputs[1].Input.Connect(0,Knob(TEXT("Tint"),.5f,0));
     Dye->Inputs[2].InputName=TEXT("Grey");
     Dye->Inputs[2].Input.Connect(0,Knob(TEXT("Grey"),.3f,-110));
     D->BaseColor.Connect(0,Dye);

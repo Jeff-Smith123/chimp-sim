@@ -2,7 +2,9 @@
 param(
     [ValidateSet('Editor','Review','ReviewCharacters','Import','Character','Western','Light','Strands','Studio','Portrait','Camera','Contacts','Surfaces','Package','Play')]
     [string]$Action = 'Editor',
-    [string]$Engine = $env:UE59_ROOT
+    [string]$Engine = $env:UE59_ROOT,
+    # For Strands only. See COATS in tools/chimp_strands.py.
+    [string]$Coat = 'coarse'
 )
 $ErrorActionPreference = 'Stop'
 $blender = Join-Path $env:ProgramFiles 'Blender Foundation\Blender 5.0\blender.exe'
@@ -109,7 +111,7 @@ switch ($Action) {
         $western = Join-Path $PSScriptRoot 'Intermediate\Western'
         New-Item -ItemType Directory -Force -Path $western | Out-Null
         Copy-Item -Path (Join-Path $characters '*_light.bin') -Destination $western -Force
-        & python (Join-Path $PSScriptRoot '..\tools\chimp_strands.py') --dir $characters --out $western
+        & python (Join-Path $PSScriptRoot '..\tools\chimp_strands.py') --dir $characters --out $western --coat $Coat
         if ($LASTEXITCODE -ne 0) { throw 'Hair strand generation failed' }
         & $editor $project -run=PrimalBake -StrandsOnly -nullrhi -unattended -nop4 -nosplash -nosound -NoLiveCoding
     }

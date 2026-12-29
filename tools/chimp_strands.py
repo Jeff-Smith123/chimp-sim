@@ -1,6 +1,7 @@
 """Turn the hair cards of a chimp into single hairs for Unreal's groom system.
 
     python tools/chimp_strands.py [--dir tests/characters] [--out unreal/Intermediate/Western]
+        [--coat coarse]
 
 Reads <name>.bin of tools/western.py and writes <name>_strands.bin. The hairs
 follow the cards, so the coat keeps its partings, lengths and grey hairs. A
@@ -22,10 +23,15 @@ else:
 
 VARIANTS = ('male', 'female', 'juvenile')
 POINTS = 5
-# Hairs drawn from each ordinary card. A guard card is one hair already.
-PER_CARD = 2
-# Extra short hairs where the cards leave the skin bare.
-THIN = 22000
+# For each coat: hairs drawn from an ordinary card (a guard card is one hair
+# already), extra hairs where the cards leave the skin bare, how thick the hairs
+# are, and how far their tips stand off, in metres.
+COATS = {
+    'fine': (2., 22000, 1., 0.),
+    'fuller': (2.4, 32000, 1.3, .002),
+    'coarse': (2.7, 40000, 1.6, .004),
+    'shaggy': (3.2, 52000, 2., .007),
+}
 # Real chimpanzee hair is about .1 mm thick. A screen at arm's length from the
 # animal can't show that, and a coat of so few would be bald. In centimetres.
 WIDTH, GUARD = .052, .040
@@ -44,7 +50,7 @@ def in_fold(p):
     return (np.linalg.norm(away, axis=1) < 5.) & (abs(y) < 21.5)
 
 
-def undercoat(skin, roots, cards, grey, rng):
+def undercoat(skin, roots, cards, grey, thin, rng):
     """Short hairs for the flanks and the neck, where the cards are few and the
     painted skin shows between them. They lie the way the cards near them lie."""
     p, n, _, _, f, uv = skin
@@ -54,7 +60,7 @@ def undercoat(skin, roots, cards, grey, rng):
     # Skin of the face, hands, feet and ears has no coat.
     open_skin = np.maximum(np.maximum(bare, blue), green*2)[f].max(1)
     area *= open_skin < .08
-    face = rng.choice(len(f), THIN*2, p=area/area.sum())
+    face = rng.choice(len(f), thin*2, p=area/area.sum())
     b = rng.exponential(size=(len(face), 3))
     b /= b.sum(1, keepdims=True)
     at = (tri[face]*b[:, :, None]).sum(1)
@@ -71,7 +77,7 @@ def undercoat(skin, roots, cards, grey, rng):
     # The five nearest of a quarter of the cards lie within this circle: the
     # wider it is, the barer the place.
     wanted = np.clip((gap-.011)/.016, 0, 1)**1.5
-    pick = rng.choice(len(at), min(THIN, int((wanted > 0).sum())), replace=False, p=wanted/wanted.sum())
+    pick = rng.choice(len(at), min(thin, int((wanted > 0).sum())), replace=False, p=wanted/wanted.sum())
     at, up, near = at[pick], up[pick], near[pick]
     c = cards[near]
     along = c[:, 4]-c[:, :2].mean(1)
@@ -85,7 +91,8 @@ def undercoat(skin, roots, cards, grey, rng):
     return made, grey[near]*.6, up
 
 
-def strands(parts, seed=71):
+def strands(parts, coat='coarse', seed=71):
+    per_card, thin, coarse, loft = COATS[coat]
     p, n, _, _, _, uv = parts['GuardHair']
     rng = np.random.default_rng(seed)
     cards, uv = p.reshape(-1, 5, 3).astype(float), uv.reshape(-1, 5, 2)
@@ -95,13 +102,14 @@ def strands(parts, seed=71):
     keep = ~(in_fold(cards[:, :2].mean(1)) & (abs(outward[:, 0]) < .77))
     cards, grey, tile, outward = cards[keep], grey[keep], tile[keep], outward[keep]
     guard = tile >= 14
-    more, tint, up = undercoat(parts['fur'], cards[:, :2].mean(1), cards, grey, rng)
+    more, tint, up = undercoat(parts['fur'], cards[:, :2].mean(1), cards, grey, thin, rng)
     bare = in_fold(more[:, :2].mean(1)) & (abs(up[:, 0]) < .77)
     more, tint, up = more[~bare], tint[~bare], up[~bare]
     cards, grey, outward = np.concatenate((cards, more)), np.concatenate((grey, tint)), np.concatenate((outward, up))
     guard = np.concatenate((guard, np.ones(len(more), bool)))
-    pick = np.concatenate((np.flatnonzero(guard), np.repeat(np.flatnonzero(~guard), PER_CARD)))
-    first = np.concatenate((np.ones(guard.sum(), bool), np.tile(np.arange(PER_CARD) == 0, (~guard).sum())))
+    each = int(per_card)+(rng.random((~guard).sum()) < per_card % 1)
+    pick = np.concatenate((np.flatnonzero(guard), np.repeat(np.flatnonzero(~guard), each)))
+    first = np.concatenate((np.ones(guard.sum(), bool), np.concatenate([np.arange(k) == 0 for k in each])))
     c, g, single, up = cards[pick], grey[pick], guard[pick], outward[pick]
     root, middle, tip = c[:, :2].mean(1), c[:, 2:4].mean(1), c[:, 4]
     half = (c[:, 1]-c[:, 0])/2
@@ -116,9 +124,9 @@ def strands(parts, seed=71):
     start = np.where(single, 0., rng.uniform(-.85, .85, count))
     stray = np.where(single, 0., rng.uniform(-.28, .28, count))
     wave, turn, phase = rng.uniform(.02, .12, count), rng.uniform(3, 9, count), rng.uniform(0, 6.3, count)
-    lift = rng.uniform(-.0012, .0022, count)*np.where(single, 0, 1)
+    lift = rng.uniform(-.0012, .0022, count)*np.where(single, 0, 1)+loft*rng.uniform(.3, 1., count)
     points, widths, colors = [], [], []
-    thick = np.where(single, GUARD, WIDTH)*rng.uniform(.72, 1.25, count)
+    thick = coarse*np.where(single, GUARD, WIDTH)*rng.uniform(.72, 1.25, count)
     pigment = rng.uniform(.25, 1., count)
     dark, pale = np.array((.0165, .0142, .0131)), np.array((.17, .163, .147))
     dye = dark+(pale-dark)*(g**3)[:, None]
@@ -155,12 +163,13 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--dir', type=Path, default=base/'tests/characters')
     parser.add_argument('--out', type=Path, default=base/'unreal/Intermediate/Western')
+    parser.add_argument('--coat', choices=COATS, default='coarse')
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     for name in VARIANTS:
         parts = read(args.dir/f'{name}.bin')[2]
         hair = parts['GuardHair']
-        made = strands(parts)
+        made = strands(parts, args.coat)
         p, w, c = made
         assert all(np.isfinite(a).all() for a in made) and w.min() > 0 and c.min() > 0
         # The new hairs must stay within the coat of cards.
