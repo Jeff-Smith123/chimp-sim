@@ -77,18 +77,21 @@ FVector FPrimalTroop::Steering(int I,FVector Goal,double Pace,bool Sprint) const
     const bool Climb=M.State==EAct::Climb;
     FVector Avoid=FVector::ZeroVector;
     const FVector Here=A.Pos+Flat(A.Speed)*.16;
+    // Walk well round a partner on the way to its other side, and come close
+    // only for the last step.
+    const double Round=FMath::SmoothStep(45.,90.,Dist);
     // Look ahead to the stopping positions. Avoid a pair nose to nose
     // without preventing the last step to a grooming partner's shoulder.
     for (int J=0;J<Count;++J) if (I!=J && FMath::Abs(At(J).Z-A.Pos.Z)<105.)
     {
         const bool Partner=Meeting && J==M.Peer;
         const FVector GapTo=Flat(Here-At(J)-P(J).Speed*.13);
-        const double Radius=(A.BodyScale+P(J).BodyScale)*(Partner?28.:BodyRadius);
+        const double Radius=(A.BodyScale+P(J).BodyScale)*(Partner?FMath::Lerp(28.,double(BodyRadius),Round):BodyRadius);
         const double Push=FMath::Clamp((Radius+12.-GapTo.Size())/30.,0.,1.);
         if (Push<=0.) continue;
         const FVector Away=GapTo.GetSafeNormal(UE_SMALL_NUMBER,FVector::RightVector);
         Avoid+=Away*(Push*2.1);
-        if ((Away|Delta)<0. && !Partner)
+        if ((Away|Delta)<0. && (!Partner || Round>.5))
             Avoid+=FVector::CrossProduct(Away,FVector::UpVector)*Push;
     }
 
