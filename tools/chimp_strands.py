@@ -50,6 +50,15 @@ def in_fold(p):
     return (np.linalg.norm(away, axis=1) < 5.) & (abs(y) < 21.5)
 
 
+def furry(at, skin):
+    """0 on the bare skin of face, ears, hands and feet, 1 in the coat."""
+    p, bare = skin[0].astype(np.float32), skin[5][:, 4]
+    size, near = (p*p).sum(1), np.zeros(len(at), int)
+    for start in range(0, len(at), 512):
+        near[start:start+512] = (size-2*at[start:start+512].astype(np.float32)@p.T).argmin(1)
+    return 1-np.clip(bare[near]/.3, 0, 1)
+
+
 def undercoat(skin, roots, cards, grey, thin, rng):
     """Short hairs for the flanks and the neck, where the cards are few and the
     painted skin shows between them. They lie the way the cards near them lie."""
@@ -103,14 +112,18 @@ def strands(parts, coat='coarse', seed=71):
     cards, grey, tile, outward = cards[keep], grey[keep], tile[keep], outward[keep]
     guard = tile >= 14
     more, tint, up = undercoat(parts['fur'], cards[:, :2].mean(1), cards, grey, thin, rng)
+    # The few hairs of the face stay fine in every coat. Thick, they look like ink.
+    full = furry(cards[:, :2].mean(1), parts['fur'])
     bare = in_fold(more[:, :2].mean(1)) & (abs(up[:, 0]) < .77)
     more, tint, up = more[~bare], tint[~bare], up[~bare]
     cards, grey, outward = np.concatenate((cards, more)), np.concatenate((grey, tint)), np.concatenate((outward, up))
     guard = np.concatenate((guard, np.ones(len(more), bool)))
-    each = int(per_card)+(rng.random((~guard).sum()) < per_card % 1)
+    full = np.concatenate((full, np.ones(len(more))))
+    per_card = 2+(per_card-2)*full[~guard]
+    each = per_card.astype(int)+(rng.random(len(per_card)) < per_card % 1)
     pick = np.concatenate((np.flatnonzero(guard), np.repeat(np.flatnonzero(~guard), each)))
     first = np.concatenate((np.ones(guard.sum(), bool), np.concatenate([np.arange(k) == 0 for k in each])))
-    c, g, single, up = cards[pick], grey[pick], guard[pick], outward[pick]
+    c, g, single, up, full = cards[pick], grey[pick], guard[pick], outward[pick], full[pick]
     root, middle, tip = c[:, :2].mean(1), c[:, 2:4].mean(1), c[:, 4]
     half = (c[:, 1]-c[:, 0])/2
     count = len(pick)
@@ -124,9 +137,9 @@ def strands(parts, coat='coarse', seed=71):
     start = np.where(single, 0., rng.uniform(-.85, .85, count))
     stray = np.where(single, 0., rng.uniform(-.28, .28, count))
     wave, turn, phase = rng.uniform(.02, .12, count), rng.uniform(3, 9, count), rng.uniform(0, 6.3, count)
-    lift = rng.uniform(-.0012, .0022, count)*np.where(single, 0, 1)+loft*rng.uniform(.3, 1., count)
+    lift = rng.uniform(-.0012, .0022, count)*np.where(single, 0, 1)+loft*full*rng.uniform(.3, 1., count)
     points, widths, colors = [], [], []
-    thick = coarse*np.where(single, GUARD, WIDTH)*rng.uniform(.72, 1.25, count)
+    thick = (1+(coarse-1)*full)*np.where(single, GUARD, WIDTH)*rng.uniform(.72, 1.25, count)
     pigment = rng.uniform(.25, 1., count)
     dark, pale = np.array((.0165, .0142, .0131)), np.array((.17, .163, .147))
     dye = dark+(pale-dark)*(g**3)[:, None]
