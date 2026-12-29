@@ -475,7 +475,7 @@ void APrimalPawn::RunRoamChecks(bool Steers)
     }
     UE_LOG(LogTemp,Display,TEXT("PRIMAL roam%s: %d players, %d came down to the ground, %d of them in 5 seconds; %.1f m each at %.0f cm/s, %d leaps, standing still %.0f%% of the time, the view turns %.0f degrees a second"),
         Steers?TEXT(""):TEXT(" without steering"),Started,Fell,Soon,Gone/FMath::Max(1,Started)*.01,Gone/FMath::Max(1,Frames)*60.,Leaps,100.*Halted/FMath::Max(1,Frames),Spun*60./FMath::Max(1,Frames));
-    const bool Good=Fell==0 && Gone>(Steers?1000.:700.)*Started && Halted*8<Frames;
+    const bool Good=Fell==0 && Gone>(Steers?2000.:2800.)*Started && Halted*8<Frames;
     UE_LOG(LogTemp,Display,TEXT("PRIMAL %s gets through the canopy without a fall%s"),Good?TEXT("PASS"):TEXT("FAIL"),Steers?TEXT(""):TEXT(", the view left alone"));
     if (!Good) ++Failures;
 }
