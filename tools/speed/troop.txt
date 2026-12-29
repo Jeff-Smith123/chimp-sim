@@ -1,0 +1,10 @@
+# Run with -WithTroop. Each trial takes one of the savings back.
+place walk 0 0 0
+place limb
+rounds 3
+trial old_way      | hair traced 1 | primal.TroopDetail=0 | r.RayTracing.AsyncBuild=0
+# Every hair on every chimp.
+trial troop_full   | primal.TroopDetail=0
+trial hair_traced  | hair traced 1
+trial build_sync   | r.RayTracing.AsyncBuild=0
+trial troop_hidden | shown troop 0

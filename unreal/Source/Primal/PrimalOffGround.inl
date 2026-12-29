@@ -43,8 +43,13 @@ void APrimalPawn::UpdateOffGround(double Dt)
     Cling=Motionless?Cling+Dt:0.;
     if (FreeArm==0.) FreeHand=!Holds[0].Locked || (Holds[1].Locked && Holds[0].Point.Z<Holds[1].Point.Z)?0:1;
     const double Hang=Motionless && Western() && Holds[1-FreeHand].Locked?FMath::SmoothStep(.7,1.5,Cling):0.;
-    Ease(FreeArm,Hang,Hang>FreeArm?5.:14.);
+    // It sinks slowly, and swings back up at an even pace to climb on.
+    FreeArm+=FMath::Clamp(Hang-FreeArm,-Dt/.44,Dt/1.05);
     if (!Climbing() || (Hang==0. && FreeArm<.004)) FreeArm=0.;
+
+    // Past a trunk the belly turns to the bark.
+    const double Past=1.-HaulLeft;
+    Ease(PassRoll,PassTree==INDEX_NONE?0.:.85*FMath::Sign(HaulArc)*FMath::SmoothStep(.06,.30,Past)*(PassLeap?1.:1.-FMath::SmoothStep(.58,.86,Past)),16.);
 
     PushOff=Airborne()?FMath::Max(0.,PushOff-Dt/.17):0.;
 
@@ -62,14 +67,14 @@ void APrimalPawn::UpdateOffGround(double Dt)
     Ease(ShakePower,ShakeTime<ShakeLength && Standing?FMath::Square(FMath::Sin(PI*ShakeTime/ShakeLength)):0.,16.);
 
     // Stand up where the water would reach the chest of an animal on all fours.
-    const double Depth=(Valley->River(Pos)-Valley->HeightAt(Pos))/BodyScale;
-    const bool Afoot=Western() && !Swimming && !Climbing() && !Airborne();
+    const double Depth=(Valley->River(Pos)-Bare(Pos))/BodyScale;
+    const bool Afoot=Western() && !Swimming && !Climbing() && !Airborne() && !Hanging();
     const bool Deep=Afoot && S<260. && Depth>(Wading>.5?21.:27.);
     Wading=FMath::Clamp(Wading+Dt*(Deep?2.1:Afoot?-1.7:-5.),0.,1.);
 
     // Heavy work opens the mouth. Recovery is slower than the onset.
     const double Work=Climbing()?ClimbPower*FMath::Min(1.,ClimbTravel.Size()/FMath::Max(.001,Dt*220.*BodyScale)):.22*SwimDrive;
-    Ease(Effort,FMath::Clamp(Work+.8*FMath::SmoothStep(.55,.05,Energy),0.,1.),Work>Effort?2.2:.8);
+    Ease(Effort,FMath::Clamp(Work+.8*(1.-FMath::SmoothStep(.05,.55,Energy)),0.,1.),Work>Effort?2.2:.8);
 }
 
 void APrimalPawn::KeepEnds()
@@ -145,9 +150,9 @@ void APrimalPawn::BlendEnds(int I,FVector& Wrist,FQuat& Grip)
         Wrist=FMath::Lerp(Wrist,Bark,Stay);
         Grip=FQuat::Slerp(Grip,Sole,Stay);
     }
-    else if (ClimbTransition>0. || SwimTransition>0.)
+    else if (ClimbTransition>0. || SwimTransition>0. || HangShift>0.)
     {
-        const double Left=FMath::Max(ClimbTransition,SwimTransition);
+        const double Left=FMath::Max(HangShift,FMath::Max(ClimbTransition,SwimTransition));
         FVector From=PreviousEnds[I].GetLocation();
         double Tuck=FMath::SmoothStep(0.,1.,Left);
         if (MountLeft>0.)
@@ -161,10 +166,38 @@ void APrimalPawn::BlendEnds(int I,FVector& Wrist,FQuat& Grip)
             Tuck=1.-FMath::SmoothStep(Leave,Land,Done);
         }
         // On the ground each limb steps down from where it was, see TouchDown().
-        const bool Grounded=!Climbing() && !Airborne() && Mode!=EPrimalMotion::Swim;
+        const bool Grounded=!Climbing() && !Airborne() && Mode!=EPrimalMotion::Swim && !Hanging();
         const FVector Pad=ContactPoint(I,true), Touch=Wrist+Grip.RotateVector(Pad);
         Grip=FQuat::Slerp(Grip,PreviousEnds[I].GetRotation(),Tuck);
         Wrist=Grounded?Touch-Grip.RotateVector(Pad):FMath::Lerp(Wrist,From,Tuck);
+        // Reach round a trunk on the way to a hold or away from it, not
+        // through it. The fingers are where they were in the last picture.
+        if ((Climbing() || Airborne()) && Tuck>0.)
+        {
+            const int End=Id.FindChecked(I==0?TEXT("handL"):I==1?TEXT("handR"):I==2?TEXT("footL"):TEXT("footR"));
+            const auto& Ref=Body->GetSkinnedAsset()->GetRefSkeleton();
+            FVector Tips[7]={FVector::ZeroVector};
+            int Count=1;
+            for (const auto& Item:FingerPads)
+            {
+                const int Palm=Ref.GetParentIndex(Ref.GetParentIndex(Ref.GetParentIndex(Item.Key)));
+                if (Palm==End && Count<7) Tips[Count++]=Pose[End].InverseTransformPosition(Pose[Item.Key].TransformPosition(Item.Value));
+            }
+            for (int T:Nearby)
+            {
+                const auto& Trunk=Valley->Trees[T];
+                const FVector Hub=Actor.TransformPosition(Wrist)-Trunk.Base;
+                if (Hub.Size2D()>Trunk.Radius*1.6+60.) continue;
+                const FVector Away=Hub.GetSafeNormal2D();
+                double Short=0.;
+                for (int N=0;N<Count;++N)
+                {
+                    const FVector Off=Actor.TransformPosition(Wrist+Grip.RotateVector(Tips[N]))-Trunk.Base;
+                    Short=FMath::Max(Short,(Valley->BarkRadius(T,Off.GetSafeNormal2D(),Off.Z+Trunk.Base.Z)-(Off|Away))/BodyScale+(N?.6:4.));
+                }
+                Wrist+=Actor.InverseTransformVectorNoScale(Away)*(FMath::Min(Short,60.)*FMath::Min(1.,6.*Tuck));
+            }
+        }
     }
     if (I==FreeHand && FreeArm>0.)
     {
@@ -173,10 +206,13 @@ void APrimalPawn::BlendEnds(int I,FVector& Wrist,FQuat& Grip)
         const int Clav=Id.FindChecked(I?TEXT("clavR"):TEXT("clavL")), Upper=Id.FindChecked(I?TEXT("upperR"):TEXT("upperL"));
         const int Fore=Id.FindChecked(I?TEXT("foreR"):TEXT("foreL")), Hand=Id.FindChecked(I?TEXT("handR"):TEXT("handL"));
         const double Length=(Bind[Fore]-Bind[Upper]).Size()+(Bind[Hand]-Bind[Fore]).Size();
-        const FVector Rest=Pose[Clav].TransformPosition(Bind[Upper]-Bind[Clav])+FVector(3.+4.*FMath::Sin(Clock*1.5),Side*15.,-.93*Length);
+        const FVector Rest=Pose[Clav].TransformPosition(Bind[Upper]-Bind[Clav])+FVector(3.+4.*FMath::Sin(Clock*1.5),Side*21.,-.93*Length);
         const double Ease=FMath::SmoothStep(0.,1.,FreeArm);
-        Wrist=FMath::Lerp(Wrist,Rest,Ease)+FVector(-17.*FMath::Sin(PI*Ease),0,0);
-        Grip=FQuat::Slerp(Grip,Twist(-Side*.55)*Bend(.32+.1*FMath::Sin(Clock*1.5-.6)),Ease);
+        Wrist=FMath::Lerp(Wrist,Rest,Ease)+FVector(-9.,Side*26.,0)*FMath::Sin(PI*Ease);
+        // More than half a turn lies between the two, so go through the middle.
+        // The shortest way would fold the hand back over the forearm.
+        const FQuat Loose=Twist(-Side*.55)*Bend(.32+.1*FMath::Sin(Clock*1.5-.6)), Middle=Twist(-Side*.4)*Bend(-1.3);
+        Grip=Ease<.5?FQuat::Slerp(Grip,Middle,2.*Ease):FQuat::Slerp(Middle,Loose,2.*Ease-1.);
     }
 }
 
@@ -187,7 +223,7 @@ void APrimalPawn::WadingHand(int I,FVector& Pad,FQuat& Grip)
     const bool Left=I==0;
     const double Side=Left?1.:-1.;
     const int A=Id.FindChecked(Left?TEXT("upperL"):TEXT("upperR"));
-    const int Parent=Valley->Chimp->GetRefSkeleton().GetParentIndex(A);
+    const int Parent=Body->GetSkinnedAsset()->GetRefSkeleton().GetParentIndex(A);
     const FVector Shoulder=Pose[Parent].TransformPosition(Bind[A]-Bind[Parent]);
     // Each arm dips as the weight goes over the leg on its side.
     const double Teeter=FMath::Sin(2*PI*Phase+(Left?0.:PI))*FMath::Min(1.,Speed.Size()/60.)+.4*FMath::Sin(Clock*1.7+2.*Side);
@@ -199,4 +235,121 @@ void APrimalPawn::WadingHand(int I,FVector& Pad,FQuat& Grip)
     const double Take=FMath::SmoothStep(.15,1.,Wading);
     Grip=FQuat::Slerp(Grip,Loose,Take);
     Pad=FMath::Lerp(Pad,Wrist+Loose.RotateVector(ContactPoint(I,true)),Take);
+}
+
+// Take hold of a limb beside the trunk and climb over its edge.
+void APrimalPawn::StartHaul(int32 Goal,FVector Target)
+{
+    const auto& T=Valley->Trees[Tree];
+    const auto On=Valley->OnLimb(Goal,Target);
+    HaulFrom=Pos;
+    HaulTo=Target;
+    HaulYaw=Heading;
+    HaulTurn=FMath::FindDeltaAngleDegrees(Heading,On.Along.Rotation().Yaw);
+    HaulArc=FMath::FindDeltaAngleDegrees((Pos-T.Base).Rotation().Yaw,(Target-T.Base).Rotation().Yaw);
+    // Come round on the side where the limb is.
+    if (FMath::Abs(HaulTurn)>120. && HaulTurn*HaulArc<0.) HaulTurn+=HaulTurn<0.?360.:-360.;
+    HaulTime=HaulLeft=FMath::Lerp(.95,1.20,FMath::SmoothStep(40.,150.,FVector::Dist2D(Pos,Target)))*(ChimpIndex==2?.85:1.);
+    // It passes the limb on the side where it hangs.
+    const auto Beside=Valley->OnLimb(Goal,Pos);
+    const double Off=(Pos-Beside.Middle)|FVector(-Beside.Along.Y,Beside.Along.X,0);
+    HaulSide=FMath::Abs(Off)>5.?FMath::Sign(Off):HaulArc>0.?-1.:1.;
+    LimbUnderfoot=Goal;
+    Tree=-1;
+    Mode=EPrimalMotion::Jump;
+    Lift=0;
+    PushOff=0;
+    Speed=FVector::ZeroVector;
+    // The first hold is the part of the limb that is nearest to the chest.
+    const FTransform End(FRotator(0,HaulYaw+HaulTurn,0).Quaternion(),Target,FVector(BodyScale));
+    const auto Near=Valley->OnLimb(Goal,Pos);
+    for (int I=0;I<4;++I)
+    {
+        HaulRest[I]=Narrow(End.TransformPosition(RestTrack(I,1,0)));
+        HaulRest[I].Z=Footing(HaulRest[I])-.32*BodyScale;
+        if (I>1) continue;
+        // The hand on the side of the trunk holds closer to it.
+        const FVector Left=FRotator(0,Heading,0).Quaternion().RotateVector(FVector::RightVector);
+        const double Along=(I?-1.:1.)*((Left|Near.Along)<0.?-13.:13.)*BodyScale;
+        const double Out=FMath::Max(0.,T.Radius+24.*BodyScale-FVector::Dist2D(Near.Middle,T.Base));
+        FVector Hold=Near.Middle+Near.Along*(Along+Out);
+        Hold+=(Pos-Near.Middle).GetSafeNormal2D()*(.35*Near.Radius);
+        Hold.Z=Footing(Hold);
+        HaulHold[I]=Hold;
+    }
+}
+
+// Pull up on both hands, bring the body over the edge and turn outwards.
+void APrimalPawn::Haul(double Dt)
+{
+    if (PassTree!=INDEX_NONE) { Pass(Dt); return; }
+    const auto& T=Valley->Trees[Valley->Limbs[LimbUnderfoot].Tree];
+    HaulLeft=FMath::Max(0.,HaulLeft-Dt);
+    const double Done=1.-HaulLeft/HaulTime;
+    const double Over=FMath::SmoothStep(.12,.92,Done), Raise=FMath::SmoothStep(.10,.72,Done);
+    const FVector A=HaulFrom-T.Base, B=HaulTo-T.Base;
+    // It leans in to pull, so the feet stay a little further out.
+    const double Further=20.*BodyScale*FMath::SmoothStep(0.,.12,Done)*(1.-FMath::SmoothStep(.5,.85,Done));
+    const double Far=FMath::Lerp(A.Size2D(),B.Size2D(),Over)+Further;
+    const FVector Way=FRotator(0,A.Rotation().Yaw+HaulArc*Over,0).Vector();
+    Pos=FVector(T.Base.X+Way.X*Far,T.Base.Y+Way.Y*Far,FMath::Lerp(HaulFrom.Z,HaulTo.Z,Raise));
+    // The trunk of the body goes round the wood, not through it.
+    const auto On=Valley->OnLimb(LimbUnderfoot,Pos);
+    const FVector Aside=FVector(-On.Along.Y,On.Along.X,0)*HaulSide;
+    const double Middle=On.Top-On.Radius, Keep=On.Radius+18.*BodyScale;
+    const double Height=FMath::Clamp(Middle,Pos.Z+32.*BodyScale,Pos.Z+100.*BodyScale)-Middle;
+    const double Need=FMath::Sqrt(FMath::Max(0.,Keep*Keep-Height*Height));
+    Pos+=Aside*(FMath::Max(0.,Need-((Pos-On.Middle)|Aside))*FMath::SmoothStep(0.,.16,Done));
+    Heading=HaulYaw+HaulTurn*FMath::SmoothStep(.18,.92,Done);
+    Energy-=Dt*.065;
+    if (HaulLeft>0.) return;
+    Mode=EPrimalMotion::Idle;
+    Pos=HaulTo;
+    Leaping=false;
+}
+
+// The hands take hold one after the other and later step to where they carry
+// the body on the limb. The feet push off the bark and step up last.
+FVector APrimalPawn::HaulLimb(int I,FQuat& Grip)
+{
+    const FTransform& Actor=GetActorTransform();
+    const double Done=1.-HaulLeft/HaulTime;
+    // The hand on the side of the limb goes first, the foot there last.
+    const bool First=(HaulArc>0.)==(I%2==0);
+    auto Reach=[&](FVector From,FVector To,double Start,double End,double Arc)
+    {
+        const double U=FMath::Clamp((Done-Start)/(End-Start),0.,1.);
+        return FMath::Lerp(From,To,FMath::SmoothStep(0.,1.,U))+FVector(0,0,Arc*BodyScale*FMath::Square(FMath::Sin(PI*U)));
+    };
+    const double Side=I%2?-1.:1.;
+    const FQuat Rest=Twist(-Side*(I<2?.18:.02));
+    const FQuat Bark=Actor.InverseTransformRotation(Holds[I].Rotation);
+    FVector World;
+    if (I<2)
+    {
+        const double Start=First?0.:.13;
+        World=Reach(Holds[I].Point,HaulHold[I],Start,Start+.26,13.);
+        if (Done>.5) World=Reach(HaulHold[I],HaulRest[I],First?.52:.70,First?.76:.94,9.);
+        Grip=FQuat::Slerp(Bark,Rest,FMath::SmoothStep(Start,Start+.24,Done));
+    }
+    else
+    {
+        const double Start=First?.36:.52;
+        World=Reach(Holds[I].Point,HaulRest[I],Start,First?.80:.98,15.);
+        Grip=FQuat::Slerp(Bark,Rest,FMath::SmoothStep(Start,Start+.3,Done));
+    }
+    return AirPad[I]=Actor.InverseTransformPosition(World);
+}
+
+// How far the fingers of a hand are hooked during the pull. They open to let
+// go of the bark, close over the edge of the limb and open again at the top.
+double APrimalPawn::HaulGrip(int I) const
+{
+    if (PassTree!=INDEX_NONE) return .25;
+    const double Done=1.-HaulLeft/HaulTime;
+    const bool First=(HaulArc>0.)==(I%2==0);
+    const double Start=First?0.:.13, Off=First?.52:.70;
+    const double OnBark=1.-FMath::SmoothStep(Start,Start+.09,Done);
+    const double OnLimb=FMath::SmoothStep(Start+.13,Start+.26,Done)*(1.-FMath::SmoothStep(Off-.03,Off+.10,Done));
+    return FMath::Max(FMath::Max(OnBark,.85*OnLimb),.25);
 }

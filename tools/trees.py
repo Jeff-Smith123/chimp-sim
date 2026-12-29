@@ -209,6 +209,7 @@ class Grove:
         self.height,self.foot={},{}
         for asset in trees:
             parts=load(asset)
+            if asset=='jacaranda_tree': parts['trunk']=(self.leader(parts['trunk'][0]),*parts['trunk'][1:])
             for part,mesh in parts.items():
                 self.meshes[asset,part]=[model(Model,asset,part,*mesh)]
             p,n,uv,f=parts['trunk']
@@ -229,6 +230,22 @@ class Grove:
             self.height[asset]=[m.p[:,1].max() for m in self.meshes[asset,'leaves']]
         self.meshes['shrub_01','leaves']=[shrub(Model,k) for k in range(3)]
         self.height['shrub_01']=[m.p[:,1].max() for m in self.meshes['shrub_01','leaves']]
+
+    @staticmethod
+    def leader(p):
+        """The trunk of the jacaranda scan stops at a flat, flared top with a
+        thinner branch standing on it. Draw that top in until it closes inside
+        the branch."""
+        axis=np.stack([np.interp(p[:,1],[9.2,9.7,10.2],[1.40,1.47,1.50]),p[:,1],np.interp(p[:,1],[9.2,9.7,10.2],[1.79,1.84,1.89])],1)
+        out=p-axis
+        far=np.linalg.norm(out,axis=1)
+        t=np.clip((p[:,1]-9.3)/.8,0,1)
+        # Wide at the bottom, a few centimetres at the top.
+        most=.19-.15*t*t*(3-2*t)
+        near=(p[:,1]>9.3)&(far<.6)
+        q=p.copy()
+        q[near]=(axis+out*np.minimum(1,most/np.maximum(far,1e-6))[:,None])[near]
+        return q
 
     @staticmethod
     def stem(parts,letter):

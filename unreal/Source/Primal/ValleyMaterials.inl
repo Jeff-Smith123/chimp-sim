@@ -4,12 +4,14 @@ constexpr const TCHAR* ScanNames[]={
     TEXT("rock_moss_set_01"),TEXT("tree_stump_01"),TEXT("dead_tree_trunk_02"),
     TEXT("rock_moss_set_02"),TEXT("rock_face_02"),TEXT("root_cluster_01"),TEXT("dry_branches_medium_01"),
     TEXT("tree_small_02_trunk"),TEXT("tree_small_02_branch"),TEXT("island_tree_01_trunk"),TEXT("island_tree_01_branch"),
-    TEXT("jacaranda_tree_trunk"),TEXT("jacaranda_tree_branch"),TEXT("pachira_aquatica_01_trunk")
+    TEXT("jacaranda_tree_trunk"),TEXT("jacaranda_tree_branch"),TEXT("pachira_aquatica_01_trunk"),
+    TEXT("bayfig_2"),TEXT("bayfig_3"),TEXT("bayfig_6"),TEXT("ms_ficus"),TEXT("ms_rotten"),TEXT("ms_termite"),TEXT("ms_mushroom"),TEXT("ms_bracket")
 };
 constexpr const TCHAR* LeafNames[]={
     TEXT("fern_02"),TEXT("nettle_plant"),TEXT("periwinkle_plant"),TEXT("shrub_sorrel_01"),
     TEXT("tree_small_02_leaves"),TEXT("island_tree_01_leaves"),TEXT("jacaranda_tree_leaves"),TEXT("pachira_aquatica_01_leaves"),
-    TEXT("calathea_orbifolia_01_leaves"),TEXT("anthurium_botany_01_leaves"),TEXT("shrub_01_leaves")
+    TEXT("calathea_orbifolia_01_leaves"),TEXT("anthurium_botany_01_leaves"),TEXT("shrub_01_leaves"),
+    TEXT("ms_taro"),TEXT("ms_ginger"),TEXT("ms_palm"),TEXT("ms_leather"),TEXT("ms_silver"),TEXT("ms_climber")
 };
 // Colour in RGB and roughness in alpha, packed by tools/trees.py.
 constexpr const TCHAR* BarkNames[]={
@@ -18,6 +20,22 @@ constexpr const TCHAR* BarkNames[]={
 constexpr const TCHAR* FigNames[]={
     TEXT("figleaf"),TEXT("figfall"),TEXT("figform"),TEXT("figwood"),TEXT("figtwig")
 };
+// Small animals of tools/critters.py, with the materials in Critters.inl.
+constexpr const TCHAR* CritterNames[]={
+    TEXT("ms_butterfly"),TEXT("cc0_pieris"),TEXT("cc0_frog"),TEXT("cc0_spider"),TEXT("cc0_web")
+};
+bool IsCritter(const FString& Name)
+{
+    for (auto* Critter:CritterNames) if (Name.StartsWith(Critter)) return true;
+    return false;
+}
+// The downloaded models of tools/found.py. Not everybody has the files.
+bool IsFound(const FString& Name) { return Name.StartsWith(TEXT("ms_")) || Name.StartsWith(TEXT("bayfig_")); }
+bool IsMissing(const FString& Name)
+{
+    const FString File=FPaths::ProjectDir()/TEXT("Intermediate/Valley")/Name;
+    return (IsFound(Name) || IsCritter(Name)) && !FPaths::FileExists(File+TEXT("_leaf.png")) && !FPaths::FileExists(File+TEXT("_diff.png"));
+}
 bool IsLeafScan(const FString& Name)
 {
     for (auto* Plant:LeafNames) if (Name==Plant) return true;
@@ -52,14 +70,18 @@ float PlantReach(const FString& Name)
         {TEXT("Undergrowth"),2400.f},{TEXT("shoot"),2400.f},{TEXT("tuft"),2400.f},{TEXT("grass"),2400.f},
         {TEXT("Litter"),1500.f},{TEXT("litter"),1500.f},{TEXT("duff"),1500.f},
         {TEXT("fern_02"),4200.f},{TEXT("nettle_plant"),3400.f},{TEXT("periwinkle_plant"),3400.f},{TEXT("shrub_sorrel_01"),1900.f},
-        {TEXT("calathea_orbifolia_01_leaves"),4400.f},{TEXT("anthurium_botany_01_leaves"),4400.f},{TEXT("shrub_01_leaves"),6000.f}};
+        {TEXT("calathea_orbifolia_01_leaves"),4400.f},{TEXT("anthurium_botany_01_leaves"),4400.f},{TEXT("shrub_01_leaves"),6000.f},
+        {TEXT("ms_taro"),6000.f},{TEXT("ms_ginger"),6000.f},{TEXT("ms_palm"),7500.f},{TEXT("ms_leather"),4400.f},{TEXT("ms_silver"),5000.f},
+        {TEXT("ms_climber"),7000.f},{TEXT("ms_mushroom"),1500.f},{TEXT("ms_bracket"),3400.f},
+        {TEXT("ms_butterfly"),4500.f},{TEXT("cc0_pieris"),2600.f},{TEXT("cc0_frog"),1800.f},{TEXT("cc0_spider"),1800.f},{TEXT("cc0_web"),2200.f},
+        {TEXT("bayfig_2"),18000.f},{TEXT("bayfig_3"),18000.f},{TEXT("bayfig_6"),18000.f}};
     for (const auto& Kind:Kinds) if (Name.Equals(Kind.Key,ESearchCase::CaseSensitive)) return Kind.Value;
     return 0.f;
 }
 
 UTexture2D* ValleyTexture(FString Name,bool Normal=false)
 {
-    const bool LeafScan=IsLeafScan(Name);
+    const bool LeafScan=IsLeafScan(Name) || IsCritter(Name);
     bool BarkMap=false;
     for (auto* Bark:BarkNames) BarkMap|=Name==Bark;
     const bool Shore=Name==TEXT("Waterline") || Name==TEXT("Land");
@@ -79,7 +101,7 @@ UTexture2D* ValleyTexture(FString Name,bool Normal=false)
         File=FPaths::ProjectDir()/TEXT("Intermediate/Valley")/(Name+(Normal?TEXT("_nor_dx.png"):TEXT("_leaf.png")));
     if (IsSolidScan(Name))
         File=Normal?FPaths::ProjectDir()/TEXT("Intermediate/Valley")/(Name+TEXT("_nor_dx.png")):
-            Name.EndsWith(TEXT("_trunk")) || Name.EndsWith(TEXT("_branch"))?FPaths::ProjectDir()/TEXT("Intermediate/Valley")/(Name+TEXT("_diff.png")):
+            Name.EndsWith(TEXT("_trunk")) || Name.EndsWith(TEXT("_branch")) || IsFound(Name)?FPaths::ProjectDir()/TEXT("Intermediate/Valley")/(Name+TEXT("_diff.png")):
             FPaths::ProjectDir()/TEXT("../assets/forest")/Name/TEXT("textures")/(Name+TEXT("_diff_2k.jpg"));
     if (BarkMap)
         File=FPaths::ProjectDir()/TEXT("Intermediate/Valley")/(Name+(Normal?TEXT("_nor_dx.png"):TEXT("_bark.png")));
@@ -100,7 +122,7 @@ UTexture2D* ValleyTexture(FString Name,bool Normal=false)
         T->AddressX=TA_Clamp;
         T->AddressY=TA_Clamp;
     }
-    if (LeafScan && !Normal)
+    if (LeafScan && !Normal && Name!=TEXT("cc0_web"))
     {
         // Keep the fine leaflets visible in distant crowns as mips average
         // out the tiny gaps between them. Only the mask is rescaled.
@@ -118,7 +140,9 @@ UTexture2D* ValleyTexture(FString Name,bool Normal=false)
     return T;
 }
 
-UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
+// `Young` is for the wood of small trees on the ground. It gives way in front
+// of the camera like the leaves do. Large wood stays solid and cheap to draw.
+UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields,bool Young=false)
 {
     const bool Ground=Name==TEXT("ForestFloor"), Water=Name==TEXT("River");
     const bool Branches=Name==TEXT("Branches");
@@ -130,13 +154,17 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
     const bool LeafScan=IsLeafScan(Name), SolidScan=IsSolidScan(Name);
     const bool Loose=Name==TEXT("Litter");
     const bool Leaves=LeafScan || Name==TEXT("Greenery") || Name==TEXT("Undergrowth") || Loose;
-    auto* M=Asset<UMaterial>(TEXT("Materials/M_")+Name);
+    auto* M=Asset<UMaterial>(TEXT("Materials/M_")+Name+(Young?TEXT("_Young"):TEXT("")));
     M->SetUsageByFlag(MATUSAGE_InstancedStaticMeshes,!Ground && !Water);
     // The commandlet runs without a viewport. Persist the shader usage
     // before saving, since editor auto-detection happens after this bake.
     M->SetUsageByFlag(MATUSAGE_Nanite,Ground || Rock || (Bark && !Branches) || SolidScan || CutLeaf || Twig || GroveLeaf || Name==TEXT("figform"));
     if (CutLeaf || Twig || GroveLeaf || Name==TEXT("Bark")) M->SetUsageByFlag(MATUSAGE_Voxels,true);
-    M->TwoSided=true;
+    // Branches of these two bend into nests.
+    if (Tree && !Young) M->SetUsageByFlag(MATUSAGE_SplineMesh,true);
+    // Wood is closed all round. Where the lens cuts into it, its hollow
+    // inside stays out of the picture.
+    M->TwoSided=Name!=TEXT("Bark");
     auto* D=M->GetEditorOnlyData();
     // Some graph nodes do not export their C++ classes to game modules.
     auto EngineInput=[&](const TCHAR* Path,int X,int Row){
@@ -527,6 +555,24 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
         Input(Clip,"EyePos",Node<UMaterialExpressionCameraPositionWS>(M,-1300,990));
         D->OpacityMask.Connect(0,Clip);
     }
+    if (Young)
+    {
+        M->BlendMode=BLEND_Masked;
+        auto* Clip=Code(-350,670,
+            TEXT("if(GetShadowReplaceState()) return 1.;")
+            TEXT("float2 pixel=floor(Parameters.SvPosition.xy)+View.StateFrameIndexMod8*5.588238;")
+            TEXT("float threshold=frac(52.982*frac(dot(pixel,float2(.06711056,.00583715))));")
+            TEXT("float3 d=Point.xyz-EyePos.xyz;float3 ray=ActorPos.xyz+float3(0,0,72)-EyePos.xyz;float len=max(1.,length(ray));")
+            TEXT("if(len>=1150.) return 1.;")
+            TEXT("float z=dot(d,ray/len);float r=length(d-ray*z/len);float width=66.+20.*saturate(z/len);")
+            TEXT("float fade=z>0.?(1.-smoothstep(width,width+50.,r))*(1.-smoothstep(len-40.,len+10.,z)):0.;")
+            TEXT("fade=max(fade,1.-smoothstep(70.,240.,length(d)));")
+            TEXT("return fade>threshold?0.:1.;"),CMOT_Float1);
+        Input(Clip,"Point",Point);
+        Input(Clip,"ActorPos",ActorPos);
+        Input(Clip,"EyePos",Node<UMaterialExpressionCameraPositionWS>(M,-1300,990));
+        D->OpacityMask.Connect(0,Clip);
+    }
     if (Twig)
     {
         // PVE and the hand-placed lianas have very different UV scales.
@@ -653,13 +699,16 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
                 TEXT("return Blade*Tint*lerp(hue,float3(1.06,.87,.91),saturate((Blade.r-Blade.g)*9.));");
             // Whole crowns vary less than single plants on the ground.
             // Even so, seen from above no two neighbours are the same
-            // green, and one in fifteen has a flush of young red leaves.
-            if (Tree) Color->Code=TEXT("float3 h=Age<.5?lerp(float3(.58,.84,.62),float3(.95,1.08,.68),Age*2.):lerp(float3(.95,1.08,.68),float3(1.40,1.32,.56),Age*2.-1.);")
-                TEXT("return Blade*Tint*lerp(h,float3(1.42,.92,.55),smoothstep(.93,.97,Age));");
+            // green, and one in fifteen has fresh young leaves. Red ones would
+            // turn to cream below, where all plants share their hues.
+            if (Tree) Color->Code=FString(TEXT("float3 h=Age<.5?lerp(float3(.58,.84,.62),float3(.95,1.08,.68),Age*2.):lerp(float3(.95,1.08,.68),float3(1.12,1.17,.52),Age*2.-1.);"))+
+                // The feathery jacaranda turns to cream in full sun.
+                (Name.StartsWith(TEXT("jacaranda"))?TEXT("h*=float3(.72,.84,.46);"):TEXT(""))+
+                TEXT("return Blade*Tint*lerp(h,float3(1.02,1.22,.42),smoothstep(.93,.97,Age));");
         }
         // Feather the line of sight instead of carving a cylinder through every
         // spray. Keep the distant canopy mask and its shadow coverage intact.
-        auto* Clip=Code(-330,280,*(FString::Printf(TEXT("const float Far=%.0f;"),PlantReach(Name))+
+        auto* Clip=Code(-330,280,*FString::Printf(TEXT("const float Far=%.0f;")
             TEXT("float2 pixel=floor(Parameters.SvPosition.xy)+View.StateFrameIndexMod8*5.588238;")
             TEXT("float threshold=frac(52.982*frac(dot(pixel,float2(.06711056,.00583715))));")
             TEXT("float3 d=Point.xyz-EyePos.xyz;")
@@ -672,8 +721,9 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
             TEXT("float r=length(d-ray*z/len);float end=len-7+lift*40;")
             TEXT("float width=48+16*z/len+lift*38;")
             TEXT("float fade=(1.-smoothstep(width,width+44+lift*27,r))*(1.-smoothstep(end-19,end+28,z));")
-            TEXT("fade=max(fade,1.-smoothstep(30.,116.,length(d)));")
-            TEXT("return fade>threshold?0.:seen;")),CMOT_Float1);
+            // A whole crown right at the lens hides more than a fern does.
+            TEXT("fade=max(fade,1.-smoothstep(%s,length(d)));")
+            TEXT("return fade>threshold?0.:seen;"),PlantReach(Name),Tree?TEXT("70.,240."):TEXT("30.,116.")),CMOT_Float1);
         Input(Clip,"Age",Variation);
         Input(Clip,"Mask",Atlas,4);
         Input(Clip,"Point",Point);
@@ -804,6 +854,20 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
         // Metres along the two axes that lie flattest on the surface.
         const TCHAR* Facing=TEXT("float3 q=Point.xyz*.01,m=abs(N)+.10*sin(q*11.+q.yzx*17.);")
             TEXT("float2 p=m.z>.62?q.xy:(m.x>m.y?q.yz:q.xz);");
+        // Where the axis changes, the coordinates jump and the smallest mip
+        // would draw a line. Take the pixel's own size instead.
+        auto Steady=[&](UMaterialExpressionTextureSample* S,float Repeat){
+            S->MipValueMode=TMVM_Derivative;
+            for (int I=0;I<2;++I)
+            {
+                UMaterialExpression* Step=I?(UMaterialExpression*)Node<UMaterialExpressionDDY>(M,-1700,TY):Node<UMaterialExpressionDDX>(M,-1700,TY);
+                (I?Cast<UMaterialExpressionDDY>(Step)->Value:Cast<UMaterialExpressionDDX>(Step)->Value).Connect(0,Point);
+                auto* Size=Code(-1500,TY,*(I?FString::Printf(TEXT("return float2(0.,length(Step)*%.4f);"),Repeat*.01f):
+                    FString::Printf(TEXT("return float2(length(Step)*%.4f,0.);"),Repeat*.01f)),CMOT_Float2);
+                Input(Size,"Step",Step);
+                (I?S->CoordinatesDY:S->CoordinatesDX).Connect(0,Size);
+            }
+        };
         if (Solid || Fallen)
         {
             // The floor's own leaf litter, laid on along the axis that the
@@ -813,6 +877,7 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
             Input(DuffUV,"Point",Point);
             Input(DuffUV,"N",Node<UMaterialExpressionVertexNormalWS>(M,-1600,3300));
             Duff=Map(TEXT("forest_leaves_03"),DuffUV);
+            Steady(Duff,.51f);
             Duff->SamplerSource=SSM_Wrap_WorldGroupSettings;
         }
         if (Solid)
@@ -821,6 +886,7 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields)
             Input(MossUV,"Point",Point);
             Input(MossUV,"N",Node<UMaterialExpressionVertexNormalWS>(M,-1600,3500));
             Cushion=Map(TEXT("moss_wood"),MossUV);
+            Steady(Cushion,.83f);
             Cushion->SamplerSource=SSM_Wrap_WorldGroupSettings;
         }
         // Where two solid surfaces meet, soil gathers and moss starts. The

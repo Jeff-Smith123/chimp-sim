@@ -1,0 +1,12 @@
+# What the models of tools/found.py and tools/critters.py cost.
+place walk 0 0 0
+place walk 900 -900 200
+place limb
+rounds 3
+trial no_animals  | shown ms_butterfly 0 | shown cc0_pieris 0 | shown cc0_frog 0 | shown cc0_spider 0 | shown cc0_web 0
+trial no_ferns    | shown ms_leather 0 | shown ms_silver 0
+trial no_bigleaf  | shown ms_taro 0 | shown ms_ginger 0 | shown ms_palm 0
+trial no_climber  | shown ms_climber 0
+trial no_figs     | shown bayfig_2 0 | shown bayfig_3 0 | shown bayfig_6 0 | shown ms_ficus 0
+trial no_solids   | shown ms_rotten 0 | shown ms_termite 0 | shown ms_mushroom 0 | shown ms_bracket 0
+trial no_shadows  | shadow ms_leather 0 | shadow ms_silver 0 | shadow ms_taro 0 | shadow ms_ginger 0 | shadow ms_palm 0 | shadow ms_climber 0 | shadow ms_butterfly 0

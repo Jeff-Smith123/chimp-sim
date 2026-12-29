@@ -3,6 +3,12 @@
 
 using EMove = EPrimalMotion;
 
+#include "PrimalLimbs.inl"
+#include "PrimalSwing.inl"
+#include "PrimalLeap.inl"
+#include "PrimalNest.inl"
+#include "PrimalView.inl"
+
 void APrimalPawn::ResetPlayer()
 {
     Pos=Valley->Spawn;
@@ -15,12 +21,27 @@ void APrimalPawn::ResetPlayer()
     ClimbAxis=ClimbTravel=FVector2D::ZeroVector;
     WasClimbing=false;
     Boulder=0;
-    ClimbPhase=ClimbPower=ClimbTransition=0;
+    ClimbPhase=ClimbPower=ClimbTransition=0; HoldCount=0;
     Wading=Coil=Slide=MountLeft=Jolt=JoltSpeed=Cling=FreeArm=PushOff=Effort=0;
     SwimTransition=SwimDrive=Ashore=ShakePower=0;
     ShakeTime=ShakeLength;
     WasSwimming=ShakeDue=false;
     Fly=Tired=false;
+    LimbUnderfoot=LeftLimb=INDEX_NONE;
+    HaulLeft=Orbit=OrbitUp=LookYaw=Lowered=PassRoll=0;
+    PassTree=INDEX_NONE;
+    HangTurn=FlingLeft=HangBlend=HangShift=HangTwist=HangDuck=HangReach=0;
+    CatchGoal=LetGoOf=LeapFrom=LeapGoal=INDEX_NONE;
+    HangHolds=0;
+    ClimbRoom=1;
+    ClimbStuck=ClimbSide=0;
+    JumpWait=StepUp=0;
+    LeapTree=OnwardLimb=INDEX_NONE;
+    OnwardLeap=false;
+    Leaping=CarryOut=false;
+    NestAt=NestLeft=NestStep=INDEX_NONE;
+    NestPress=NestSettled=false;
+    NestEffort=NestTurn=NestReach[0]=NestReach[1]=0;
     Speed=Outward=FVector::ZeroVector;
     Tree=-1;
     Mode=EMove::Idle;
@@ -77,7 +98,7 @@ void APrimalPawn::Release(double Up)
     Speed=Outward*260;
 }
 
-void APrimalPawn::Advance(double Dt,FVector Stick,bool Run,bool Jump)
+void APrimalPawn::Advance(double Dt,FVector Stick,bool Run,bool Jump,bool Grab,bool Hold)
 {
     const FVector Start=Pos;
     if (Bucket!=APrimalForest::Cell(Pos))
@@ -91,12 +112,32 @@ void APrimalPawn::Advance(double Dt,FVector Stick,bool Run,bool Jump)
         Heading+=FMath::FindDeltaAngleDegrees(Heading,Dir.Rotation().Yaw)*Blend(Rate);
     };
     Stick=Stick.GetClampedToMaxSize(1);
-    const FVector Wish=Stick.RotateAngleAxis(Yaw,FVector::UpVector);
-    const FVector G=Valley->Gradient(Pos);
+    NestWork(Dt,Stick,Jump,Grab);
+    FVector Wish=Stick.RotateAngleAxis(Yaw,FVector::UpVector);
+    StepUp=LimbUnderfoot==INDEX_NONE || Airborne()?0.:StepUp*FMath::Exp(-9.*Dt);
+    if (HaulLeft<=0) FindPerch();
+    if (Airborne() && HaulLeft<=0 && !Valley->Limbs.IsEmpty())
+    {
+        CatchLeft-=Dt;
+        // The hands save a leap that comes down short.
+        const bool Short=Leaping && LeapGoal!=INDEX_NONE && Lift<0 && Pos.Z<LeapAim.Z-14.*BodyScale;
+        if (CatchLimb(Short || Grab || (Hold && !(Leaping && (LeapGoal!=INDEX_NONE || LeapTree!=INDEX_NONE))))) Jump=Grab=false;
+    }
+    else if (Grab && LimbUnderfoot!=INDEX_NONE && !Airborne()) { StartTurnover(false); Jump=Grab=false; }
+    // A little early still counts.
+    JumpWait=Jump && Leaping?.28:FMath::Max(0.,JumpWait-Dt);
+    if (JumpWait>0 && LimbUnderfoot!=INDEX_NONE && !Airborne()) { Jump=true; JumpWait=0; }
+    StickWay=Wish;
+    if (LimbUnderfoot!=INDEX_NONE && !Airborne() && !Hanging())
+    {
+        if (Jump) Jump=!LeapFromLimb(Wish);
+        else if (!StartPass(Wish)) Wish=AlongLimb(Wish,Dt);
+    }
+    const FVector G=FootingSlope(Pos);
     const FVector Hill=G.GetSafeNormal();
     const double Slope=G.Size();
     StandOnRocks(Dt);
-    const double H=Valley->HeightAt(Pos)+Boulder, Level=Valley->River(Pos);
+    const double H=Ride(), Level=Valley->River(Pos);
     // Use the height of the selected animal. A juvenile is already under
     // water by the time an adult can no longer wade. A small hysteresis
     // keeps the animation stable along shallow banks.
@@ -108,12 +149,12 @@ void APrimalPawn::Advance(double Dt,FVector Stick,bool Run,bool Jump)
     Landing=FMath::Max(0.,Landing-3.1*Dt);
     Cooldown=FMath::Max(0.,Cooldown-Dt);
     if (Recovery>0 && !Climbing()) Jump=false;
-    if (!Airborne() && Mode!=EMove::Climb)
+    if (!Airborne() && Mode!=EMove::Climb && !Hanging())
     {
         if (Level-H>(Mode==EMove::Swim?StandDepth:WadeLimit)) Mode=EMove::Swim;
         else if (Mode==EMove::Swim) { Mode=EMove::Idle; Pos.Z=H; Lift=0; }
     }
-    if (!Climbing() && Mode!=EMove::Swim && !Jump && Cooldown<=0 && !Wish.IsZero())
+    if (!Climbing() && !Hanging() && Mode!=EMove::Swim && !Jump && Cooldown<=0 && (!Wish.IsZero() || (Airborne() && !Valley->Limbs.IsEmpty())))
     {
         double Best=1.e9;
         for (int I:Nearby)
@@ -123,26 +164,38 @@ void APrimalPawn::Advance(double Dt,FVector Stick,bool Run,bool Jump)
             if (Gap.Z < -60 || Gap.Z>T.Height-10) continue;
             Gap.Z=0;
             double D=Gap.Size();
-            if (D<1 || D>T.Radius+92 || D>=Best || (Wish|Gap)>-.5*D) continue;
+            // Out of the air it takes hold of any trunk that it flies into.
+            const bool Into=I==LeapTree || (Airborne() && Pos.Z-Valley->HeightAt(Pos)>250. && D<T.Radius+66.*BodyScale && (Speed|Gap)<0.);
+            if (D<1 || D>T.Radius+92 || D>=Best || (!Into && (Wish|Gap)>-.5*D)) continue;
             Tree=I;
             Outward=Gap/D;
             Best=D;
         }
-        if (Tree>=0) { Mount(Run); Mode=EMove::Climb; Speed=FVector::ZeroVector; Lift=0; }
+        if (Tree>=0) { LeftLimb=LimbUnderfoot; OnwardLimb=INDEX_NONE; OnwardLeap=false; if (LeftLimb!=INDEX_NONE) LookBeyond(StickWay); LimbUnderfoot=INDEX_NONE; Leaping=CarryOut=false; Mount(Run); Mode=EMove::Climb; Speed=FVector::ZeroVector; Lift=0; }
     }
     if (Mode==EMove::Rock && (Slope<.84 || Tired)) { Mode=EMove::Idle; Cooldown=.35; }
-    if (!Airborne() && Mode!=EMove::Swim && Tree<0 && Slope>1.19 &&
+    if (!Airborne() && !Hanging() && Mode!=EMove::Swim && Tree<0 && Slope>1.19 &&
         (Wish|Hill)>.55 && Cooldown<=0 && !Tired) Mode=EMove::Rock;
+    // Around a limb overhead, or off the bark and onto one.
+    double Edgeways=0;
+    ClimbRoom=1;
+    if (Mode==EMove::Climb && (OnwardLimb!=INDEX_NONE || OnwardLeap)) Stick=RoundTrunk(Stick);
+    if (Mode==EMove::Climb) StepOntoLimb(Run && Stick.X<-.5?0.:Stick.X,Edgeways);
+    // Where limbs stand all round the trunk it squeezes up between them.
+    ClimbStuck=ClimbRoom<.5?FMath::Min(ClimbStuck+Dt,2.):FMath::Max(0.,ClimbStuck-.5*Dt);
+    if (ClimbStuck>1.4) { ClimbRoom=1; Edgeways=0; }
     if (Mode==EMove::Climb)
     {
         const auto& T=Valley->Trees[Tree];
         double R=T.Radius+35*BodyScale;
         const bool Fast=Run && !Tired;
         const bool Mounting=MountLeft>0;
-        // Each pull of an arm speeds the body up, and it slows in between.
+        // The body hangs almost still while the next arm reaches up. Then
+        // the pull of that arm and the push of the other leg heave it up.
         // Going down, the body drops below one planted hand until that arm is
         // straight, then is caught by the other (Hockings et al. 2007, video S1).
-        const double Pulse=1+(Stick.X<0?.62:.26)*ClimbPower*FMath::Sin(4*PI*(ClimbPhase-(Stick.X<0?.02:.13)));
+        const double Pulse=1+(Stick.X<0?.62:.72*(1-.8*FMath::Abs(Stick.Y)))*ClimbPower*FMath::Sin(4*PI*(ClimbPhase-(Stick.X<0?.02:.0)));
+        ClimbPace=Pulse;
         CoilTime+=Dt;
         Coil=FMath::SmoothStep(.10,.30,CoilTime)*(1-FMath::SmoothStep(.46,.68,CoilTime));
         const double Spring=1-.72*Coil+.55*FMath::SmoothStep(.46,.60,CoilTime)*(1-FMath::SmoothStep(.70,1.,CoilTime));
@@ -152,7 +205,7 @@ void APrimalPawn::Advance(double Dt,FVector Stick,bool Run,bool Jump)
         const bool Drop=Fast && !Mounting && Stick.X<-.5 && FMath::Abs(Stick.Y)<.4 && Pos.Z-Valley->HeightAt(Pos)>45*BodyScale;
         Slide+=((Drop?1.:0.)-Slide)*Blend(Drop?5:9);
         if (!Drop && Slide<.01) Slide=0;
-        double Up=Stick.X*(Fast?220:144)*Step*Pulse, Across=Stick.Y*(Fast?150:132)*Step;
+        double Up=Stick.X*(Fast?220:144)*Step*Pulse*(Stick.X>0?ClimbRoom:1.), Across=(Edgeways!=0?-Edgeways*FMath::Abs(Stick.X):Stick.Y)*(Fast?150:132)*Step;
         Outward=Outward.RotateAngleAxis(-FMath::RadiansToDegrees(Across/R),FVector::UpVector);
         double Gap=FMath::Lerp((Start-T.Base).Size2D(),R,Blend(16)), Rise=Start.Z+Up;
         if (Mounting)
@@ -166,16 +219,29 @@ void APrimalPawn::Advance(double Dt,FVector Stick,bool Run,bool Jump)
         }
         if (Drop) Rise=Start.Z-FMath::Lerp(170.,390.,Slide)*Dt*BodyScale;
         Pos=T.Base+Outward*Gap;
-        double Floor=Valley->HeightAt(Pos);
+        // Rocks at the foot of the trunk count, as they do on the ground.
+        double Floor=Ride();
         Pos.Z=FMath::Max(Rise,Floor);
         Turn(-Outward,24);
         SlideStep=Drop?Pos.Z-Start.Z:0;
         ClimbTravel=Mounting || Drop?FVector2D::ZeroVector:FVector2D(Pos.Z-Start.Z,Across*T.Radius/R);
         Energy-=Dt*(Stick.IsZero()?.015:Fast?.1:.065);
-        if (Jump) Release(320);
-        else if (Pos.Z>=T.Base.Z+T.Height) { Release(400); Speed=Outward*180; }
+        if (Jump)
+        {
+            // High up with nothing to leap to, it springs further up the bark.
+            const bool High=!Valley->Limbs.IsEmpty() && Pos.Z-Valley->HeightAt(Pos)>380.;
+            if (!LeapFromTrunk(Stick)) { if (!High) Release(320); else if (!Mounting) Mount(Run); }
+        }
+        else if (Pos.Z>=T.Base.Z+T.Height)
+        {
+            // It stays on a giant, below the crown.
+            if (T.Height>900. && !Valley->Limbs.IsEmpty()) Pos.Z=T.Base.Z+T.Height-1.;
+            else { Release(400); Speed=Outward*180; }
+        }
         else if (Up<0 && Pos.Z<=Floor+5) { Tree=-1; Cooldown=.3; Mode=EMove::Idle; Pos.Z=Floor; }
     }
+    else if (HaulLeft>0) Haul(Dt);
+    else if (Hanging()) HangSwing(Dt,Wish,Run,Jump,Grab);
     else if (Mode==EMove::Rock)
     {
         Outward=-Hill;
@@ -208,7 +274,14 @@ void APrimalPawn::Advance(double Dt,FVector Stick,bool Run,bool Jump)
         else if (Airborne() || Jump)
         {
             if (!Airborne()) Lift=450;
-            Speed=(Speed+Wish*600*Dt).GetClampedToMaxSize(FMath::Max(400.,Speed.Size()));
+            // A leap to a limb is aimed already. If it brushes past something on
+            // the way, it still comes down where it was going.
+            if (Leaping && LeapGoal!=INDEX_NONE)
+            {
+                if (LeapLeft>.06) Speed=(FVector(LeapAim.X-Pos.X,LeapAim.Y-Pos.Y,0)/LeapLeft).GetClampedToMaxSize(1.25*Speed.Size2D()+20.);
+                LeapLeft-=Dt;
+            }
+            if (!Leaping) Speed=(Speed+Wish*600*Dt).GetClampedToMaxSize(FMath::Max(400.,Speed.Size()));
             Lift-=1800*Dt;
             Pos.Z+=Lift*Dt;
             Mode=Lift>0?EMove::Jump:EMove::Fall;
@@ -223,7 +296,7 @@ void APrimalPawn::Advance(double Dt,FVector Stick,bool Run,bool Jump)
             // The length of the stick sets the pace: from a stroll to a
             // brisk walk, or from an easy canter to a flat-out gallop.
             const double Tilt=Stick.Size(), Fastest=ChimpIndex==2?455.:585.;
-            const double Pace=Sprint?FMath::Lerp(.58*Fastest,Fastest,FMath::SmoothStep(.15,1.,Tilt)):165.*Tilt;
+            const double Pace=Sprint?FMath::Lerp(.58*Fastest,Fastest,FMath::SmoothStep(.15,1.,Tilt)):(LimbUnderfoot!=INDEX_NONE && LimbGoal==INDEX_NONE?205.:165.)*Tilt;
             FVector Goal=Wish.GetSafeNormal()*Pace*Facing*(1-.72*FMath::SmoothStep(.57,1.17,Slope)*FMath::Max(0.,Wish|Hill));
             double Rate=Goal.Size()<Speed.Size()?8:(Sprint?3.8:5.5);
             if (Recovery>0) Rate*=.3;
@@ -232,10 +305,12 @@ void APrimalPawn::Advance(double Dt,FVector Stick,bool Run,bool Jump)
             const FVector Gain=(Goal-Speed)*Blend(Rate);
             Speed+=Goal.Size()>Speed.Size()?Gain.GetClampedToMaxSize(690.*Dt):Gain;
             if (Slope>1.19) Speed=(Speed-Hill*1200*FMath::Sin(FMath::Atan(Slope))*Dt).GetClampedToMaxSize(1000);
-            Energy+=Dt*(Sprint?-.16:.13);
+            // In the canopy it can keep running for much longer.
+            Energy+=Dt*(Sprint?LimbUnderfoot==INDEX_NONE?-.16:-.05:.13);
             Mode=Speed.Size()>12?(Sprint?EMove::Sprint:EMove::Walk):EMove::Idle;
         }
         Pos+=Speed*Dt;
+        if (LimbUnderfoot!=INDEX_NONE && !Airborne()) KeepBalance(Wish,Dt);
         for (int I:Nearby)
         {
             auto& T=Valley->Trees[I];
@@ -256,7 +331,8 @@ void APrimalPawn::Advance(double Dt,FVector Stick,bool Run,bool Jump)
             Heading+=FMath::Clamp(Away*Blend(9),-Most,Most);
             Pos+=FRotator(0,Heading,0).Vector()*Swivel;
         }
-        double Floor=Valley->HeightAt(Pos)+Boulder, Water=Valley->River(Pos);
+        double Floor=Ride(), Water=Valley->River(Pos);
+        if (!Airborne()) { Leaping=false; LeapTree=INDEX_NONE; }
         if (Mode!=EMove::Swim)
         {
             if (Water-Floor>WadeLimit && Pos.Z<Water) { Mode=EMove::Swim; Speed*=.4; Lift=0; }
@@ -266,7 +342,18 @@ void APrimalPawn::Advance(double Dt,FVector Stick,bool Run,bool Jump)
                 {
                     Pos.Z=Floor;
                     Landing=FMath::Clamp(-Lift/1100,0.,1.);
-                    if (Lift < -500)
+                    if (LimbUnderfoot!=INDEX_NONE)
+                    {
+                        // The speed goes on along the limb, whichever way the
+                        // stick or else the flight points.
+                        const auto On=Valley->OnLimb(LimbUnderfoot,Pos);
+                        const double Pace=Speed.Size2D(), Meant=Wish|On.Along, Flown=(Speed|On.Along)/FMath::Max(1.,Pace);
+                        const bool Going=FMath::Abs(Meant)>.12;
+                        const double Kept=Going?FMath::Max(.6,FMath::Abs(Flown))*FMath::Min(1.,Wish.Size()):.3*FMath::Abs(Flown);
+                        Speed=On.Along*(Pace*Kept*(1.-.3*Landing)*((Going?Meant:Flown)<0.?-1.:1.));
+                        if (Lift<-900) Recovery=.25*FMath::Clamp((-Lift-900)/500,0.,1.);
+                    }
+                    else if (Lift < -500)
                     {
                         double Impact=FMath::Clamp((-Lift-500)/800,0.,1.);
                         Recovery=.2+.4*Impact;
@@ -276,8 +363,8 @@ void APrimalPawn::Advance(double Dt,FVector Stick,bool Run,bool Jump)
                     Mode=EMove::Idle;
                 }
             }
-            else if (Pos.Z-Floor>31) Mode=EMove::Fall;
-            else Pos.Z=Floor;
+            else if (Pos.Z-Floor>31.+FMath::Abs(StepUp)) Mode=EMove::Fall;
+            else Pos.Z=Floor+StepUp;
         }
         // Limit the initial dip on steep entries and after switching from
         // a larger character in deep water.

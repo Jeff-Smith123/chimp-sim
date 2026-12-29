@@ -1,0 +1,4 @@
+place walk 0 0 0
+place limb
+rounds 1
+trial same | r.ScreenPercentage=88

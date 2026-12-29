@@ -98,6 +98,66 @@ def check_crowns(clusters):
     assert (gap < .16*tall+.75).all(), 'Trunk without a crown'
 
 
+def check_limbs(clusters, lines, tree, shape, frames):
+    """The walkable centre lines belong to the limbs that are drawn."""
+    drawn = np.concatenate(clusters['bough'])
+    assert len(frames)==len(tree)==len(shape)
+    # Whole limbs come first, then their forks with the frame of the limb.
+    whole = shape < len(clusters['bough'])
+    assert whole[:len(drawn)].all() and not whole[len(drawn):].any()
+    print((~whole).sum(),'forks of',len(drawn),'limbs')
+    gap, _ = cKDTree(drawn[:,[3,7,11]]).query(frames[:,[3,7,11]])
+    assert gap.max() < .001, 'Limb without a mesh'
+    start = frames[:,[3,7,11]]
+    owner = valley.trees[tree]
+    aside = np.hypot(*(start-owner[:,:3])[:,[0,2]].T)
+    assert (aside < owner[:,3]*1.6+.6).all(), 'Limb not on its trunk'
+    ends = np.array([lines[s][-1,:3]@m.reshape(3,4)[:,:3].T+m.reshape(3,4)[:,3] for s,m in zip(shape,frames)])
+    clear = ends[:,1]-valley.floor_at(ends[:,0],ends[:,2])
+    apart, near = cKDTree(ends).query(ends,k=2)
+    print(len(frames),'limbs, ends %.1f to %.1f m up, next end within %.1f m for 95%% of them'%(clear.min(),clear.max(),np.percentile(apart[:,1],95)))
+    assert clear.min() > 3., 'Limb in the ground'
+
+
+def check_nests(number, blob, array, mesh):
+    """Living branches of tools/nests.py: whole, and joined from foot to tip."""
+    def part():
+        p, n, c, f = mesh()
+        assert len(array(2)) == len(p)
+        return p
+
+    long = []
+    for _ in range(number()):
+        blob()
+        for _ in range(number()):
+            long.append(array(1)[0,0])
+            for _ in range(3):
+                for _ in range(2): part()
+    groups = number()
+    for _ in range(groups):
+        blob()
+        for _ in range(5):
+            for _ in range(2): part()
+        kinds = array(1,'<i4')[:,0]
+        grown, woven = array(3).reshape(-1,4,2,3), array(3).reshape(-1,4,2,3)
+        assert len(kinds) == len(grown) == len(woven) == 14 and kinds.max() < len(long)
+        # A branch turns, but it does not stretch or come off the limb.
+        assert np.abs(grown[:,0,0]-woven[:,0,0]).max() < 1e-4, 'A branch leaves its foot'
+        t = np.linspace(0,1,17)[:,None]
+        def length(k):
+            a, u, b, v = (x[:,:,None] for x in (k[:,:-1,0],k[:,:-1,1],k[:,1:,0],k[:,1:,1]))
+            curve = (2*t**3-3*t**2+1)*a+(t**3-2*t**2+t)*u+(3*t**2-2*t**3)*b+(t**3-t**2)*v
+            return np.linalg.norm(np.diff(curve,axis=2),axis=3).sum((1,2))
+        stretch = length(woven)/length(grown)
+        print('nest branches keep %.2f to %.2f of their length' % (stretch.min(),stretch.max()))
+        assert (np.abs(stretch-1) < .30).all(), 'A branch stretches'
+    kind, limb, frame = array(1,'<i4')[:,0], array(1,'<i4')[:,0], array(12)
+    assert len(kind) == len(limb) == len(frame) > 40 and set(kind) == set(range(groups))
+    apart = cKDTree(frame[:,[3,7,11]]).query(frame[:,[3,7,11]],k=2)[0][:,1].min()
+    assert apart > 10, 'Nest places too close together'
+    print(len(kind),'places for nests, at least %.0f m apart' % apart)
+
+
 def read_bake(path, validate_plot=False):
     raw = path.read_bytes()
     data = zlib.decompress(raw[4:])
@@ -161,7 +221,10 @@ def read_bake(path, validate_plot=False):
         counts[name] += len(rows)
         clusters[name].append(rows)
         tris[name] += len(f)
-    assert blob() == valley.flight and not stream.read()
+    assert blob() == valley.flight
+    if 'bough' in counts: check_limbs(clusters,[array(4) for _ in range(number())],array(1,'<i4')[:,0],array(1,'<i4')[:,0],array(12))
+    if 'bough' in counts: check_nests(number,blob,array,mesh)
+    assert not stream.read()
     assert counts['trunk'] == len(valley.trees)
     if validate_plot:
         assert all(counts[k]==1 for k in ('figwood','figcord','figtwig','figform','figleaf','figfall'))
@@ -173,7 +236,12 @@ def read_bake(path, validate_plot=False):
         fig = valley.trees[valley.kibale.fig,[0,2]]
         for a,b in zip(clusters['trunk'][bare:], clusters[kind], strict=True):
             # The fig in the study has buttresses of its own instead.
-            if modern and kind=='root': a = a[np.hypot(*(a[:,[3,11]]-fig).T) > .01]
+            if modern and kind=='root':
+                a = a[np.hypot(*(a[:,[3,11]]-fig).T) > .01]
+                # Scanned fig roots (tools/found.py) replace the buttresses too.
+                scans = np.vstack([np.empty((0,2))]+[r[:,[3,11]] for k,v in clusters.items() if k.startswith('bayfig_') for r in v])
+                near = (np.hypot(*(a[:,None,[3,11]]-scans).transpose(2,0,1)) < .5).any(1)
+                a = a[~near]
             assert np.array_equal(a,b), f'{kind} detached from climbing trunk'
     if modern: check_crowns(clusters)
     mats = {k:np.vstack(v) for k,v in clusters.items()}
@@ -211,6 +279,7 @@ if __name__ == '__main__':
         valley.out = valley.root/'tests/valley'
         valley.kibale.fall_rows, valley.kibale.fall_cols = 12, 5
         valley.surface_at = valley.floor_at
+        valley.trees, valley.kibale.fig = valley.every_tree, 1616
         print('No local bake. Underfoot.png and Land.png are not tested.')
     print('Testing', valley.out)
     river, current = read_bake(valley.out/'scene.bin',validate_plot=True)

@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('Editor','Review','ReviewCharacters','Import','Character','Western','Studio','Portrait','Camera','Contacts','Surfaces','Package','Play')]
+    [ValidateSet('Editor','Review','ReviewCharacters','Import','Character','Western','Light','Studio','Portrait','Camera','Contacts','Surfaces','Package','Play')]
     [string]$Action = 'Editor',
     [string]$Engine = $env:UE59_ROOT
 )
@@ -89,6 +89,14 @@ switch ($Action) {
         & python (Join-Path $PSScriptRoot '..\tools\western_check.py') --dir (Join-Path $PSScriptRoot 'Intermediate\Western') --blink --flex
         if ($LASTEXITCODE -ne 0) { throw 'Western mesh validation failed' }
         & $editor $project -run=PrimalBake -WesternOnly -nullrhi -unattended -nop4 -nosplash -nosound -NoLiveCoding
+    }
+    'Light' {
+        # The chimps for a few metres away. After a new sculpt, make them again
+        # with tools\chimp_light.py --dir tests\characters.
+        $western = Join-Path $PSScriptRoot 'Intermediate\Western'
+        New-Item -ItemType Directory -Force -Path $western | Out-Null
+        Copy-Item -Path (Join-Path $PSScriptRoot '..\tests\characters\*_light.bin') -Destination $western -Force
+        & $editor $project -run=PrimalBake -LightOnly -nullrhi -unattended -nop4 -nosplash -nosound -NoLiveCoding
     }
     'Portrait' {
         & $editor $project -run=PrimalBake -PortraitOnly -nullrhi -unattended -nop4 -nosplash -nosound -NoLiveCoding

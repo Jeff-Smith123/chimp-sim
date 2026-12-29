@@ -1,0 +1,2 @@
+check|-SpeedStudy=C:\chimp-sim\build\ClaudeSpeed\build\tools_speed\check.txt|240
+check_pictures|-SpeedStudy=C:\chimp-sim\build\ClaudeSpeed\build\tools_speed\check.txt -SpeedPictures|400

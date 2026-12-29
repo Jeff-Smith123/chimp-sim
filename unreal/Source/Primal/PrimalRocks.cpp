@@ -3,7 +3,7 @@
 #include "Engine/StaticMesh.h"
 #include "StaticMeshResources.h"
 
-// Find the rocks of the level, so that hands and feet can stand on them. The
+// Find the rocks, fig roots and termite mounds of the level, so that hands and feet can stand on them. The
 // level only stores them as pictures: they have no collision.
 void APrimalForest::IndexRocks()
 {
@@ -16,7 +16,8 @@ void APrimalForest::IndexRocks()
     for (const auto* Part:Parts)
     {
         const FString Kind=Part->GetName();
-        if (!Kind.StartsWith(TEXT("rock_")) && !Kind.StartsWith(TEXT("stone_"))) continue;
+        if (!Kind.StartsWith(TEXT("rock_")) && !Kind.StartsWith(TEXT("stone_")) &&
+            !Kind.StartsWith(TEXT("bayfig_")) && !Kind.StartsWith(TEXT("ms_termite"))) continue;
         const UStaticMesh* Mesh=Part->GetStaticMesh();
         const FStaticMeshRenderData* Data=Mesh?Mesh->GetRenderData():nullptr;
         if (!Data || Data->LODResources.Num()==0) continue;

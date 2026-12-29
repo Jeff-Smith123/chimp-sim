@@ -1,0 +1,178 @@
+limb_passes.engine.csv: 1000 frames captured, using 120 to 1000
+  FrameTime: mean 17.74 median 17.68 p95 19.13
+  GPUTime: mean 15.80 median 15.70 p95 16.90
+  GameThreadTime: mean 2.73 median 2.68 p95 3.10
+  RenderThreadTime: mean 17.73 median 17.65 p95 19.14
+  RHIThreadTime: mean 5.51 median 5.38 p95 6.32
+GPU passes over 0.1 ms (mean):
+  521676.00  GPUSceneInstanceCount
+  11347.00  GPUMem/LocalBudgetMB
+  7501.46  GPUMem/SystemBudgetMB
+  3385.55  GPUMem/LocalUsedMB
+  235.29  GPUMem/SystemUsedMB
+    1.97  GPU/TemporalSuperResolution
+    1.94  GPU/ShadowDepths
+    1.50  GPU/NaniteBasePass
+    1.17  GPU/NaniteVisBuffer
+    1.02  GPU/LumenReflections
+    1.00  GPU/Basepass
+    0.86  GPU/RayTracingScene
+    0.76  GPU/ShadowProjection
+    0.63  GPU/Unaccounted
+    0.56  GPU/RenderVelocities
+    0.54  GPU/RenderDeferredLighting
+    0.50  GPU/Lights
+    0.44  GPU/RayTracingDynamicGeometry
+    0.40  GPU/Postprocessing
+    0.37  GPU/SingleLayerWater
+    0.28  GPU/LumenSceneUpdate
+    0.26  GPU/VolumetricFog
+    0.20  GPU/SingleLayerWaterDepthPrepass
+    0.17  GPU/SkyAtmosphere
+    0.11  GPU/TranslucentLighting
+Counters (mean, max):
+            1.00           1.00  COUNTS/DrawCall/AllWorkers/Basepass
+            1.00           1.00  COUNTS/DrawCall/AllWorkers/BeginOcclusionTests
+            1.00           1.00  COUNTS/DrawCall/AllWorkers/CustomDepth
+            1.00           1.00  COUNTS/DrawCall/AllWorkers/DistanceFieldShadows
+            1.00           1.00  COUNTS/DrawCall/AllWorkers/Distortion
+            1.00           1.00  COUNTS/DrawCall/AllWorkers/FXSystemPostRenderOpaque
+            1.00           1.00  COUNTS/DrawCall/AllWorkers/FXSystemPreInitViews
+            1.00           1.00  COUNTS/DrawCall/AllWorkers/FXSystemPreRender
+            1.00           1.00  COUNTS/DrawCall/AllWorkers/Fog
+            1.00           1.00  COUNTS/DrawCall/AllWorkers/FrontLayerTranslucencyGBuffer
+            1.00           1.00  COUNTS/DrawCall/AllWorkers/Lights
+            1.00           1.00  COUNTS/DrawCall/AllWorkers/Prepass
+            1.00           1.00  COUNTS/DrawCall/AllWorkers/RenderVelocities
+            1.00           1.00  COUNTS/DrawCall/AllWorkers/ScreenSpaceReflections
+            1.00           1.00  COUNTS/DrawCall/AllWorkers/ShadowDepths
+            1.00           1.00  COUNTS/DrawCall/AllWorkers/SingleLayerWater
+            1.00           1.00  COUNTS/DrawCall/AllWorkers/SingleLayerWaterDepthPrepass
+            1.00           1.00  COUNTS/DrawCall/AllWorkers/SlateUI
+            1.00           1.00  COUNTS/DrawCall/AllWorkers/Translucency
+            1.00           1.00  COUNTS/DrawCall/AllWorkers/WaterInfoTexture
+            1.00           2.00  COUNTS/Exclusive/RenderThread/AddPrimitiveSceneInfos
+            1.00           1.00  COUNTS/Exclusive/RenderThread/RayTracingGeometryManager_Tick
+            1.00           1.00  COUNTS/Exclusive/RenderThread/RayTracing_FinishGatherInstances
+            1.00           2.00  COUNTS/Exclusive/RenderThread/RemovePrimitiveSceneInfos
+            2.00           4.00  COUNTS/Exclusive/RenderThread/UpdatePrimitiveInstances
+            2.96           3.00  COUNTS/Exclusive/RenderThread/VirtualTextureSystem_Update
+            1.00           1.00  COUNTS/GPU/CSVProfiler/NaniteBasePass
+            1.00           1.00  COUNTS/GPU/CSVProfiler/NaniteRayTracing
+            1.00           1.00  COUNTS/GPU/CSVProfiler/NaniteReadback
+            1.00           1.00  COUNTS/GPU/CSVProfiler/NaniteStreaming
+            1.00           1.00  COUNTS/GPU/CSVProfiler/NaniteVisBuffer
+            1.00           1.00  COUNTS/GPU/CSVProfiler/RayTracingDynamicGeometry
+            1.00           1.00  COUNTS/GPU/CSVProfiler/RayTracingGeometry
+            1.00           1.00  COUNTS/GPU/CSVProfiler/RayTracingScene
+            1.00           1.00  COUNTS/GPU/CSVProfiler/VirtualTextureUpdate
+            1.00           1.00  COUNTS/GameThread/DynamicNaniteScalingPrimary
+            1.00           1.00  COUNTS/GameThread/DynamicNaniteScalingShadow
+            1.00           1.00  COUNTS/GameThread/DynamicResolutionVSMNanite
+            1.00           1.00  COUNTS/GameThread/VirtualUsedMB
+            1.00           1.00  COUNTS/NaniteStreaming/RenderThread/RootAllocationMB
+            1.00           1.00  COUNTS/NaniteStreaming/RenderThread/RootDataSizeMB
+            1.00           1.00  COUNTS/RHI/CSVProfiler/DrawCalls
+            1.00           1.00  COUNTS/RHI/CSVProfiler/PrimitivesDrawn
+            1.00           1.00  COUNTS/RayTracing/RenderThread/DynamicGeometrySharedVertexBufferMB
+            1.00           2.00  COUNTS/RayTracingGeometry/RenderThread/ReferencedSizeMB
+            1.00           2.00  COUNTS/RayTracingGeometry/RenderThread/RequestedSizeMB
+            1.00           1.00  COUNTS/RayTracingGeometry/RenderThread/TotalAlwaysResidentSizeMB
+            1.00           1.00  COUNTS/RayTracingGeometry/RenderThread/TotalResidentSizeMB
+            1.00           2.00  COUNTS/RenderThread/DrawSceneCommand_StartDelay
+            1.00           1.00  COUNTS/SceneCulling/RenderThread/NumAddedInstances
+            1.00           1.00  COUNTS/SceneCulling/RenderThread/NumDynamicInstances
+            1.00           1.00  COUNTS/SceneCulling/RenderThread/NumRemovedInstances
+            1.00           1.00  COUNTS/SceneCulling/RenderThread/NumStaticInstances
+            1.00           1.00  COUNTS/SceneCulling/RenderThread/NumUpdatedInstances
+            1.00           1.00  COUNTS/Slate/GameThread/DrawPrePass
+            1.00           1.00  COUNTS/Slate/GameThread/DrawWindows_Private
+            1.00           1.00  COUNTS/Ticks/GameThread/ChaosDebugDrawComponent
+            1.00           2.00  COUNTS/VSM/RenderThread/NANITE_CLUSTERS_HW
+            1.00           2.00  COUNTS/VSM/RenderThread/NANITE_CLUSTERS_SW
+            1.00           2.00  COUNTS/VSM/RenderThread/NANITE_INSTANCES_MAIN
+            1.00           2.00  COUNTS/VSM/RenderThread/NANITE_INSTANCES_POST
+            1.00           2.00  COUNTS/VSM/RenderThread/NANITE_TRIANGLES
+            1.00           2.00  COUNTS/VSM/RenderThread/NON_NANITE_INSTANCES_DRAWN
+            1.00           2.00  COUNTS/VSM/RenderThread/NON_NANITE_INSTANCES_EMPTY_RECT_CULLED
+            1.00           2.00  COUNTS/VSM/RenderThread/NON_NANITE_INSTANCES_FRUSTUM_CULLED
+            1.00           2.00  COUNTS/VSM/RenderThread/NON_NANITE_INSTANCES_HZB_CULLED
+            1.00           2.00  COUNTS/VSM/RenderThread/NON_NANITE_INSTANCES_PAGE_MASK_CULLED
+            1.00           2.00  COUNTS/VSM/RenderThread/NON_NANITE_INSTANCES_TOTAL
+            1.00           2.00  COUNTS/VSM/RenderThread/NaniteNumTris
+            1.00           2.00  COUNTS/VSM/RenderThread/NanitePostCullNodeCount
+            1.00           2.00  COUNTS/VSM/RenderThread/NonNanitePostCullInstanceCount
+            1.00           1.00  COUNTS/VSM/RenderThread/NonNanitePreCullInstanceCount
+           50.05          54.00  DrawCall/Basepass
+          106.05         176.00  DrawCall/BeginOcclusionTests
+            3.00           3.00  DrawCall/DistanceFieldShadows
+            1.00           1.00  DrawCall/Fog
+            6.00           6.00  DrawCall/Lights
+           24.03          27.00  DrawCall/Prepass
+           26.02          27.00  DrawCall/RenderVelocities
+           88.13          90.00  DrawCall/ShadowDepths
+            5.00           5.00  DrawCall/SingleLayerWater
+            3.00           3.00  DrawCall/SingleLayerWaterDepthPrepass
+            1.00           1.00  DrawCall/Translucency
+           15.91          21.84  DrawSceneCommand_StartDelay
+         -100.00        -100.00  DynamicNaniteScalingPrimary
+         -100.00        -100.00  DynamicNaniteScalingShadow
+         -100.00        -100.00  DynamicResolutionVSMNanite
+            0.00           0.00  Exclusive/RenderThread/AddPrimitiveSceneInfos
+            0.02           0.07  Exclusive/RenderThread/RayTracingGeometryManager_Tick
+            0.11           1.17  Exclusive/RenderThread/RayTracing_FinishGatherInstances
+            0.00           0.01  Exclusive/RenderThread/RemovePrimitiveSceneInfos
+            0.00           0.00  Exclusive/RenderThread/UpdatePrimitiveInstances
+            0.01           0.06  Exclusive/RenderThread/VirtualTextureSystem_Update
+            1.50           2.20  GPU/NaniteBasePass
+            0.01           0.01  GPU/NaniteRayTracing
+            0.05           0.06  GPU/NaniteReadback
+            0.00           0.02  GPU/NaniteStreaming
+            1.17           2.52  GPU/NaniteVisBuffer
+            0.44           0.52  GPU/RayTracingDynamicGeometry
+            0.00           0.00  GPU/RayTracingGeometry
+            0.86           1.28  GPU/RayTracingScene
+            0.00           0.00  GPU/VirtualTextureUpdate
+        11347.00       11347.00  GPUMem/LocalBudgetMB
+         3385.55        3442.12  GPUMem/LocalUsedMB
+         7501.46        7501.46  GPUMem/SystemBudgetMB
+          235.29         389.81  GPUMem/SystemUsedMB
+           16.00          16.00  NaniteStreaming/RootAllocationMB
+            6.22           6.22  NaniteStreaming/RootDataSizeMB
+          436.39         515.00  RHI/DrawCalls
+       777087.27     2969502.00  RHI/PrimitivesDrawn
+            5.53           5.53  RayTracing/DynamicGeometrySharedVertexBufferMB
+           31.66          33.95  RayTracingGeometry/ReferencedSizeMB
+           34.93          37.35  RayTracingGeometry/RequestedSizeMB
+           15.31          15.31  RayTracingGeometry/TotalAlwaysResidentSizeMB
+           37.35          37.35  RayTracingGeometry/TotalResidentSizeMB
+            1.00           1.00  SceneCulling/NumDynamicInstances
+            0.00           1.00  SceneCulling/NumRemovedInstances
+       521671.00      521671.00  SceneCulling/NumStaticInstances
+            1.00           1.00  SceneCulling/NumUpdatedInstances
+            0.03           0.08  Slate/GameThread/DrawPrePass
+            0.03           0.37  Slate/GameThread/DrawWindows_Private
+            1.00           1.00  Ticks/ChaosDebugDrawComponent
+            0.82          17.00  VSM/ALLOCATED_NEW
+           19.66          20.00  VSM/DYNAMIC_CACHED_PAGES
+          118.35         186.00  VSM/DYNAMIC_INVALIDATED_PAGES
+         1395.55        1783.00  VSM/EMPTY_PAGES
+         1878.60        1946.00  VSM/FreePages
+           17.00          17.00  VSM/FullCount
+           46.75         934.00  VSM/NANITE_CLUSTERS_HW
+          270.18        4039.00  VSM/NANITE_CLUSTERS_SW
+            7.43          68.00  VSM/NON_NANITE_INSTANCES_DRAWN
+         1342.93        4282.00  VSM/NON_NANITE_INSTANCES_FRUSTUM_CULLED
+            0.57           6.00  VSM/NON_NANITE_INSTANCES_HZB_CULLED
+         3839.68       10606.00  VSM/NON_NANITE_INSTANCES_PAGE_MASK_CULLED
+         5190.93       14892.00  VSM/NON_NANITE_INSTANCES_TOTAL
+            1.78          34.00  VSM/NUM_HZB_PAGES_BUILT
+           19.96          64.00  VSM/NUM_PAGES_TO_CLEAR
+            0.89          17.00  VSM/NUM_PAGES_TO_MERGE
+            7.43          68.00  VSM/NonNanitePostCullInstanceCount
+          311.18         876.00  VSM/NonNanitePreCullInstanceCount
+          138.82         207.00  VSM/REQUESTED_THIS_FRAME_PAGES
+          137.93         206.00  VSM/STATIC_CACHED_PAGES
+            0.07           8.00  VSM/STATIC_INVALIDATED_PAGES
+            2.27          23.00  VSM/TMP_1
+         7740.90        8056.04  VirtualUsedMB
