@@ -376,7 +376,13 @@ int FPrimalTroop::Blocked(int I,FVector Way) const
     const auto& A=P(I);
     for (int J=0;J<Count;++J)
     {
-        const bool Partner=Members[I].Peer==J && (Members[I].State==EAct::Meet || Members[I].Errand==EErrand::Join);
+        // Up to its partner, but not through it to a place on the other side.
+        bool Partner=Members[I].Peer==J && (Members[I].State==EAct::Meet || Members[I].Errand==EErrand::Join);
+        if (Partner && Members[I].State==EAct::Travel && A.LimbUnderfoot==Members[I].Limb && P(J).LimbUnderfoot==Members[I].Limb)
+        {
+            const double Mine=Forest.OnLimb(A.LimbUnderfoot,A.Pos).Travel, Theirs=Forest.OnLimb(A.LimbUnderfoot,At(J)).Travel;
+            Partner=(Members[I].Spot-Theirs)*(Mine-Theirs)>0.;
+        }
         if (J==I || Partner || P(J).Hanging() || P(J).Climbing()) continue;
         // Two that have stepped to either side have room.
         const int Me=I?I:-1, They=J?J:-1;
@@ -462,8 +468,8 @@ FVector FPrimalTroop::OnBark(int I,int32 Goal)
         const double Z=B.Pos.Z-A.Pos.Z;
         if (FMath::Abs(Z)<110.*S && J>I) continue; // one of the two makes room
         const double Off=Arc(FMath::FindDeltaAngleDegrees(Here,B.Outward.Rotation().Yaw),T.Radius);
-        // Not into the one ahead, but round it or after it.
-        if (Z*Rise>0. && FMath::Abs(Off)<30.*(S+B.BodyScale) && M.Stuck<5.) Stop=FMath::Min(Stop,FMath::Clamp((FMath::Abs(Z)-84.*(S+B.BodyScale))/40.,0.,1.));
+        // Not into the one ahead, but round it or after it. It backs away from the player.
+        if (Z*Rise>0. && FMath::Abs(Off)<30.*(S+B.BodyScale) && (J==0 || M.Stuck<5.)) Stop=FMath::Min(Stop,FMath::Clamp((FMath::Abs(Z)-84.*(S+B.BodyScale))/40.,J?0.:-.8,1.));
         Pass(Off,34.*(S+B.BodyScale),Z,Z+110.*B.BodyScale);
     }
     if (Ahead.Num())
@@ -668,7 +674,9 @@ void FPrimalTroop::MoveInTrees(int I)
         if (M.Passing)
         {
             const int J=FMath::Max(0,M.Passing);
-            if (M.PassLeft<=0. || !Near(J)) M.Passing=0;
+            // Not back to the middle while the two are still side by side.
+            const bool Beside=Near(J) && FMath::Abs(Forest.OnLimb(A.LimbUnderfoot,At(J)).Travel-On.Travel)<45.*(A.BodyScale+P(J).BodyScale);
+            if ((M.PassLeft<=0. && !Beside) || !Near(J)) M.Passing=0;
             else Aside=.8*M.PassSide*On.Radius;
         }
         else for (int J=1;J<Count;++J)
@@ -839,7 +847,7 @@ void FPrimalTroop::FilmTrees(int Who)
         else { Host.Cooldown=.2; Host.Advance(Dt,FVector::ZeroVector,false,false); }
         LastPlayer=At(0);
         const double Start=FPlatformTime::Seconds();
-        if (!Solo) Step();
+        if (Solo) Seconds+=Dt; else Step(); // the same path either way
         Troop=(FPlatformTime::Seconds()-Start)*1000.;
     };
     ++Frame;
@@ -849,7 +857,8 @@ void FPrimalTroop::FilmTrees(int Who)
     {
         if (Solo) MapTrees();
         const auto Places=StoutLimbs();
-        SitOn(Until==int(EAct::Nest)?ByNest(Places):Places[Place*Places.Num()/10]);
+        // -Ground leaves the player at the start of the game.
+        if (!FParse::Param(Args,TEXT("Ground"))) SitOn(Until==int(EAct::Nest)?ByNest(Places):Places[Place*Places.Num()/10]);
         for (int F=0;F<From*60;++F) Go();
         for (int F=0;Until>=0 && F<60*900 && int(Members[Who].State)!=Until;++F) Go();
         UE_LOG(LogTemp,Display,TEXT("TROOP film begins at %.0f s, %s state=%d"),Seconds,CastList[Who].Name,int(Members[Who].State));
@@ -1095,6 +1104,7 @@ void FPrimalTroop::ReviewTrees()
         Check(High>.8*All && Groomed>=2 && (Told || Finished>=1.),TEXT("they rest, groom and nest in the trees"));
         Check(Stats.Touching>.85*Stats.Contacts,TEXT("the grooming hand reaches the coat on a limb"));
     }
+    UE_LOG(LogTemp,Display,TEXT("TROOP bodies inside each other: %d frames on limbs, %d elsewhere, %.0f cm at most"),Stats.DeepFrames[0],Stats.DeepFrames[1],Stats.Deepest);
     UE_LOG(LogTemp,Display,TEXT("TROOP REVIEW failures=%d"),Failures);
     FPlatformMisc::RequestExitWithStatus(false,Failures?1:0);
 }

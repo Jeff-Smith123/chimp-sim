@@ -155,6 +155,23 @@ void FPrimalTroop::Check(bool Ok,const TCHAR* Label)
     UE_LOG(LogTemp,Display,TEXT("TROOP %s %s"),Ok?TEXT("PASS"):TEXT("FAIL"),Label);
 }
 
+double FPrimalTroop::Overlap(int I,int J) const
+{
+    // Hips, chest and head as balls. Thighs and arms may touch.
+    static const TCHAR* Names[]={TEXT("hips"),TEXT("thorax"),TEXT("head")};
+    constexpr double Size[]={15.,19.,10.};
+    double Deep=0;
+    FVector Balls[2][3];
+    for (int K=0;K<2;++K)
+    {
+        const auto& A=P(K?J:I);
+        for (int B=0;B<3;++B) Balls[K][B]=A.GetActorTransform().TransformPosition(A.Pose[A.Id.FindChecked(Names[B])].GetTranslation());
+    }
+    for (int B=0;B<3;++B) for (int C=0;C<3;++C)
+        Deep=FMath::Max(Deep,Size[B]*P(I).BodyScale+Size[C]*P(J).BodyScale-FVector::Dist(Balls[0][B],Balls[1][C]));
+    return Deep;
+}
+
 void FPrimalTroop::Sample()
 {
     bool TooClose=false;
@@ -178,14 +195,21 @@ void FPrimalTroop::Sample()
         {
             const double Ratio=Gap(I,J)/(A.BodyScale+P(J).BodyScale);
             Stats.MinRatio=FMath::Min(Stats.MinRatio,Ratio);
+            if (const double Deep=Ratio<60.?Overlap(I,J):0.;Deep>6.)
+            {
+                const bool Limb=A.LimbUnderfoot!=INDEX_NONE && P(J).LimbUnderfoot!=INDEX_NONE;
+                if (Stats.DeepFrames[!Limb]++%20==0) UE_LOG(LogTemp,Display,TEXT("TROOP overlap %.0f cm at %.1f s on %s: %s state=%d mode=%d speed=%.0f aside %.0f passing %d with %s state=%d mode=%d speed=%.0f aside %.0f passing %d, %.0f apart, %.0f higher, trees %d and %d, way %d, stuck %.1f, stout %.0f"),Deep,Seconds,Limb?TEXT("a limb"):TEXT("bark or soil"),
+                    CastList[I].Name,int(M.State),int(A.Mode),A.Speed.Size2D(),A.LimbAside,M.Passing,CastList[J].Name,int(Members[J].State),int(P(J).Mode),P(J).Speed.Size2D(),P(J).LimbAside,Members[J].Passing,Gap(I,J),A.Pos.Z-P(J).Pos.Z,A.Tree,P(J).Tree,M.Way.Num()?int(M.Way[0].Kind):-1,M.Stuck,Limb?Forest.OnLimb(A.LimbUnderfoot,A.Pos).Radius:0.);
+                Stats.Deepest=FMath::Max(Stats.Deepest,Deep);
+            }
             if (Ratio<29.)
             {
                 TooClose=true;
                 // Who stands on whom, and what both are doing.
                 if (Stats.CloseFrames<60 || Stats.CloseFrames%120==0)
-                    UE_LOG(LogTemp,Display,TEXT("TROOP crowded n=%d %s state=%d peer=%d age=%.2f speed=%.0f mode=%d with %s state=%d peer=%d age=%.2f speed=%.0f mode=%d ratio=%.2f"),
+                    UE_LOG(LogTemp,Display,TEXT("TROOP crowded n=%d %s state=%d peer=%d age=%.2f speed=%.0f mode=%d with %s state=%d peer=%d age=%.2f speed=%.0f mode=%d ratio=%.2f, limbs %d and %d, aside %.0f and %.0f, %.0f higher"),
                         Stats.CloseFrames,CastList[I].Name,int(Members[I].State),Members[I].Peer,Members[I].Age,A.Speed.Size2D(),int(A.Mode),
-                        CastList[J].Name,int(Members[J].State),Members[J].Peer,Members[J].Age,P(J).Speed.Size2D(),int(P(J).Mode),Ratio);
+                        CastList[J].Name,int(Members[J].State),Members[J].Peer,Members[J].Age,P(J).Speed.Size2D(),int(P(J).Mode),Ratio,A.LimbUnderfoot,P(J).LimbUnderfoot,A.LimbAside,P(J).LimbAside,A.Pos.Z-P(J).Pos.Z);
             }
         }
         if (A.Pos.ContainsNaN() || A.Body->BoneSpaceTransforms.Num()!=A.Pose.Num()) ++Stats.Invalid;
@@ -381,6 +405,7 @@ void FPrimalTroop::Review()
     UE_LOG(LogTemp,Display,TEXT("TROOP travel=%.1f m reunion=%.1f/%.1f/%.1f m"),
         Travel*.01,Gap(0,1)*.01,Gap(0,2)*.01,Gap(0,3)*.01);
     Check(Travel>1800. && FMath::Max3(Gap(0,1),Gap(0,2),Gap(0,3))<1600.,TEXT("troop follows the walking player"));
+    UE_LOG(LogTemp,Display,TEXT("TROOP bodies inside each other: %d frames on limbs, %d elsewhere, %.0f cm at most"),Stats.DeepFrames[0],Stats.DeepFrames[1],Stats.Deepest);
     UE_LOG(LogTemp,Display,TEXT("TROOP REVIEW failures=%d"),Failures);
     FPlatformMisc::RequestExitWithStatus(false,Failures?1:0);
 }
