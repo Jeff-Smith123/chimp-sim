@@ -342,7 +342,7 @@ void APrimalPawn::Animate(double Dt,double Travel)
     HangTwist+=(Leading-HangTwist)*(1.-FMath::Exp(-Dt*10.));
     const double Bearing=Swinging && !(Holds[0].Locked && Holds[1].Locked)?HangHand?-1.:1.:0.;
     HangDuck+=(Bearing-HangDuck)*(1.-FMath::Exp(-Dt*6.));
-    const double SideLean=HangRoll+W*.13*HangDuck+C*(-.23*Brace-.13*Search+.035*Perched*FMath::Sin(Clock*.8)-.19*Loosened)+Stroke*(.10-.06*SwimDrive)+.31*Shake(.05)+.085*Wading*Ground*Stance*FMath::Cos(2*PI*Phase);
+    const double SideLean=HangRoll+W*.13*HangDuck+C*(-.23*Brace-.13*Search+.035*Perched*FMath::Sin(Clock*.8)+.13*Loosened)+Stroke*(.10-.06*SwimDrive)+.31*Shake(.05)+.085*Wading*Ground*Stance*FMath::Cos(2*PI*Phase);
     FQuat Torso=FQuat(FVector::ForwardVector,SideLean)*Tilt*Bend((-BankPitch+.075*Pull+.10*Heave+.036*Descend-.08*Perched+.30*Coil-.012*Jolt)*C+
         SwimBlend*(FMath::Lerp(-.66,-.10,SwimDrive)-.10*SwimDrive*FMath::Sin(2*PI*Phase))-1.02*W+HangPitch+AirPitch+PitchCycle-.01*Walk+
         // Rear up out of a start, sit back into a stop and nod into a landing.
@@ -377,7 +377,7 @@ void APrimalPawn::Animate(double Dt,double Travel)
     // The head and chest lead into a turn and the pelvis follows.
     const double Swerve=Ground*FMath::Clamp(TurnRate,-3.,3.);
     const double PelvisYaw=.045*Swerve+.045*Slant+.12*Drive*(Protraction[2]-Protraction[3])-.16*C*Brace-.16*W*HangTwist+.07*Stroke*(1.-.7*SwimDrive);
-    const double ChestYaw=-.115*Swerve+.085*Slant+.085*Drive*(Protraction[0]-Protraction[1])+.33*C*Brace-.46*C*Loosened+.52*W*HangTwist+.30*NestTurn-.11*Stroke*(1.-.7*SwimDrive);
+    const double ChestYaw=-.115*Swerve+.085*Slant+.085*Drive*(Protraction[0]-Protraction[1])+.33*C*Brace-.28*C*Loosened+.52*W*HangTwist+.30*NestTurn-.11*Stroke*(1.-.7*SwimDrive);
     const double ShoulderRoll=Bank-.088*Load-.015*Shift;
     // The Western bind pose already has a pronounced arch. Open the
     // lumbosacral angle and lift the sternum around the loaded arms.
@@ -418,8 +418,8 @@ void APrimalPawn::Animate(double Dt,double Travel)
     // without lengthening either bone or twisting the whole chest.
     const double SupportLift=(ChimpIndex==0?.058:.03)*Extension;
     const double ShoulderReach=.21*C*ClimbPower*FMath::Cos(2*PI*(ClimbPhase+.05))*ClimbAxis.X;
-    Child(Index(TEXT("clavL")),Chest*Twist(Drive*.21*Protraction[0]+ShoulderReach)*FQuat(FVector::ForwardVector,SupportLift));
-    Child(Index(TEXT("clavR")),Chest*Twist(-Drive*.21*Protraction[1]+ShoulderReach)*FQuat(FVector::ForwardVector,-SupportLift));
+    Child(Index(TEXT("clavL")),Chest*Twist(Drive*.21*Protraction[0]+ShoulderReach)*FQuat(FVector::ForwardVector,SupportLift+.34*C*FMath::Min(0.,Loosened)));
+    Child(Index(TEXT("clavR")),Chest*Twist(-Drive*.21*Protraction[1]+ShoulderReach)*FQuat(FVector::ForwardVector,-SupportLift+.34*C*FMath::Max(0.,Loosened)));
     if (Native && SwimBlend>.001)
     {
         const FVector Rise(0,0,FMath::Min(1.,1.7*SwimBlend)*BreathingLift());
@@ -652,6 +652,9 @@ void APrimalPawn::Animate(double Dt,double Travel)
     for (FName N:{FName("hips"),FName("lumbar"),FName("thorax"),FName("neck"),FName("head"),FName("clavL"),FName("clavR")})
         Pose[Index(N)].AddToTranslation(Settle);
 
+    // An arm that hangs free goes along with its shoulder.
+    if (Climbing() && FreeArm>0.) Limbs[FreeHand].Wrist+=Settle*FMath::SmoothStep(0.,1.,FreeArm);
+
     for (int I=0;I<4;++I)
     {
         const auto& Limb=Limbs[I];
@@ -676,6 +679,8 @@ void APrimalPawn::Animate(double Dt,double Travel)
         FVector Pole=FMath::Lerp(FVector(Front?-1:1,Side*(Front?.18:.14),0),
             Front?FMath::Lerp(FVector(-.45,Side*.5,-1.25),FVector(-.3,Side*.8,-.95),FMath::SmoothStep(.6,1.,Dir.Z)):
                 FMath::Lerp(FVector(.1,Side*.62,1.),FVector(.55,Side*.8,.2),FMath::SmoothStep(.45,.95,-Dir.Z)),C);
+        // The elbow of an arm that hangs free points back.
+        if (I==FreeHand && FreeArm>0.) Pole=FMath::Lerp(Pole,FVector(-1.,Side*.7,0),FMath::SmoothStep(0.,.6,FreeArm)*C);
         Pole=FMath::Lerp(Pole,Front?FVector(-.55,Side*1.1,-.35):FVector(1.,Side*.30,.25),W);
         // In the water the elbows stay high and wide, and the knees open.
         Pole=FMath::Lerp(Pole,Front?FVector(-.6,Side*.9,-.12):FVector(.8,Side*.75,.1),SwimBlend);

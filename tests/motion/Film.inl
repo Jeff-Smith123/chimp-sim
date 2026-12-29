@@ -126,7 +126,7 @@ static const std::map<std::string,std::vector<FBeat>>& Scenes()
         {"turn",{{20,O,0,0},{90,W,0,0},{90,D,0,0},{90,W*-1,0,0},{60,O,0,0}}},
         {"runturn",{{20,O,0,0},{90,W,1,0},{60,D,1,0},{60,W*-1,1,0},{60,O,0,0}}},
         {"jump",{{40,O,0,0},{1,O,0,1},{90,O,0,0},{70,W,1,0},{1,W,1,1},{90,W,1,0},{60,O,0,0}}},
-        {"climb",{{200,W,0,0},{120,O,0,0},{70,D,0,0},{60,W*-1,0,0},{120,O,0,0}}}, {"trunk",{{200,W,0,0},{90,O,0,0},{70,D,0,0},{110,W*-1,0,0},{60,W,1,0}}}, {"swim",{{40,O,0,0},{165,W*-1,0,0},{70,O,0,0},{155,W,0,0},{120,O,0,0}}},
+        {"climb",{{200,W,0,0},{120,O,0,0},{70,D,0,0},{60,W*-1,0,0},{120,O,0,0}}}, {"rest",{{90,W,0,0},{240,O,0,0},{60,W,0,0}}}, {"trunk",{{200,W,0,0},{90,O,0,0},{70,D,0,0},{110,W*-1,0,0},{60,W,1,0}}}, {"swim",{{40,O,0,0},{165,W*-1,0,0},{70,O,0,0},{155,W,0,0},{120,O,0,0}}},
         {"canopy",{{1200,W,0,0}}}, {"swing",{{1200,W,0,0}}}, {"roam",{{900,W,1,0}}}, {"nest",{{1500,O,0,0}}}, {"drop",{{160,O,0,0}}}, {"haul",{{220,W,0,0},{60,O,0,0}}}, {"haulfar",{{220,W,0,0},{60,O,0,0}}}};
     return All;
 }
@@ -176,7 +176,7 @@ static void Play(APrimalPawn* P,const std::string& Scene,const std::function<voi
         P->Pos=FVector(8700,6750,0); P->Pos.Z=P->Valley->HeightAt(P->Pos); for (bool& B:P->Planted) B=false;
         for (int I=0;I<30;++I) P->Advance(1./60,FVector(),false,false);
     }
-    if ((OneTree=Scene=="trunk"))
+    if ((OneTree=Scene=="trunk" || Scene=="rest"))
     {
         // Up the tree whose trunk is nearest to RADIUS cm.
         const double Want=getenv("RADIUS")?atof(getenv("RADIUS")):40.; int Best=0;
