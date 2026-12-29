@@ -153,7 +153,7 @@ bool FPrimalTroop::Spawn()
                 Fig->SetVisibility(false);
                 Fig->SetRelativeScale3D(FVector(.057,.056,.066));
                 auto* Flesh=UMaterialInstanceDynamic::Create(Skin,New);
-                Flesh->SetVectorParameterValue(TEXT("Color"),FLinearColor(.61f,.105f,.014f,1.f));
+                Flesh->SetVectorParameterValue(TEXT("Color"),FLinearColor(.30f,.045f,.012f,1.f));
                 Fig->SetMaterial(0,Flesh);
                 Fig->RegisterComponent();
                 Members[I].Fig=Fig;
@@ -174,11 +174,14 @@ void FPrimalTroop::ShowFig(int I)
     auto* Fig=M.Fig.Get();
     if (!Fig) return;
     auto& A=P(I);
-    const bool Show=M.State==EAct::Eat && A.Social.Reach>.95 && M.Age<3.16;
+    int Number;
+    const double U=Bite(I,Number);
+    const bool Show=M.State==EAct::Eat && A.Social.Reach>.9 && U>.24 && U<.60;
     if (Show!=Fig->IsVisible()) Fig->SetVisibility(Show);
     if (!Show) return;
-    const auto& Palm=A.Pose[A.Id.FindChecked(TEXT("handL"))];
-    Fig->SetRelativeLocation(Palm.TransformPosition(A.ContactPoint(0,true)+FVector(1.,-3.3,1.8)));
+    const int Hand=A.Social.Hand;
+    const auto& Palm=A.Pose[A.Id.FindChecked(Hand?TEXT("handR"):TEXT("handL"))];
+    Fig->SetRelativeLocation(Palm.TransformPosition(A.ContactPoint(Hand,true)+FVector(1.,Hand?3.3:-3.3,1.8)));
 }
 
 void FPrimalTroop::Stop()

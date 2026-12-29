@@ -14,6 +14,10 @@ namespace PrimalSocial
     constexpr double CallRange=3200.; // centimetres, beyond the normal foraging area
     constexpr double InteractionRange=460.; // a request, not an automatic touch
     constexpr double GroomTime=5.6; // includes sitting, reaching and releasing
+    // The others groom each other for longer. Real bouts last minutes, but the
+    // player should see them do other things too.
+    constexpr double GroomLeast=13., GroomMost=27.;
+    constexpr double BiteTime=3.6;  // reach, pick, bring it to the mouth and chew
     constexpr double MemoryLimit=1.; // signed, directional trust
     constexpr int FoodCapacity=2;
 
@@ -67,6 +71,9 @@ namespace PrimalSocial
         double Cooldown=0, Voice=0, Reply=0, LastDistance=0, Blocked=0;
         double Face=0, Side=1, LastTag=0, ContactTime=0;
         bool Descending=false, Giving=false;
+        bool Lies=false;  // rests on its back this time
+        bool Drowsy=false; // on its way to a place to rest
+        double Sprawl=0;  // or sits with the legs out by this much
         // In the trees: the parts of the way that are left, and the place at its end.
         TArray<FHop> Way;
         EErrand Errand=EErrand::Follow;
@@ -144,6 +151,7 @@ private:
     bool Perched(int I) const;
     bool Settled(int I) const { return Grounded(I) || Perched(I); }
     bool InTrees(int I) const;
+    bool LeftBehind(int I) const; // the player has moved on
     bool FindWay(int I);
     bool PlanWay(int I,TFunctionRef<double(int32,const FSpot&)> Price);
     bool CanLeap(int I,PrimalSocial::FHop& Hop);
@@ -163,6 +171,10 @@ private:
     void FilmTrees(int Who);
     bool OnTrunk(int I,int Tree,FVector Place) const;
     void Gesture(int I);
+    double Bite(int I,int& Number) const; // how far it is with one bite, below 0 before the first
+    FVector Middle(int I) const;          // of the body on the ground, also of one that lies down
+    bool RoomToLie(int I,FVector Seat,double& Face) const;
+    void LieDown(int I); // or walk to a place where it can
     void ShowFig(int I);
     FVector TouchPoint(int I) const;
     void Step();
@@ -190,6 +202,7 @@ private:
         double Travel[Count]={}, PeakHeight[Count]={}, MinRatio=100., PeakStep=0, PeakStretch=0;
         double ReachSum=0, ReachWorst=0, MaxAway=0, SkinLow=DBL_MAX, SkinHigh=-DBL_MAX;
         int SkinSamples=0;
+        int Lying=0, Bites=0; // frames on the back, and the most bites in a meal
         double Deepest=0; // cm that two bodies are inside each other
         int DeepFrames[2]={}; // on limbs and elsewhere, more than 6 cm
         int Contacts=0, Touching=0, CloseFrames=0, WetFrames=0, Misses=0, Invalid=0;

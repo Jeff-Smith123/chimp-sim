@@ -565,7 +565,7 @@ bool APrimalPawn::SelectChimp(int Choice)
     return true;
 }
 
-static void LeaveHairOutOfRays(USkeletalMesh* Mesh);
+static void LeaveHairOut(USkeletalMesh* Mesh);
 
 void APrimalPawn::FindLight()
 {
@@ -574,7 +574,7 @@ void APrimalPawn::FindLight()
         LightMesh=LoadObject<USkeletalMesh>(nullptr,*(Path+TEXT(".")+FPackageName::GetShortName(Path)));
     // A light mesh of an older export would twist the animal.
     if (LightMesh && LightMesh->GetRefSkeleton().GetNum()!=FullMesh->GetRefSkeleton().GetNum()) LightMesh=nullptr;
-    if (FApp::CanEverRender()) LeaveHairOutOfRays(LightMesh);
+    if (FApp::CanEverRender()) LeaveHairOut(LightMesh);
     UE_LOG(LogTemp,Display,TEXT("PRIMAL lighter mesh of %s: %s"),*FullMesh->GetName(),LightMesh?TEXT("yes"):TEXT("no"));
 }
 
@@ -823,16 +823,18 @@ void APrimalPawn::ResetCoat()
 
 // The rays for soft light and dull reflections meet the body. Its long hairs are
 // thinner than those rays can show, and cost more than the rest of the animal.
-static void LeaveHairOutOfRays(USkeletalMesh* Mesh)
+static void LeaveHairOut(USkeletalMesh* Mesh)
 {
     auto* Data=Mesh?Mesh->GetResourceForRendering():nullptr;
     if (!Data) return;
     for (auto& Level:Data->LODRenderData)
         for (auto& Part:Level.RenderSections)
-            if (Part.MaterialIndex==3 && Part.bVisibleInRayTracing)
+            if (Part.MaterialIndex==3 && (Part.bVisibleInRayTracing || Part.bCastShadow))
             {
+                // The body casts the shadow. That of single hairs took .9 ms
+                // for four chimps and can't be seen, not even up close.
                 FlushRenderingCommands();
-                Part.bVisibleInRayTracing=false;
+                Part.bVisibleInRayTracing=Part.bCastShadow=false;
             }
 }
 
@@ -840,7 +842,7 @@ void APrimalPawn::DressMuscles()
 {
     if (Western() && FApp::CanEverRender())
     {
-        LeaveHairOutOfRays(FullMesh);
+        LeaveHairOut(FullMesh);
         Body->MarkRenderStateDirty();
     }
     // An earlier animal's materials would otherwise stay on this one.

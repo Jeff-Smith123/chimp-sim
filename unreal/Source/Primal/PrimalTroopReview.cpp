@@ -190,6 +190,9 @@ void FPrimalTroop::Sample()
             if (A.Climbing()) Stats.PeakHeight[I]=FMath::Max(Stats.PeakHeight[I],A.Pos.Z-Forest.HeightAt(A.Pos));
             if (A.Mode==EPrimalMotion::Swim) ++Stats.WetFrames;
             ++Stats.Activities[int(M.State)];
+            Stats.Lying+=A.Social.Lie>.95;
+            int Number;
+            if (M.State==EAct::Eat && Bite(I,Number)>=0.) Stats.Bites=FMath::Max(Stats.Bites,Number+1);
         }
         for (int J=0;J<I;++J)
         {
@@ -379,6 +382,8 @@ void FPrimalTroop::Review()
         Groomed/2,Played/2,Intervened,Stats.MinRatio,Stats.CloseFrames,Stats.PeakStep,Stats.WetFrames,Stats.MaxAway,Stats.Invalid);
     UE_LOG(LogTemp,Display,TEXT("TROOP grooming samples=%d within6=%d mean=%.3f worst=%.3f stretch=%.6f"),
         Stats.Contacts,Stats.Touching,Stats.ReachSum/FMath::Max(1,Stats.Contacts),Stats.ReachWorst,Stats.PeakStretch);
+    UE_LOG(LogTemp,Display,TEXT("TROOP minutes lying down %.1f, most bites in a meal %d"),Stats.Lying/3600.,Stats.Bites);
+    Check(Stats.Lying>600 && Stats.Bites>2,TEXT("they lie down to rest and take several bites"));
     Check(Groomed>=4 && Played>=2,TEXT("autonomous mutual grooming and play"));
     Check(Stats.Contacts>200 && Stats.Touching>.90*Stats.Contacts && Stats.PeakStretch<.01,TEXT("solved NPC knuckles reach without stretching"));
     Check(Stats.PeakHeight[1]>100. || Stats.PeakHeight[2]>100. || Stats.PeakHeight[3]>100.,TEXT("at least one real trunk ascent"));

@@ -26,6 +26,7 @@
 //   bounds chimp X    scales the box that says where it can be seen
 //   hair shown 0      leaves out the long guard hairs
 //   hair traced 1     rays meet the guard hairs too, not only the body
+//   hair shaded 0     the guard hairs cast no shadow, the body still does
 // Results go to Saved/Profiling/Primal/Speed.csv for tools/speed_report.py.
 // With -SpeedPictures it saves a settled picture of every trial instead.
 
@@ -129,17 +130,20 @@ struct FStudy
                         Body->ShowMaterialSection(Slot,Section,On,0);
                         Undo.Add([Body,Section]{ Body->ShowMaterialSection(Slot,Section,true,0); });
                     }
-                    else if (Words[1]==TEXT("traced"))
+                    else if (Words[1]==TEXT("traced") || Words[1]==TEXT("shaded"))
                     {
-                        auto Trace=[Chimps,Data,Section](bool Yes)
+                        const bool Rays=Words[1]==TEXT("traced");
+                        auto Trace=[Chimps,Data,Section,Rays](bool Yes)
                         {
                             FlushRenderingCommands();
-                            Data->LODRenderData[0].RenderSections[Section].bVisibleInRayTracing=Yes;
+                            auto& Part=Data->LODRenderData[0].RenderSections[Section];
+                            if (Rays) Part.bVisibleInRayTracing=Yes; else Part.bCastShadow=Yes;
                             for (auto* C:Chimps) C->MarkRenderStateDirty();
                         };
                         if (Seen.Contains(Data)) continue;
                         Seen.Add(Data);
-                        const bool Was=Data->LODRenderData[0].RenderSections[Section].bVisibleInRayTracing;
+                        const auto& Part=Data->LODRenderData[0].RenderSections[Section];
+                        const bool Was=Rays?Part.bVisibleInRayTracing:Part.bCastShadow;
                         Trace(On);
                         Undo.Add([Trace,Was]{ Trace(Was); });
                     }
