@@ -166,12 +166,33 @@ void APrimalPawn::BlendEnds(int I,FVector& Wrist,FQuat& Grip)
         const FVector Pad=ContactPoint(I,true), Touch=Wrist+Grip.RotateVector(Pad);
         Grip=FQuat::Slerp(Grip,PreviousEnds[I].GetRotation(),Tuck);
         Wrist=Grounded?Touch-Grip.RotateVector(Pad):FMath::Lerp(Wrist,From,Tuck);
-        // Reach round the trunk on the way to a hold, not through it.
-        if (Climbing() && Tree>=0 && Tuck>0.)
+        // Reach round a trunk on the way to a hold or away from it, not
+        // through it. The fingers are where they were in the last picture.
+        if ((Climbing() || Airborne()) && Tuck>0.)
         {
-            const FVector Off=Actor.TransformPosition(Wrist)-Valley->Trees[Tree].Base, Away=Off.GetSafeNormal2D();
-            const double Short=(Valley->BarkRadius(Tree,Away,Off.Z+Valley->Trees[Tree].Base.Z)-Off.Size2D())/BodyScale+5.;
-            if (Short>0.) Wrist+=Actor.InverseTransformVectorNoScale(Away)*Short*FMath::Min(1.,5.*Tuck);
+            const int End=Id.FindChecked(I==0?TEXT("handL"):I==1?TEXT("handR"):I==2?TEXT("footL"):TEXT("footR"));
+            const auto& Ref=Valley->Chimp->GetRefSkeleton();
+            FVector Tips[7]={FVector::ZeroVector};
+            int Count=1;
+            for (const auto& Item:FingerPads)
+            {
+                const int Palm=Ref.GetParentIndex(Ref.GetParentIndex(Ref.GetParentIndex(Item.Key)));
+                if (Palm==End && Count<7) Tips[Count++]=Pose[End].InverseTransformPosition(Pose[Item.Key].TransformPosition(Item.Value));
+            }
+            for (int T:Nearby)
+            {
+                const auto& Trunk=Valley->Trees[T];
+                const FVector Hub=Actor.TransformPosition(Wrist)-Trunk.Base;
+                if (Hub.Size2D()>Trunk.Radius*1.6+60.) continue;
+                const FVector Away=Hub.GetSafeNormal2D();
+                double Short=0.;
+                for (int N=0;N<Count;++N)
+                {
+                    const FVector Off=Actor.TransformPosition(Wrist+Grip.RotateVector(Tips[N]))-Trunk.Base;
+                    Short=FMath::Max(Short,(Valley->BarkRadius(T,Off.GetSafeNormal2D(),Off.Z+Trunk.Base.Z)-(Off|Away))/BodyScale+(N?.6:4.));
+                }
+                Wrist+=Actor.InverseTransformVectorNoScale(Away)*(FMath::Min(Short,60.)*FMath::Min(1.,6.*Tuck));
+            }
         }
     }
     if (I==FreeHand && FreeArm>0.)
@@ -184,7 +205,10 @@ void APrimalPawn::BlendEnds(int I,FVector& Wrist,FQuat& Grip)
         const FVector Rest=Pose[Clav].TransformPosition(Bind[Upper]-Bind[Clav])+FVector(3.+4.*FMath::Sin(Clock*1.5),Side*21.,-.93*Length);
         const double Ease=FMath::SmoothStep(0.,1.,FreeArm);
         Wrist=FMath::Lerp(Wrist,Rest,Ease)+FVector(-9.,Side*26.,0)*FMath::Sin(PI*Ease);
-        Grip=FQuat::Slerp(Grip,Twist(-Side*.55)*Bend(.32+.1*FMath::Sin(Clock*1.5-.6)),Ease);
+        // More than half a turn lies between the two, so go through the middle.
+        // The shortest way would fold the hand back over the forearm.
+        const FQuat Loose=Twist(-Side*.55)*Bend(.32+.1*FMath::Sin(Clock*1.5-.6)), Middle=Twist(-Side*.4)*Bend(-1.3);
+        Grip=Ease<.5?FQuat::Slerp(Grip,Middle,2.*Ease):FQuat::Slerp(Middle,Loose,2.*Ease-1.);
     }
 }
 

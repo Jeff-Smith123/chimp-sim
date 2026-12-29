@@ -126,7 +126,7 @@ static const std::map<std::string,std::vector<FBeat>>& Scenes()
         {"turn",{{20,O,0,0},{90,W,0,0},{90,D,0,0},{90,W*-1,0,0},{60,O,0,0}}},
         {"runturn",{{20,O,0,0},{90,W,1,0},{60,D,1,0},{60,W*-1,1,0},{60,O,0,0}}},
         {"jump",{{40,O,0,0},{1,O,0,1},{90,O,0,0},{70,W,1,0},{1,W,1,1},{90,W,1,0},{60,O,0,0}}},
-        {"climb",{{200,W,0,0},{120,O,0,0},{70,D,0,0},{60,W*-1,0,0},{120,O,0,0}}}, {"rest",{{90,W,0,0},{240,O,0,0},{60,W,0,0}}}, {"trunk",{{200,W,0,0},{90,O,0,0},{70,D,0,0},{110,W*-1,0,0},{60,W,1,0}}}, {"swim",{{40,O,0,0},{165,W*-1,0,0},{70,O,0,0},{155,W,0,0},{120,O,0,0}}},
+        {"climb",{{200,W,0,0},{120,O,0,0},{70,D,0,0},{60,W*-1,0,0},{120,O,0,0}}}, {"leap",{{200,W,0,0},{270,O,0,0},{70,D,0,0},{60,W*-1,0,0},{15,O,0,0},{1,O,0,1},{104,O,0,0}}}, {"rest",{{90,W,0,0},{240,O,0,0},{60,W,0,0}}}, {"trunk",{{200,W,0,0},{90,O,0,0},{70,D,0,0},{110,W*-1,0,0},{60,W,1,0}}}, {"swim",{{40,O,0,0},{165,W*-1,0,0},{70,O,0,0},{155,W,0,0},{120,O,0,0}}},
         {"canopy",{{1200,W,0,0}}}, {"swing",{{1200,W,0,0}}}, {"roam",{{900,W,1,0}}}, {"nest",{{1500,O,0,0}}}, {"drop",{{160,O,0,0}}}, {"haul",{{220,W,0,0},{60,O,0,0}}}, {"haulfar",{{220,W,0,0},{60,O,0,0}}}};
     return All;
 }
@@ -170,7 +170,7 @@ static void Play(APrimalPawn* P,const std::string& Scene,const std::function<voi
         return;
     }
     // From the start of the game, 215 steps ahead stands a trunk, and the river lies behind.
-    if (Scene=="climb") for (int I=0;I<215;++I) P->Advance(1./60,FVector(1,0,0),false,false);
+    if (Scene=="climb" || Scene=="leap") for (int I=0;I<215;++I) P->Advance(1./60,FVector(1,0,0),false,false);
     else if (Scene!="swim")
     {
         P->Pos=FVector(8700,6750,0); P->Pos.Z=P->Valley->HeightAt(P->Pos); for (bool& B:P->Planted) B=false;
@@ -256,6 +256,28 @@ static void Bark(APrimalPawn* P)
         });
         std::printf("chimp %d trunk %s:",P->ChimpIndex,Size); for (int I=0;I<7;++I) std::printf(" %s %.1f/%.1f@%d",(const char*[]){"foreL","foreR","shankL","shankR","hips","thorax","head"}[I],Deep[I],Sharp[I],At[I]); std::printf("\n");
     }
+}
+
+// How deep finger joints and wrists go into any trunk nearby on a leap from tree to tree.
+static void Landing(APrimalPawn* P)
+{
+    Play(P,"leap",[&](int F)
+    {
+        if (F<600) return;
+        double Deep=99; std::string Which;
+        for (auto& [Name,Bone]:P->Id)
+        {
+            const std::string N=Name; if (N.find("Toe")==N.npos && N.find("hand")==N.npos && N.find("foot")==N.npos && N.find("fore")==N.npos && N.find("shank")==N.npos && N!="head") continue;
+            const FVector World=P->ActorPose.TransformPosition(P->Pose[Bone].GetLocation());
+            for (int T:P->Nearby)
+            {
+                const FVector Off=World-P->Valley->Trees[T].Base; if (Off.Size2D()>400) continue;
+                const double Room=Off.Size2D()-P->Valley->BarkRadius(T,Off.GetSafeNormal2D(),World.Z);
+                if (Room<Deep) { Deep=Room; Which=N; }
+            }
+        }
+        if (Deep<0) std::printf("chimp %d frame %d %s %.1f cm in the bark, mode %d tree %d change %.2f\n",P->ChimpIndex,F,Which.c_str(),-Deep,int(P->Mode),P->Tree,P->ClimbTransition);
+    });
 }
 
 static int Trace(APrimalPawn* P,const std::string& Scene)
