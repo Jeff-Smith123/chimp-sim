@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('Editor','Review','ReviewCharacters','Import','Character','Western','Light','Studio','Portrait','Camera','Contacts','Surfaces','Package','Play')]
+    [ValidateSet('Editor','Review','ReviewCharacters','Import','Character','Western','Light','Strands','Studio','Portrait','Camera','Contacts','Surfaces','Package','Play')]
     [string]$Action = 'Editor',
     [string]$Engine = $env:UE59_ROOT
 )
@@ -101,6 +101,17 @@ switch ($Action) {
         New-Item -ItemType Directory -Force -Path $western | Out-Null
         Copy-Item -Path (Join-Path $PSScriptRoot '..\tests\characters\*_light.bin') -Destination $western -Force
         & $editor $project -run=PrimalBake -LightOnly -nullrhi -unattended -nop4 -nosplash -nosound -NoLiveCoding
+    }
+    'Strands' {
+        # The coat of the player's chimp as single hairs, for a close camera.
+        # Needs the full and the lighter chimps from Western and Light.
+        $characters = Join-Path $PSScriptRoot '..\tests\characters'
+        $western = Join-Path $PSScriptRoot 'Intermediate\Western'
+        New-Item -ItemType Directory -Force -Path $western | Out-Null
+        Copy-Item -Path (Join-Path $characters '*_light.bin') -Destination $western -Force
+        & python (Join-Path $PSScriptRoot '..\tools\chimp_strands.py') --dir $characters --out $western
+        if ($LASTEXITCODE -ne 0) { throw 'Hair strand generation failed' }
+        & $editor $project -run=PrimalBake -StrandsOnly -nullrhi -unattended -nop4 -nosplash -nosound -NoLiveCoding
     }
     'Portrait' {
         & $editor $project -run=PrimalBake -PortraitOnly -nullrhi -unattended -nop4 -nosplash -nosound -NoLiveCoding

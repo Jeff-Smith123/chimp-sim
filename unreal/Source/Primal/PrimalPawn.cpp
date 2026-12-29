@@ -2,6 +2,7 @@
 #include "PrimalTroop.h"
 #include "PrimalCoat.h"
 #include "PrimalForest.h"
+#include "PrimalHair.h"
 #include "Components/PoseableMeshComponent.h"
 #include "Components/RectLightComponent.h"
 #include "Components/InputComponent.h"
@@ -597,6 +598,44 @@ void APrimalPawn::SetupPlayerInputComponent(UInputComponent* Input)
     Input->BindKey(EKeys::P,IE_Pressed,this,&APrimalPawn::ToggleMenu);
 }
 
+double APrimalPawn::SeenFrom(const UCameraComponent& Eye) const
+{
+    const double Zoom=FMath::Tan(FMath::DegreesToRadians(39.))/FMath::Tan(FMath::DegreesToRadians(.5*Eye.FieldOfView));
+    return (FVector::Dist(Eye.GetComponentLocation(),Pos)-60.*BodyScale)/Zoom;
+}
+
+static TAutoConsoleVariable<int32> StrandRule(TEXT("primal.Strands"),1,
+    TEXT("Single hairs on the player's chimp. 0: never, 1: with a dry coat close to the camera, 2: always."));
+static TAutoConsoleVariable<float> StrandReach(TEXT("primal.StrandReach"),420.f,
+    TEXT("How close the camera must be for them, in cm at the lens of play."));
+
+void APrimalPawn::ShowCards(bool On)
+{
+    // The fourth part of the imported chimps. See Chimp() in the bake.
+    constexpr int Slot=3;
+    const auto* Mesh=Cast<USkeletalMesh>(Body->GetSkinnedAsset());
+    const auto* Data=Mesh?Mesh->GetResourceForRendering():nullptr;
+    const int Section=Data?Data->LODRenderData[0].RenderSections.IndexOfByPredicate([](const auto& P){ return P.MaterialIndex==Slot; }):INDEX_NONE;
+    if (Section!=INDEX_NONE) Body->ShowMaterialSection(Slot,Section,On,0);
+}
+
+void APrimalPawn::ShowStrands()
+{
+    if (!Follicles || !Follicles->Ready()) return;
+    const int Rule=StrandRule.GetValueOnGameThread();
+    const bool Now=StrandFrames>0;
+    // Two limits, so that they don't switch to and fro on the line. Water only
+    // shows on the cards.
+    const float Wet=Moisture.Num()?FMath::Max(Moisture):0.f;
+    const bool On=Rule>1 || (Rule==1 && Wet<(Now?.12f:.02f)
+        && SeenFrom(*View)<StrandReach.GetValueOnGameThread()*(Now?1.12:1.));
+    if (!On && !Now) return;
+    if (On!=Now) Follicles->Show(On);
+    StrandFrames=On?StrandFrames+1:0;
+    // The cards stay until the hairs have reached the graphics card.
+    if (StrandFrames==12 || !On) ShowCards(!On);
+}
+
 void APrimalPawn::FigPortrait()
 {
     if (Photo) TogglePhoto();
@@ -707,6 +746,7 @@ void APrimalPawn::Tick(float Dt)
     Super::Tick(Dt);
     if (Troop) Troop->Detail();
     if (Troop && Troop->ReviewTick(Dt)) return;
+    ShowStrands();
     KeepMuscles();
     if (Review)
     {
@@ -844,6 +884,13 @@ void APrimalPawn::DressMuscles()
     {
         LeaveHairOut(FullMesh);
         Body->MarkRenderStateDirty();
+        if (!TroopMember)
+        {
+            StrandFrames=0;
+            ShowCards(true);
+            if (!Follicles) Follicles=NewObject<UPrimalFollicles>(this,TEXT("Follicles"));
+            Follicles->Grow(Body);
+        }
     }
     // An earlier animal's materials would otherwise stay on this one.
     Body->EmptyOverrideMaterials();
@@ -882,6 +929,7 @@ void APrimalPawn::ShowMuscles()
     FMemory::Memcpy(Upload->Map,MuscleMap,sizeof(MuscleMap));
     MuscleTexture->UpdateTextureRegions(0,1,&Upload->Region,PrimalMuscle::Columns*4*sizeof(float),4*sizeof(float),
         reinterpret_cast<uint8*>(Upload->Map),[Upload](uint8*,const FUpdateTextureRegion2D*){ delete Upload; });
+    if (StrandFrames>0) Follicles->Follow(MuscleMap,Pose,GetActorQuat(),BodyScale);
 }
 
 void APrimalPawn::UpdateCoat(double Dt)

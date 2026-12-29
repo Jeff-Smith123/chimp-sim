@@ -1,0 +1,17 @@
+# Single hairs on the player's chimp against the hair cards. The untouched game
+# must wear cards, so start it with -dpcvars=primal.Strands=0, and without
+# -WithTroop, because "hair" acts on every chimp. Run it with -SpeedPictures
+# for the same views, then without for the cost.
+# AutoLOD.Bias is the share of hairs drawn on top of the chimp's share of the
+# screen: 1 draws all of them.
+place walk 0 0 0
+place limb
+rounds 3
+trial bald      | hair shown 0
+trial full      | primal.Strands=2 | r.HairStrands.AutoLOD.Bias=1
+trial most      | primal.Strands=2 | r.HairStrands.AutoLOD.Bias=0.4
+trial some      | primal.Strands=2 | r.HairStrands.AutoLOD.Bias=0.1
+trial samples   | primal.Strands=2 | r.HairStrands.AutoLOD.Bias=0.4 | r.HairStrands.Visibility.MSAA.SamplePerPixel=1
+trial flat      | primal.Strands=2 | r.HairStrands.AutoLOD.Bias=0.4 | r.HairStrands.Voxelization=0
+trial noskyao   | primal.Strands=2 | r.HairStrands.AutoLOD.Bias=0.4 | r.HairStrands.SkyAO=0
+trial compute   | primal.Strands=2 | r.HairStrands.AutoLOD.Bias=0.4 | r.HairStrands.Visibility.ComputeRaster=1

@@ -7,6 +7,7 @@
     python tests/motion/run.py landing                  how deep hands go into the trunk when landing on the next tree
     python tests/motion/run.py trace 0 walk             the state of every limb, frame by frame
     python tests/motion/run.py muscles                  how far the flesh moves, and that hands and feet don't
+    python tests/motion/run.py strands                  how closely single hairs follow the muscles
     python tests/motion/run.py flesh 0 walk side out.mp4 the fur without and with muscles, side by side;
                                                         SUN=3 adds the low sun of the game and its shadows
     python tests/motion/run.py film 0 walk side out.mp4 a plain preview film
@@ -74,7 +75,7 @@ def build():
 if __name__ == '__main__':
     args = sys.argv[1:] or ['checks']
     exe = build()
-    if args[0] in ('checks', 'measure', 'limbs', 'route', 'swings', 'hang', 'roam', 'nests', 'muscles', 'bark', 'landing'):
+    if args[0] in ('checks', 'measure', 'limbs', 'route', 'swings', 'hang', 'roam', 'nests', 'muscles', 'strands', 'bark', 'landing'):
         sys.exit(subprocess.run([exe, root, args[0]]).returncode)
     if args[0] in ('trace', 'swing', 'roams', 'walk', 'nest', 'places'):
         sys.exit(subprocess.run([exe, root, *args]).returncode)
