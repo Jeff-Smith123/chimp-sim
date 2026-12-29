@@ -74,7 +74,7 @@ void APrimalPawn::UpdateOffGround(double Dt)
 
     // Heavy work opens the mouth. Recovery is slower than the onset.
     const double Work=Climbing()?ClimbPower*FMath::Min(1.,ClimbTravel.Size()/FMath::Max(.001,Dt*220.*BodyScale)):.22*SwimDrive;
-    Ease(Effort,FMath::Clamp(Work+.8*FMath::SmoothStep(.55,.05,Energy),0.,1.),Work>Effort?2.2:.8);
+    Ease(Effort,FMath::Clamp(Work+.8*(1.-FMath::SmoothStep(.05,.55,Energy)),0.,1.),Work>Effort?2.2:.8);
 }
 
 void APrimalPawn::KeepEnds()
