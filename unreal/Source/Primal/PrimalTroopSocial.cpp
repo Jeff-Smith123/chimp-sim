@@ -270,7 +270,7 @@ void FPrimalTroop::SocialStep(int I)
         const FVector Fwd=FRotator(0,M.Face,0).Vector();
         // On a limb there is only room straight behind.
         const bool Aloft=Perched(R);
-        const FVector Offset=Fwd*(53.*P(G).BodyScale+23.*P(R).BodyScale)
+        const FVector Offset=Fwd*(53.*P(G).BodyScale+23.*P(R).BodyScale+25.*FMath::Max(0.,P(R).BodyScale-P(G).BodyScale))
             +FVector::CrossProduct(FVector::UpVector,Fwd)*(Aloft?0.:M.Side*22.*P(G).BodyScale);
         // The player turns to or from its partner there, as long as it waits.
         if (Aloft && I==0) Host.Heading+=FMath::Clamp(FMath::FindDeltaAngleDegrees(Host.Heading,M.Face),-2.5,2.5);

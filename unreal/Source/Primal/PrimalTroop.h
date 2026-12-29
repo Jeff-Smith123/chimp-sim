@@ -157,6 +157,7 @@ private:
     void PairUp(int Giver,int Receiver);
     void ReviewTrees();
     TArray<int32> StoutLimbs() const;
+    double Overlap(int I,int J) const; // cm that two bodies are inside each other
     int32 ByNest(const TArray<int32>& Places) const; // the limb closest to a place for a nest
     void SitOn(int32 Limb);
     void FilmTrees(int Who);
@@ -189,6 +190,8 @@ private:
         double Travel[Count]={}, PeakHeight[Count]={}, MinRatio=100., PeakStep=0, PeakStretch=0;
         double ReachSum=0, ReachWorst=0, MaxAway=0, SkinLow=DBL_MAX, SkinHigh=-DBL_MAX;
         int SkinSamples=0;
+        double Deepest=0; // cm that two bodies are inside each other
+        int DeepFrames[2]={}; // on limbs and elsewhere, more than 6 cm
         int Contacts=0, Touching=0, CloseFrames=0, WetFrames=0, Misses=0, Invalid=0;
         int Activities[int(EAct::Count)]={};
         FVector Last[Count]={};

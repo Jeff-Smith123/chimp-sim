@@ -33,7 +33,6 @@ to PrimalTroop.cpp, PrimalTroop.h, the panel and the review at 18:43.
 
 - Calls are silent. The sounds were never saved.
 - No fights: a threat ends in backing off or a friend stepping in.
-- Costs about 4.3 ms a frame, nearly all on the graphics card.
 - The preview film (`-TroopReel`) was never made.
 
 ## In the trees (29 December 2026)
@@ -53,7 +52,9 @@ where the forest has a place for one within 16 m of the player.
 | `-Part=3`, ten quiet minutes, three seeds by a nest and two other places | 0 failures; nobody goes nowhere for longer than 11 s |
 | `-TroopReview`, seeds 104 and 2054, and `-TroopInput` | 0 failures |
 | ReviewCharacters and `tests/motion/run.py` | 0 failures |
-| `-TroopBench -TroopCanopy=0 -Uncapped`, 1080p, editor build, median | 15.95 ms with the troop, 15.31 ms with `-Solo`; 95%: 20.2 and 16.0 ms |
+| Bodies more than 6 cm inside each other on limbs, five `-TroopTrees` runs and one `-TroopReview` | 2,369 frames, 7,879 before; 23 cm at most |
+| `-TroopBench -TroopCanopy=0 -Uncapped -Roam -For=24`, 1080p, editor build, median | place 6: 16.84 ms with the troop, 16.63 with `-Solo`; place 2: 16.22 and 15.92 |
+| The same with `-Ground` instead of `-Roam`, `-From=5 -For=15` | 16.4 ms with the troop, 14.25 with `-Solo` |
 
 `-TroopCanopy=1..3` films one of them; `-Until=17` waits for a nest, `-Down`
 puts the player on the ground.
