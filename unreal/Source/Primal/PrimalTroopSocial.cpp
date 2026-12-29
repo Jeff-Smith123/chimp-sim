@@ -17,8 +17,13 @@ void FPrimalTroop::Set(int I,EAct What,double Duration,int Other)
     M.Face=P(I).Heading;
     M.Tree=INDEX_NONE;
     M.Descending=false;
-    M.Giving=false;
+    M.Giving=M.Drowsy=false;
     ++M.Visits[int(What)];
+    if (What==EAct::Rest && I)
+    {
+        M.Lies=Duration>11. && Random.FRand()<.8 && RoomToLie(I,At(I),M.Face);
+        M.Sprawl=FMath::Max(0.,Random.FRand()*1.6-.6);
+    }
 }
 
 int FPrimalTroop::Target() const
@@ -106,7 +111,7 @@ bool FPrimalTroop::Request(ERequest What,int J)
         --Fruit;
         Remember(J,0,EEvent::Fruit,.28,-.36);
         M.Hunger=0;
-        Set(J,EAct::Eat,4.5,0);
+        Set(J,EAct::Eat,.9+2.*BiteTime,0);
         Set(0,EAct::Watch,1.5,J);
         Notice(FString::Printf(TEXT("%s accepts a fig."),Name));
         return true;
@@ -270,7 +275,7 @@ void FPrimalTroop::SocialStep(int I)
         const FVector Fwd=FRotator(0,M.Face,0).Vector();
         // On a limb there is only room straight behind.
         const bool Aloft=Perched(R);
-        const FVector Offset=Fwd*(53.*P(G).BodyScale+23.*P(R).BodyScale+25.*FMath::Max(0.,P(R).BodyScale-P(G).BodyScale))
+        const FVector Offset=Fwd*(53.*P(G).BodyScale+23.*P(R).BodyScale+(Aloft?25.:42.)*FMath::Max(0.,P(R).BodyScale-P(G).BodyScale))
             +FVector::CrossProduct(FVector::UpVector,Fwd)*(Aloft?0.:M.Side*22.*P(G).BodyScale);
         // The player turns to or from its partner there, as long as it waits.
         if (Aloft && I==0) Host.Heading+=FMath::Clamp(FMath::FindDeltaAngleDegrees(Host.Heading,M.Face),-2.5,2.5);
@@ -285,11 +290,14 @@ void FPrimalTroop::SocialStep(int I)
         const double Error=(W.Goal-At(Walker)).Size2D();
         const bool Facing=FMath::Abs(FMath::FindDeltaAngleDegrees(P(Walker).Heading,M.Face))<15.
             && (!Aloft || FMath::Abs(FMath::FindDeltaAngleDegrees(P(R).Heading,M.Face))<15.);
-        if (Error<13. && Facing && P(Walker).Speed.Size2D()<14. && FMath::Abs(At(I).Z-At(J).Z)<29.)
+        // Rather a little too far than in its back.
+        const bool Close=FVector::Dist2D(At(G),At(R))<Offset.Size2D()-6.;
+        if (Error<(Close?9.5:13.) && Facing && P(Walker).Speed.Size2D()<14. && FMath::Abs(At(I).Z-At(J).Z)<29.)
         {
             const double Side=M.Side;
-            Set(G,EAct::Groom,GroomTime,R);
-            Set(R,EAct::Receive,GroomTime,G);
+            const double Lasts=I==0?GroomTime:Random.FRandRange(float(GroomLeast),float(GroomMost));
+            Set(G,EAct::Groom,Lasts,R);
+            Set(R,EAct::Receive,Lasts,G);
             Members[G].Giving=true;
             M.Side=N.Side=Side;
             if (I==0) Notice(G==0?FString::Printf(TEXT("Grooming %s"),CastList[J].Name):
@@ -307,6 +315,8 @@ void FPrimalTroop::SocialStep(int I)
         BreakPair(I,false);
         return;
     }
+    // So can the rest of a long grooming.
+    if (I && M.Age>GroomTime && M.Limit>M.Age+1. && (LeftBehind(I) || LeftBehind(J))) M.Limit=N.Limit=M.Age+1.;
     const auto& Actor=P(G);
     if (Actor.Social.Hand>=0 && Actor.Social.Reach>.95)
     {
@@ -327,7 +337,24 @@ void FPrimalTroop::SocialStep(int I)
         M.Company=N.Company=0;
         if (I==0) Notice(FString::Printf(TEXT("%s settles. Your bond grows."),CastList[J].Name));
         BreakPair(I,false);
+        // Then often the other one takes its turn.
+        if (I && !LeftBehind(I) && Random.FRand()<.45) { if (Perched(R)) PairUp(R,G); else Approach(R,G); }
     }
+}
+
+void FPrimalTroop::LieDown(int I)
+{
+    double Face;
+    if (!RoomToLie(I,At(I),Face))
+        for (int Trial=0;Trial<8;++Trial)
+            if (const FVector Seat=Pick(At(I),120.,520.,I);RoomToLie(I,Seat,Face))
+            {
+                Set(I,EAct::Roam,10.);
+                Members[I].Goal=Seat;
+                Members[I].Drowsy=true;
+                return;
+            }
+    Set(I,EAct::Rest,Random.FRandRange(18.f,40.f));
 }
 
 void FPrimalTroop::Choose(int I)
@@ -365,6 +392,7 @@ void FPrimalTroop::Choose(int I)
         M.Stay=Seconds+Random.FRandRange(35.f,80.f);
         return;
     }
+    if (M.State==EAct::Roam && M.Drowsy) { Set(I,EAct::Rest,Random.FRandRange(18.f,40.f)); return; }
     if (M.Hunger>.67)
     {
         Set(I,EAct::Forage,9.);
@@ -373,7 +401,7 @@ void FPrimalTroop::Choose(int I)
     }
     if (M.Fatigue>.63)
     {
-        Set(I,EAct::Rest,Random.FRandRange(8.f,15.f));
+        LieDown(I);
         return;
     }
     // The same partner can be a favourite playmate to one chimp and a
@@ -407,7 +435,7 @@ void FPrimalTroop::Choose(int I)
     if (Random.FRand()<.15+.26*Traits.Curious && PickTree(I)) return;
     if (Random.FRand()<.34)
     {
-        Set(I,EAct::Rest,Random.FRandRange(4.f,12.f));
+        Set(I,EAct::Rest,Random.FRandRange(7.f,20.f));
         return;
     }
     Set(I,EAct::Roam,10.);
@@ -436,7 +464,7 @@ void FPrimalTroop::Step()
         const bool Quiet=M.State==EAct::Nest || M.State==EAct::Rest || M.State==EAct::Receive || M.State==EAct::Eat;
         M.Hunger=FMath::Min(1.,M.Hunger+Dt*.010);
         M.Company=FMath::Min(1.,M.Company+Dt*(.006+.021*CastList[I].Social));
-        M.Fatigue=FMath::Clamp(M.Fatigue+Dt*(Quiet?-.09:.005+.0001*P(I).Speed.Size2D()),0.,1.);
+        M.Fatigue=FMath::Clamp(M.Fatigue+Dt*(Quiet?-.035:.005+.0001*P(I).Speed.Size2D()),0.,1.);
     }
     for (int I=0;I<Count;++I) SocialStep(I);
     if (Members[0].State!=EAct::Meet && Members[0].State!=EAct::Groom && Members[0].State!=EAct::Receive && Members[0].State!=EAct::Rest
@@ -449,7 +477,13 @@ void FPrimalTroop::Step()
         if (M.State==EAct::Answer && M.Reply<=0. && (PlayerUp>0. || Perched(I))) { M.NextWay=M.Stay=0; if (!SetOff(I,PlayerUp>0.?EErrand::Follow:EErrand::Down,0)) Set(I,EAct::Watch,3.,0); }
         if (M.Age>=M.Limit && !M.Available() && M.State!=EAct::Meet && M.State!=EAct::Groom &&
             M.State!=EAct::Receive && M.State!=EAct::Climb && M.State!=EAct::Travel && M.State!=EAct::Nest && M.State!=EAct::Chase && M.State!=EAct::RunAway)
-            Set(I,EAct::Watch,1.8,M.Peer);
+        {
+            // A full belly wants a rest.
+            if (M.State==EAct::Eat && Grounded(I) && !LeftBehind(I) && Random.FRand()<.5) LieDown(I);
+            else Set(I,EAct::Watch,1.8,M.Peer);
+        }
+        // A meal can wait when the player moves on.
+        if (M.State==EAct::Eat && M.Age>6. && LeftBehind(I)) Set(I,EAct::Watch,0.,0);
         if (Decide) Choose(I);
         Gesture(I);
         Move(I);

@@ -58,3 +58,31 @@ where the forest has a place for one within 16 m of the player.
 
 `-TroopCanopy=1..3` films one of them; `-Until=17` waits for a nest, `-Down`
 puts the player on the ground.
+
+## Quiet moments (29 December 2026)
+
+Films showed that the troop moved well but was a robot at rest: it held an
+empty hand in the air to eat, stood like a statue, always sat the same way and
+groomed with one hand for 5 s. Now
+
+- a meal is a row of bites, by either hand, from the soil or from twigs above,
+  with the fig in the hand until it reaches the mouth;
+- they sit down sooner, some with the legs out, and after a meal often walk to
+  a level spot and lie on their back (`LieDown`, `RoomToLie`);
+- grooming lasts 13 to 27 s, with both hands, moves over the back, and the
+  other one often takes a turn. It ends early when the player moves on.
+
+They lie down only on level soil, not on limbs or in the nest. A chimp on its
+back moves little.
+
+| Run | Result |
+| --- | --- |
+| `-TroopReview`, seeds 2054, 104, 7 and 31 | 0 failures; 1.0, 1.6, 2.0 and 1.3 chimp minutes lying down in ten minutes, 0 before; up to 7 bites in a meal, 1 before |
+| `-TroopTrees`, the five runs above, `-TroopInput`, ReviewCharacters, `tests/motion` | 0 failures |
+| Bodies more than 6 cm inside each other on limbs, the six runs above | 1,701 frames, 2,369 before |
+| `-TroopBench -TroopCanopy=0 -Ground -Uncapped -From=5 -For=15`, 1080p, editor build, median | 15.45 ms with the troop, 13.83 with `-Solo`; before 16.22 and 14.27 |
+| `-SpeedStudy`, 1080p, the shadow of the long hairs | took 0.86 ms at the start of the game and 0.36 ms on a limb, for all four chimps; left out now, because pictures with and without it look the same |
+
+Most of what is left of the cost beside the player, 2.0 ms, is drawing those
+hairs. Without them the arms look bald at 6 m, so they stay. `hair shaded 1`
+in a speed study brings their shadow back.

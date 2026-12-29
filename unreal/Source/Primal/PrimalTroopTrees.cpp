@@ -340,7 +340,7 @@ void FPrimalTroop::Arrive(int I)
     const int Peer=M.Peer;
     switch (M.Errand)
     {
-    case EErrand::Feed: M.Hunger=0; Set(I,EAct::Eat,Random.FRandRange(4.5f,7.f)); break;
+    case EErrand::Feed: M.Hunger=0; Set(I,EAct::Eat,Random.FRandRange(12.f,26.f)); break;
     case EErrand::Rest: Set(I,EAct::Rest,Random.FRandRange(9.f,18.f)); break;
     case EErrand::Nest:
         for (int J=0;J<Count;++J) if (J!=I && Gap(I,J)<90.) { Set(I,EAct::Watch,2.5,J); return; } // somebody got there first
@@ -744,6 +744,12 @@ void FPrimalTroop::MoveInTrees(int I)
     ShowFig(I);
 }
 
+bool FPrimalTroop::LeftBehind(int I) const
+{
+    if (!Perched(I)) return PlayerUp<=0. && Gap(I,0)>950.;
+    return PlayerUp>0.?FVector::Dist(At(I),At(0))>720.+60.*I:PlayerDown>3.+2.5*I && Seconds>Members[I].Stay;
+}
+
 void FPrimalTroop::ChooseInTrees(int I)
 {
     auto& M=Members[I];
@@ -820,7 +826,8 @@ void FPrimalTroop::SitOn(int32 Limb)
 // -TroopCanopy=1, 2 or 3 films one of them, 0 what the player sees. -Place=0
 // to 9 picks the limb, -From= and -For= the seconds, -Down lets the player go
 // down at -From, -Roam lets it run through the canopy. -Until= waits for a
-// state of the filmed one, such as 17 for the nest. -Away= and -Side= set the camera.
+// state of the filmed one, such as 17 for the nest, or 99 for lying down.
+// -Away= and -Side= set the camera.
 void FPrimalTroop::FilmTrees(int Who)
 {
     constexpr double Dt=PrimalSocial::TickSeconds;
@@ -860,7 +867,7 @@ void FPrimalTroop::FilmTrees(int Who)
         // -Ground leaves the player at the start of the game.
         if (!FParse::Param(Args,TEXT("Ground"))) SitOn(Until==int(EAct::Nest)?ByNest(Places):Places[Place*Places.Num()/10]);
         for (int F=0;F<From*60;++F) Go();
-        for (int F=0;Until>=0 && F<60*900 && int(Members[Who].State)!=Until;++F) Go();
+        for (int F=0;Until>=0 && F<60*900 && (Until==99?P(Who).Social.Lie<.05:int(Members[Who].State)!=Until);++F) Go();
         UE_LOG(LogTemp,Display,TEXT("TROOP film begins at %.0f s, %s state=%d"),Seconds,CastList[Who].Name,int(Members[Who].State));
         if (FParse::Param(Args,TEXT("Down"))) { const FVector Foot=Pick(At(0),100.,500.,0); Host.ResetPlayer(); Host.Pos=LastPlayer=Foot; }
         Middle=At(Who)+FVector(0,0,45);

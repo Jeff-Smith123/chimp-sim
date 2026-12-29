@@ -85,8 +85,8 @@ FVector FPrimalTroop::Steering(int I,FVector Goal,double Pace,bool Sprint) const
     for (int J=0;J<Count;++J) if (I!=J && FMath::Abs(At(J).Z-A.Pos.Z)<105.)
     {
         const bool Partner=Meeting && J==M.Peer;
-        const FVector GapTo=Flat(Here-At(J)-P(J).Speed*.13);
-        const double Radius=(A.BodyScale+P(J).BodyScale)*(Partner?FMath::Lerp(28.,double(BodyRadius),Round):BodyRadius);
+        const FVector GapTo=Flat(Here-Middle(J)-P(J).Speed*.13);
+        const double Radius=(A.BodyScale+P(J).BodyScale)*(Partner?FMath::Lerp(28.,double(BodyRadius),Round):BodyRadius)+18.*P(J).Social.Lie;
         const double Push=FMath::Clamp((Radius+12.-GapTo.Size())/30.,0.,1.);
         if (Push<=0.) continue;
         const FVector Away=GapTo.GetSafeNormal(UE_SMALL_NUMBER,FVector::RightVector);
@@ -136,6 +136,8 @@ void FPrimalTroop::Move(int I)
     constexpr double Dt=PrimalSocial::TickSeconds;
     auto& A=P(I);
     auto& M=Members[I];
+    // Sits up first.
+    if (A.Social.Lie>.15) { A.Cooldown=.18; A.Advance(Dt,FVector::ZeroVector,false,false); ShowFig(I); return; }
     if (M.State==EAct::Travel || InTrees(I)) { MoveInTrees(I); return; }
     A.LimbGoal=INDEX_NONE;
     FVector Stick=FVector::ZeroVector;
@@ -220,13 +222,16 @@ void FPrimalTroop::Move(int I)
         }
         else if (Walk && M.State==EAct::Forage)
         {
-            Set(I,EAct::Eat,Random.FRandRange(4.f,7.f));
+            Set(I,EAct::Eat,Random.FRandRange(11.f,22.f));
             M.Hunger=0;
         }
         else if (Walk && (M.State==EAct::Roam || M.State==EAct::Answer || M.State==EAct::Return))
         {
-            Set(I,EAct::Watch,Random.FRandRange(2.f,4.f),0);
+            if (M.Drowsy) M.Limit=M.Age; // here it rests, see Choose
+            else Set(I,EAct::Watch,Random.FRandRange(2.f,7.f),0);
         }
+        if (M.State==EAct::Rest && M.Lies && A.Sit<=0.)
+            A.Heading+=FMath::Clamp(FMath::FindDeltaAngleDegrees(A.Heading,M.Face),-2.,2.);
         // A passing chimp gives up a resting place if someone runs into it.
         if (!Walk && !GoingUp && M.Available())
         {
@@ -251,14 +256,53 @@ FVector FPrimalTroop::TouchPoint(int I) const
     const auto& M=Members[I];
     const auto& Other=P(M.Peer);
     const auto& Back=Other.Pose[Other.Id.FindChecked(TEXT("thorax"))];
-    const double Stroke=FMath::Sin(M.Age*12.3);
+    // It parts the hair, picks a few times and moves on to the next spot.
+    const double Pick=FMath::Sin(M.Age*9.4)*FMath::SmoothStep(-.1,.5,FMath::Sin(M.Age*1.9));
     // Brush up the shoulder. A big reach along the local spine also drives
     // the fingertips through the coat when the partner leans forward.
     const double Clearance=Other.ChimpIndex==0?6.4:Other.ChimpIndex==1?3.9:1.5;
+    // After a while it works its way over the back, a few seconds on each spot.
+    const double Bouts=FMath::Max(0.,M.Age-3.6)/2.9;
+    const int Spot=int(Bouts);
+    auto Along=[&](int N){ return N?FVector(-8.+13.*APrimalPawn::Chance(7*N+I)-5.,-M.Side*(4.+11.*APrimalPawn::Chance(11*N+I)),8.):FVector(-11.,-M.Side*10.,8.); };
     const FVector Rest=Other.GetActorTransform().TransformPosition(Back.TransformPosition(
-        FVector(-11.0,-M.Side*10.,8.0)));
+        FMath::Lerp(Along(Spot),Along(Spot+1),FMath::SmoothStep(.80,1.,Bouts-Spot))));
     return Rest-Other.GetActorForwardVector()*Clearance+
-        FVector::UpVector*(2.3*Stroke)+Other.GetActorRightVector()*(1.4*FMath::Sin(4.*M.Age));
+        FVector::UpVector*(2.2*FMath::Sin(.83*M.Age)+1.1*Pick)+Other.GetActorRightVector()*(2.2*FMath::Sin(.57*M.Age+.6));
+}
+
+double FPrimalTroop::Bite(int I,int& Number) const
+{
+    const double Bites=(Members[I].Age-.9)/BiteTime;
+    Number=FMath::FloorToInt(Bites);
+    return Bites<0.?-1.:Bites-Number;
+}
+
+FVector FPrimalTroop::Middle(int I) const
+{
+    const auto& A=P(I);
+    return A.Pos-A.GetActorForwardVector()*(42.*A.BodyScale*A.Social.Lie);
+}
+
+// Which way can it face with level soil behind it, without a trunk, a rock or
+// somebody else?
+bool FPrimalTroop::RoomToLie(int I,FVector Seat,double& Face) const
+{
+    const auto& A=P(I);
+    if (!Grounded(I) || Forest.Gradient(Seat).Size()>.24) return false;
+    for (double Turn:{0.,40.,-40.,80.,-80.,120.,-120.,170.})
+    {
+        const FVector Back=-FRotator(0,A.Heading+Turn,0).Vector()*A.BodyScale;
+        bool Free=true;
+        for (double Far:{0.,35.,70.,95.})
+        {
+            const FVector Here=Seat+Back*Far;
+            Free&=Safe(Here,Far>0.?30.:12.) && Forest.RockLift(Here)<=3. && FMath::Abs(Forest.HeightAt(Here)-Seat.Z)<=.17*Far+3.;
+            for (int J=0;J<Count;++J) Free&=J==I || FVector::Dist2D(Here,At(J))>80.;
+        }
+        if (Free) { Face=A.Heading+Turn; return true; }
+    }
+    return false;
 }
 
 void FPrimalTroop::Gesture(int I)
@@ -271,35 +315,61 @@ void FPrimalTroop::Gesture(int I)
     const bool Groom=M.State==EAct::Groom;
     const bool Eating=M.State==EAct::Eat;
     const bool Display=M.State==EAct::Challenge || M.State==EAct::Guard;
-    S.Sit=Still && (Groom || M.State==EAct::Receive || Eating || (Perched(I) && ((M.State==EAct::Rest && M.Age>.6) || (M.State==EAct::Watch && M.Age>1.6))));
-    S.Stand=Still && Display && !Perched(I);
-    const bool Looking=Still && M.Peer>=0 && M.State!=EAct::Receive;
-    const double Look=Looking?FMath::Clamp(FMath::DegreesToRadians(
+    const bool Easy=M.State==EAct::Rest || M.State==EAct::Watch;
+    // Now and then it rises for a look over the plants instead of sitting down.
+    const bool Rears=I && M.State==EAct::Watch && M.Visits[int(EAct::Watch)]%5==2 && M.Limit>3. && !Perched(I);
+    constexpr double Rate=PrimalSocial::TickSeconds;
+    const bool Lies=I && Still && M.State==EAct::Rest && M.Lies && A.Sit>=1. && M.Age<M.Limit-1.6;
+    S.Lie=FMath::Clamp(S.Lie+(Lies?.62:-1.1)*Rate,0.,1.);
+    S.Sprawl+=((I && M.State==EAct::Rest && !Perched(I)?M.Sprawl:0.)-S.Sprawl)*(1.-FMath::Exp(-Rate*2.5));
+    S.Sit=(Still && (Groom || M.State==EAct::Receive || Eating || (I && ((M.State==EAct::Rest && M.Age>.6 && (!M.Lies || A.Sit>0. || FMath::Abs(FMath::FindDeltaAngleDegrees(A.Heading,M.Face))<4.)) || (M.State==EAct::Watch && M.Age>1.6 && M.Limit>4.5 && !Rears))))) || S.Lie>.15;
+    S.Stand=Still && ((Display && !Perched(I)) || (Rears && M.Age>.7 && M.Age<M.Limit-.8));
+    S.Idle=Easy && S.Lie<=0.;
+    // It looks at the other one, then away again. A long stare is a threat.
+    const double Glance=FMath::Frac((Seconds+2.3*I)/(6.1+.7*I));
+    const bool Looking=Still && M.Peer>=0 && M.State!=EAct::Receive && (!I || !Easy || M.Voice>0. || Glance<.38);
+    // The eyes stay on the fingers, close to the coat.
+    const double Look=Groom?-M.Side*(.10+.10*FMath::Sin(1.1*M.Age)):Looking?FMath::Clamp(FMath::DegreesToRadians(
         FMath::FindDeltaAngleDegrees((At(M.Peer)-A.Pos).Rotation().Yaw,A.Heading)),-.92,.92):0.;
-    S.Attention+=((Looking || Eating?1.:0.)-S.Attention)*Ease;
+    int Number=0;
+    const double U=Eating?Bite(I,Number):-1.;
+    // From the knee to the food, to the mouth and back.
+    const double Fetch=U<0.?0.:FMath::SmoothStep(0.,.20,U)*(1.-FMath::SmoothStep(.66,.84,U));
+    const double ToMouth=U<0.?0.:FMath::SmoothStep(.30,.50,U);
+    const bool Up=Perched(I);
+    S.Attention+=((Looking?1.:Eating?Fetch:0.)-S.Attention)*Ease;
     S.Yaw+=(Look-S.Yaw)*Ease;
-    const double Chew=.5+.5*FMath::Sin(M.Age*15.);
+    const double Chew=(U>.52 || (Number>0 && U<.26)?1.:0.)*(.5+.5*FMath::Sin(M.Age*13.));
     const double Signal=M.Voice>0.?.5+.5*FMath::Sin(M.Voice*19.):0.;
     S.Mouth+=((Eating?.17*Chew:.41*Signal)-S.Mouth)*Ease;
-    double Nod=Still && Eating?.52+.07*Chew:Groom?.26:Display?-.19:0.;
+    double Nod=Still && Eating?Fetch*(1.-ToMouth)*(Up?-.12:.50)+.10*ToMouth*Fetch+.03*Chew:Groom?.30+.09*FMath::Sin(.7*M.Age):M.State==EAct::Receive?.20+.12*FMath::Sin(.31*M.Age):Display?-.19:0.;
     if (M.State==EAct::Yield) Nod=.34;
     S.Nod+=(Nod-.14*Signal-S.Nod)*Ease;
-    if (!Still || !S.Sit) { S.Hand=INDEX_NONE; S.Reach=0.; return; }
+    if (!Still || !S.Sit) { S.Hand=INDEX_NONE; S.Reach=S.Aid=0.; return; }
     const double Take=FMath::SmoothStep(.86,1.65,M.Age)*(1.-FMath::SmoothStep(M.Limit-.75,M.Limit-.08,M.Age));
-    S.Hand=Eating || M.Side>0.?0:1;
+    S.Hand=Eating?(Number/2+I)%2:M.Side>0.?0:1;
     S.Reach=Take*FMath::SmoothStep(.25,.90,A.Sit);
+    S.Aid=Groom?S.Reach*FMath::SmoothStep(1.5,2.4,M.Age):0.;
     if (Groom)
     {
         S.Pad=TouchPoint(I);
-        S.Grip=FQuat(FVector::UpVector,-M.Side*.12)*FQuat(FVector::RightVector,-1.05+.10*FMath::Sin(12.3*M.Age));
+        S.Grip=FQuat(FVector::UpVector,-M.Side*.12)*FQuat(FVector::RightVector,-1.05+.07*FMath::Sin(9.4*M.Age));
+        // The other hand holds the hair apart beside it.
+        S.AidPad=S.Pad+P(M.Peer).GetActorRightVector()*(-M.Side*9.*A.BodyScale)-FVector::UpVector*(8.*A.BodyScale);
+        S.AidGrip=FQuat(FVector::UpVector,M.Side*.30)*FQuat(FVector::RightVector,-1.0);
     }
     else if (Eating)
     {
-        const double Bite=FMath::SmoothStep(1.82,2.82,M.Age)*(1.-FMath::SmoothStep(3.34,4.21,M.Age));
-        const FVector Mouth=A.Pose[A.Id.FindChecked(TEXT("head"))].TransformPosition(FVector(13,6.,-9.));
-        const FVector Reach=FVector(40.,22.,11.);
-        S.Pad=A.GetActorTransform().TransformPosition(FMath::Lerp(Reach,Mouth,Bite));
-        S.Grip=FQuat(FVector::UpVector,-.7*Bite)*FQuat(FVector::RightVector,-.3-1.8*Bite);
+        S.Reach*=Fetch;
+        const double Side=S.Hand?-1.:1.;
+        auto Vary=[&](int K){ return APrimalPawn::Chance(97*I+13*Number+K+M.Visits[int(EAct::Eat)]*31); };
+        const FTransform Actor=A.GetActorTransform();
+        const FVector Mouth=A.Pose[A.Id.FindChecked(TEXT("head"))].TransformPosition(FVector(13,Side*6.,-9.));
+        // Fruit from the soil in front, or fruit and leaves from the twigs above.
+        FVector Food=Up?FVector(38.+12.*Vary(1),Side*(20.+16.*Vary(2)),66.+30.*Vary(3)):FVector(37.+14.*Vary(1),Side*(12.+20.*Vary(2)),0.);
+        if (!Up) Food.Z=(Forest.HeightAt(Actor.TransformPosition(Food))-A.Pos.Z)/A.BodyScale+3.;
+        S.Pad=Actor.TransformPosition(FMath::Lerp(Food,Mouth,ToMouth));
+        S.Grip=FQuat(FVector::UpVector,-.7*Side*ToMouth)*FQuat(FVector::RightVector,FMath::Lerp(Up?-1.9:-.45,-2.1,ToMouth));
     }
     else { S.Hand=INDEX_NONE; S.Reach=0.; }
 }

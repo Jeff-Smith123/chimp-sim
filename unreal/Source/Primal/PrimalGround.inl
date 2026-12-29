@@ -76,11 +76,11 @@ void APrimalPawn::GroundState(double Dt,bool OnGround)
     const double Beat=FMath::Fmod(Seated,9.5);
     // An itchy arm, a yawn, then an itchy chest.
     const int Habit=int(Seated/9.5)%3;
-    const double Busy=!Social.Sit && Sit>=1.?FMath::SmoothStep(3.,3.7,Beat)*(1.-FMath::SmoothStep(6.1,6.9,Beat)):0.;
+    const double Busy=(Social.Idle || !Social.Sit) && Sit>=1.?FMath::SmoothStep(3.,3.7,Beat)*(1.-FMath::SmoothStep(6.1,6.9,Beat)):0.;
     const double Settling=1.-FMath::Exp(-Dt*(Sit<1.?20.:9.));
     Scratch+=((Habit==1?0.:Busy)-Scratch)*Settling;
     if (Scratch<.02) ChestScratch=Habit==2?1.:0.;
-    const double Gape=!Social.Sit && Habit==1 && Sit>=1.?FMath::SmoothStep(3.,4.3,Beat)*(1.-FMath::SmoothStep(5.3,6.,Beat)):0.;
+    const double Gape=(Social.Idle || !Social.Sit) && Habit==1 && Sit>=1.?FMath::SmoothStep(3.,4.3,Beat)*(1.-FMath::SmoothStep(5.3,6.,Beat)):0.;
     Yawn+=(Gape-Yawn)*Settling;
 }
 
@@ -394,6 +394,18 @@ void APrimalPawn::SeatedHand(int I,double Seat,FVector& Pad,FQuat& Grip)
             Arm.GetLocation()+Along*(9.+3.2*Stroke)+FVector(9,-9,7);
         Wrist=FMath::Lerp(Wrist,Itch,Scratch);
         Hang=FQuat::Slerp(Hang,Twist(-1.05)*Bend(-1.15+.13*Stroke),Scratch);
+    }
+    if (Social.Lie>0.)
+    {
+        // On its back: one hand on the belly, the other arm out on the soil.
+        const double Down=FMath::SmoothStep(.35,1.,Social.Lie);
+        const FTransform& Ribs=Bone(TEXT("thorax"));
+        const FVector Shoulder=Bone(Left?TEXT("upperL"):TEXT("upperR")).GetLocation();
+        FVector Out(Shoulder.X+16.,Side*62.,0.);
+        const FVector Soil=GetActorTransform().TransformPosition(Out);
+        Out.Z=(Footing(Soil)-Pos.Z)/BodyScale+6.;
+        Wrist=FMath::Lerp(Wrist,Left?Ribs.TransformPosition(FVector(-13.,15.,-21.)):Out,Down);
+        Hang=FQuat::Slerp(Hang,Left?Twist(-1.2)*Bend(-1.5):Twist(-.9)*Bend(-1.45),Down);
     }
     const double Take=FMath::SmoothStep(I==0?.25:.50,1.,Seat);
     Grip=FQuat::Slerp(Grip,Hang,Take);
