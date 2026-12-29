@@ -157,6 +157,7 @@ private:
     void PairUp(int Giver,int Receiver);
     void ReviewTrees();
     TArray<int32> StoutLimbs() const;
+    int32 ByNest(const TArray<int32>& Places) const; // the limb closest to a place for a nest
     void SitOn(int32 Limb);
     void FilmTrees(int Who);
     bool OnTrunk(int I,int Tree,FVector Place) const;

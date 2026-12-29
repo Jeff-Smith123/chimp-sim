@@ -11,7 +11,7 @@ results below are from before that merge.
 
 - Three chimps near the player: Sela (female), Pip (juvenile), Kito (male).
   Each has a temperament and its own trust and fear of every other chimp.
-- They rest, roam, forage, eat, climb trunks to about 2.35 m, groom, play
+- They rest, roam, forage, eat, climb, groom, play
   chase, display, back off and defend a friend.
 - Player: B panel, C call, G groom, R share a fig, V display. On a controller
   R3, and LB with the D-pad. Relationships are saved in `Saved/Troop`.
@@ -33,7 +33,27 @@ to PrimalTroop.cpp, PrimalTroop.h, the panel and the review at 18:43.
 
 - Calls are silent. The sounds were never saved.
 - No fights: a threat ends in backing off or a friend stepping in.
-- The troop stays on the ground and low trunks. It cannot follow along limbs,
-  swing or build nests.
 - Costs about 4.3 ms a frame, nearly all on the graphics card.
 - The preview film (`-TroopReel`) was never made.
+
+## In the trees (29 December 2026)
+
+The troop climbs, walks limbs, leaps and comes down with the player's own
+movement (`PrimalTroopTrees.cpp`). A map of the limbs, made at the start in
+about 0.75 s, says where to walk over, leap or climb, and each chimp plans its
+own way. They follow the player up and down, feed, rest, groom and nest up
+there, and step past each other on stout limbs. They don't swing by the arms
+on purpose; they only hang to pass somebody on a thin limb. Nests happen only
+where the forest has a place for one within 16 m of the player.
+
+| Run | Result |
+| --- | --- |
+| `-TroopTrees -Part=1`, ten climbs | 29 of 30 up in 23 s on average, 30 of 30 down within 60 s, no falls |
+| `-Part=2`, behind a running player | 10 m behind on average, over 25 m 2% of the time |
+| `-Part=3`, ten quiet minutes, three seeds by a nest and two other places | 0 failures; nobody goes nowhere for longer than 11 s |
+| `-TroopReview`, seeds 104 and 2054, and `-TroopInput` | 0 failures |
+| ReviewCharacters and `tests/motion/run.py` | 0 failures |
+| `-TroopBench -TroopCanopy=0 -Uncapped`, 1080p, editor build, median | 15.95 ms with the troop, 15.31 ms with `-Solo`; 95%: 20.2 and 16.0 ms |
+
+`-TroopCanopy=1..3` films one of them; `-Until=17` waits for a nest, `-Down`
+puts the player on the ground.

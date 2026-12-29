@@ -5,6 +5,8 @@
 #include "PrimalPawn.h"
 #include "PrimalForest.h"
 #include "Camera/CameraComponent.h"
+#include "DynamicRHI.h"
+#include "RenderTimer.h"
 
 using namespace PrimalSocial;
 
@@ -270,7 +272,7 @@ bool FPrimalTroop::FindWay(int I)
                 if (Forest.Nests[K].Limb==L && FVector::Dist2D(Forest.Nests[K].Frame.GetLocation(),S.At)<60. && Far>300. && Far<1600.)
                 {
                     bool Taken=false;
-                    for (int J=0;J<Count;++J) Taken|=J!=I && (P(J).NestAt==K || (Members[J].Errand==EErrand::Nest && (Members[J].State==EAct::Travel || Members[J].State==EAct::Nest)));
+                    for (int J=0;J<Count;++J) Taken|=J!=I && (P(J).NestAt==K || FVector::Dist(At(J),S.At)<130. || (Members[J].Errand==EErrand::Nest && (Members[J].State==EAct::Travel || Members[J].State==EAct::Nest)));
                     if (!Taken) return Cost+.01*Far;
                 }
             return 1.e9;
@@ -340,7 +342,11 @@ void FPrimalTroop::Arrive(int I)
     {
     case EErrand::Feed: M.Hunger=0; Set(I,EAct::Eat,Random.FRandRange(4.5f,7.f)); break;
     case EErrand::Rest: Set(I,EAct::Rest,Random.FRandRange(9.f,18.f)); break;
-    case EErrand::Nest: Set(I,EAct::Nest,75.); P(I).NestPress=true; break;
+    case EErrand::Nest:
+        for (int J=0;J<Count;++J) if (J!=I && Gap(I,J)<90.) { Set(I,EAct::Watch,2.5,J); return; } // somebody got there first
+        Set(I,EAct::Nest,75.);
+        P(I).NestPress=true;
+        break;
     case EErrand::Join:
         if (Peer>=0 && Perched(Peer) && P(Peer).LimbUnderfoot==P(I).LimbUnderfoot && Members[Peer].Available()) PairUp(Peer==0 && M.Giving?0:I,Peer==0 && M.Giving?I:Peer);
         else Set(I,EAct::Watch,2.5,Peer);
@@ -769,6 +775,18 @@ void FPrimalTroop::ChooseInTrees(int I)
     Set(I,Random.FRand()<.6?EAct::Rest:EAct::Watch,Random.FRandRange(6.f,14.f),0);
 }
 
+int32 FPrimalTroop::ByNest(const TArray<int32>& Places) const
+{
+    double Least=1.e9;
+    int32 Best=Places[0];
+    for (int32 L:Places) for (const auto& Site:Forest.Nests)
+    {
+        const double Far=FVector::Dist(Forest.LimbAt(L,.45*Forest.LimbAt(L,0).Length).Middle,Site.Frame.GetLocation());
+        if (Far>500. && Far<Least) { Least=Far; Best=L; }
+    }
+    return Best;
+}
+
 TArray<int32> FPrimalTroop::StoutLimbs() const
 {
     TArray<int32> Places;
@@ -787,7 +805,7 @@ void FPrimalTroop::SitOn(int32 Limb)
     Host.Heading=Host.Yaw=On.Along.Rotation().Yaw;
     Host.Bucket=APrimalForest::Cell(Host.Pos);
     Forest.Query(Host.Pos,Host.Nearby);
-    Place();
+    if (!Solo) Place();
     PlayerUp=PlayerDown=0;
 }
 
@@ -811,21 +829,27 @@ void FPrimalTroop::FilmTrees(int Who)
     FParse::Value(Args,TEXT("Until="),Until);
     const bool Roam=FParse::Param(Args,TEXT("Roam"));
     static int Moves=0;
+    static TArray<double> Took[4]; // -TroopBench: frame, graphics card, game thread and troop, ms
+    static double Last=0;
+    double Troop=0;
     auto Go=[&]()
     {
         // The rhythm of the test: eight seconds of travel and eight of rest.
         if (Roam && Seconds>8. && Moves++%960<480) Host.RoamStep(137.5*Place,Moves,true);
         else { Host.Cooldown=.2; Host.Advance(Dt,FVector::ZeroVector,false,false); }
         LastPlayer=At(0);
-        Step();
+        const double Start=FPlatformTime::Seconds();
+        if (!Solo) Step();
+        Troop=(FPlatformTime::Seconds()-Start)*1000.;
     };
     ++Frame;
     Host.Menu=false;
     Host.UI.Black=0;
     if (Frame==1)
     {
+        if (Solo) MapTrees();
         const auto Places=StoutLimbs();
-        SitOn(Places[Place*Places.Num()/10]);
+        SitOn(Until==int(EAct::Nest)?ByNest(Places):Places[Place*Places.Num()/10]);
         for (int F=0;F<From*60;++F) Go();
         for (int F=0;Until>=0 && F<60*900 && int(Members[Who].State)!=Until;++F) Go();
         UE_LOG(LogTemp,Display,TEXT("TROOP film begins at %.0f s, %s state=%d"),Seconds,CastList[Who].Name,int(Members[Who].State));
@@ -834,7 +858,7 @@ void FPrimalTroop::FilmTrees(int Who)
     }
     const int F=Frame-61; // a second for the light to settle
     if (F>=0) Go();
-    for (int I=1;I<Count;++I) { P(I).SetActorHiddenInGame(false); P(I).KeepMuscles(); }
+    if (!Solo) for (int I=1;I<Count;++I) { P(I).SetActorHiddenInGame(false); P(I).KeepMuscles(); }
     Host.Camera(Dt);
     if (Who)
     {
@@ -872,10 +896,24 @@ void FPrimalTroop::FilmTrees(int Who)
         Host.View->SetWorldLocationAndRotation(Middle+Aside*Far,(-Aside).Rotation());
         Host.View->FieldOfView=52.f;
     }
-    if (F>=0 && F<For*60 && F%2==0)
+    const double Now=FPlatformTime::Seconds();
+    if (Timed && F>=0)
+    {
+        const double Values[]={(Now-Last)*1000.,FPlatformTime::ToMilliseconds64(RHIGetGPUFrameCycles()),FPlatformTime::ToMilliseconds64(GGameThreadTime),Troop};
+        for (int K=0;K<4;++K) Took[K].Add(Values[K]);
+    }
+    Last=Now;
+    if (!Timed && F>=0 && F<For*60 && F%2==0)
     {
         Picture(FString::Printf(TEXT("Canopy%d_%04d.png"),Who,F/2),false,false);
         if (F%60==0) for (int I=1;I<Count;++I) UE_LOG(LogTemp,Display,TEXT("TROOP film %d s: %s state=%d errand=%d mode=%d way=%d, %.1f m up"),F/60,CastList[I].Name,int(Members[I].State),int(Members[I].Errand),int(P(I).Mode),Members[I].Way.Num(),.01*(At(I).Z-Forest.HeightAt(At(I))));
+    }
+    if (Timed && F==int(For*60)+1)
+    {
+        for (auto& T:Took) T.Sort();
+        auto Part=[&](int K,double Share) { return Took[K][int(Share*(Took[K].Num()-1))]; };
+        UE_LOG(LogTemp,Display,TEXT("TROOP bench%s: %d frames, median %.2f ms (%.1f fps), 95%% %.2f, 99%% %.2f; graphics card %.2f; game thread %.2f, 99%% %.2f; troop %.3f, 99%% %.2f, worst %.2f"),
+            Solo?TEXT(" alone"):TEXT(""),Took[0].Num(),Part(0,.5),1000./Part(0,.5),Part(0,.95),Part(0,.99),Part(1,.5),Part(2,.5),Part(2,.99),Part(3,.5),Part(3,.99),Part(3,1.));
     }
     if (F==int(For*60)+1) FPlatformMisc::RequestExitWithStatus(false,0);
 }
@@ -1007,17 +1045,11 @@ void FPrimalTroop::ReviewTrees()
     if (Places.Num() && Part%3==0)
     {
         // Close to a place for a nest, or -Where= percent of the way through the list.
-        int Where=0, Pick=0;
+        int Where=0;
         const bool Told=FParse::Value(FCommandLine::Get(),TEXT("Where="),Where);
-        double Least=1.e9;
-        if (Told) Pick=Where*Places.Num()/100;
-        else for (int K=0;K<Places.Num();++K) for (const auto& Site:Forest.Nests)
-        {
-            const double Far=FVector::Dist(Forest.LimbAt(Places[K],.45*Forest.LimbAt(Places[K],0).Length).Middle,Site.Frame.GetLocation());
-            if (Far>500. && Far<Least) { Least=Far; Pick=K; }
-        }
-        Sit(Places[Pick]);
+        Sit(Told?Places[Where*Places.Num()/100]:ByNest(Places));
         double Longest=0, Since[Count]={};
+        int Shared=0; // frames with somebody else in the nest
         FVector Stood[Count];
         for (int I=0;I<Count;++I) Stood[I]=At(I);
         for (auto& M:Members) for (int& V:M.Visits) V=0;
@@ -1036,6 +1068,7 @@ void FPrimalTroop::ReviewTrees()
                 High+=InTrees(I);
                 // Wants to go and doesn't get anywhere.
                 const EAct Now=Members[I].State;
+                if (Now==EAct::Nest) for (int J=0;J<Count;++J) Shared+=J!=I && Gap(I,J)<60.;
                 Since[I]+=Now==EAct::Travel?Dt:0.;
                 if (FVector::Dist(At(I),Stood[I])>100. || Now==EAct::Eat || Now==EAct::Rest || Now==EAct::Groom || Now==EAct::Receive || Now==EAct::Nest) { Since[I]=0; Stood[I]=At(I); }
                 Longest=FMath::Max(Longest,Since[I]);
@@ -1056,6 +1089,8 @@ void FPrimalTroop::ReviewTrees()
         }
         UE_LOG(LogTemp,Display,TEXT("TROOP trees ten minutes: %.0f%% in the trees, groomings=%d nests=%.0f, hand on the coat %d of %d frames, closest %.1f, crowded %d frames, longest without getting on %.0f s"),
             100.*High/All,Groomed,Finished,Stats.Touching,Stats.Contacts,Stats.MinRatio,Stats.CloseFrames,Longest);
+        UE_LOG(LogTemp,Display,TEXT("TROOP trees frames with two in a nest: %d"),Shared);
+        Check(Shared<120,TEXT("one nest, one chimp"));
         Check(Longest<60.,TEXT("nobody is stuck behind another"));
         Check(High>.8*All && Groomed>=2 && (Told || Finished>=1.),TEXT("they rest, groom and nest in the trees"));
         Check(Stats.Touching>.85*Stats.Contacts,TEXT("the grooming hand reaches the coat on a limb"));
