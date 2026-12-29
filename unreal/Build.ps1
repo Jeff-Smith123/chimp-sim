@@ -4,7 +4,7 @@ param(
     [string]$Action = 'Editor',
     [string]$Engine = $env:UE59_ROOT,
     # For Strands only. See COATS in tools/chimp_strands.py.
-    [string]$Coat = 'coarse'
+    [string]$Coat = 'shaggy'
 )
 $ErrorActionPreference = 'Stop'
 $blender = Join-Path $env:ProgramFiles 'Blender Foundation\Blender 5.0\blender.exe'

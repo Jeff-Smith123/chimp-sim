@@ -1,7 +1,7 @@
 """Turn the hair cards of a chimp into single hairs for Unreal's groom system.
 
     python tools/chimp_strands.py [--dir tests/characters] [--out unreal/Intermediate/Western]
-        [--coat coarse]
+        [--coat shaggy]
 
 Reads <name>.bin of tools/western.py and writes <name>_strands.bin. The hairs
 follow the cards, so the coat keeps its partings, lengths and grey hairs. A
@@ -100,7 +100,7 @@ def undercoat(skin, roots, cards, grey, thin, rng):
     return made, grey[near]*.6, up
 
 
-def strands(parts, coat='coarse', seed=71):
+def strands(parts, coat='shaggy', seed=71):
     per_card, thin, coarse, loft = COATS[coat]
     p, n, _, _, _, uv = parts['GuardHair']
     rng = np.random.default_rng(seed)
@@ -176,7 +176,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--dir', type=Path, default=base/'tests/characters')
     parser.add_argument('--out', type=Path, default=base/'unreal/Intermediate/Western')
-    parser.add_argument('--coat', choices=COATS, default='coarse')
+    parser.add_argument('--coat', choices=COATS, default='shaggy')
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     for name in VARIANTS:
