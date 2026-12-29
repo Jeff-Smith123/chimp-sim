@@ -16,10 +16,6 @@
 //   traced KIND 0   rays for indirect light pass through it
 //   sway KIND CM    the distance at which it stops moving in the wind
 //   shown KIND 0    it isn't drawn at all, to see what it costs
-//   dense KIND 1    it wears the copy that PrimalBake -DenseOnly made for Nanite
-// The untouched nests are the kind "NestGrown". For all nests:
-//   nests together 1  draws the untouched ones of each kind in one go
-//   nests woven N     the N nearest to the start are finished
 // The kind "chimp" is every chimp in the level, for the words shadow, traced
 // and shown. "troop" is all of them but the player's, who come along with
 // -WithTroop. Only for the chimps:
@@ -152,30 +148,6 @@ struct FStudy
                 continue;
             }
             const float X=FCString::Atof(*Words[2]);
-            if (What==TEXT("nests"))
-            {
-                auto* Valley=CastChecked<APrimalForest>(Forest);
-                if (Words[1]==TEXT("together"))
-                {
-                    Valley->BatchNests(X>0);
-                    Undo.Add([Valley]{ Valley->BatchNests(false); });
-                    continue;
-                }
-                if (Words[1]!=TEXT("woven")) { UE_LOG(LogTemp,Error,TEXT("PRIMAL speed: can't read \"%s\""),*Edit); return false; }
-                TArray<int32> Order;
-                for (int32 I=0;I<Valley->Nests.Num();++I) if (Valley->NestDone[I]<=0.) Order.Add(I);
-                Order.Sort([Valley](int32 A,int32 B){
-                    return FVector::DistSquared(Valley->Nests[A].Frame.GetLocation(),Valley->Spawn)<FVector::DistSquared(Valley->Nests[B].Frame.GetLocation(),Valley->Spawn);
-                });
-                for (int32 I=0;I<FMath::Min(Order.Num(),FMath::RoundToInt(X));++I)
-                {
-                    const int32 Nest=Order[I];
-                    Valley->NestDone[Nest]=Valley->NestSteps;
-                    Valley->ShowNest(Nest);
-                    Undo.Add([Valley,Nest]{ Valley->NestDone[Nest]=0.; Valley->ShowNest(Nest); });
-                }
-                continue;
-            }
             int Found=0;
             const bool Troop=Words[1]==TEXT("troop"), Chimp=Troop || Words[1]==TEXT("chimp");
             TArray<UMeshComponent*> Parts;
@@ -196,26 +168,6 @@ struct FStudy
                     const int Near=Plants->InstanceStartCullDistance, Far=Plants->InstanceEndCullDistance;
                     Plants->SetCullDistances(FMath::RoundToInt(Near*X),FMath::RoundToInt(Far*X));
                     Undo.Add([Plants,Near,Far]{ Plants->SetCullDistances(Near,Far); });
-                }
-                else if (What==TEXT("dense") && Plants)
-                {
-                    auto* Was=Plants->GetStaticMesh().Get();
-                    const FString Path=TEXT("/Game/Primal/Dense/")+Was->GetName();
-                    auto* Copy=LoadObject<UStaticMesh>(nullptr,*(Path+TEXT(".")+Was->GetName()));
-                    if (!Copy || !Copy->HasValidNaniteData()) { UE_LOG(LogTemp,Error,TEXT("PRIMAL speed: no %s"),*Path); return false; }
-                    if (X<=0) continue;
-                    // The component lets go of the original meanwhile.
-                    TStrongObjectPtr<UStaticMesh> Kept(Was);
-                    auto Wear=[Plants](UStaticMesh* M)
-                    {
-                        // A registered component that never moves keeps its mesh.
-                        Plants->UnregisterComponent();
-                        Plants->SetStaticMesh(M);
-                        Plants->RegisterComponent();
-                        if (auto* Tree=Cast<UHierarchicalInstancedStaticMeshComponent>(Plants)) Tree->BuildTreeIfOutdated(false,true);
-                    };
-                    Wear(Copy);
-                    Undo.Add([Wear,Kept]{ Wear(Kept.Get()); });
                 }
                 else if (What==TEXT("shadow"))
                 {

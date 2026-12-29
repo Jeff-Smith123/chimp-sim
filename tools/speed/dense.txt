@@ -1,7 +1,0 @@
-# Fallen leaves and shoots through Nanite. Needs PrimalBake -DenseOnly.
-place walk 0 0 0
-place walk 900 -900 200
-place limb
-rounds 5
-trial dense_litter | dense litter 1 | dense duff 1 | dense shoot 1
-trial no_litter    | shown litter 0 | shown duff 0 | shown shoot 0

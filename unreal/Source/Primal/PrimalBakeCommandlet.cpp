@@ -31,7 +31,6 @@ UPrimalBakeCommandlet::UPrimalBakeCommandlet()
 #include "UObject/SavePackage.h"
 #include "Misc/Compression.h"
 #include "Misc/FileHelper.h"
-#include "HAL/FileManager.h"
 #include "StaticMeshAttributes.h"
 #include "MeshDescriptionBuilder.h"
 #include "Engine/StaticMesh.h"
@@ -904,56 +903,6 @@ USkeletalMesh* Chimp(bool Textured=false,const FString& Variant=TEXT(""),UMateri
     return S;
 }
 
-// Copies of the fallen leaves and small shoots for Nanite, for the speed study.
-// The originals and their materials stay as they are.
-static bool DenseCover()
-{
-    TMap<FString,UMaterial*> Worn;
-    auto Copy=[](auto* Source)
-    {
-        auto* Package=CreatePackage(*(TEXT("/Game/Primal/Dense/")+Source->GetName()));
-        Package->FullyLoad();
-        auto* Result=DuplicateObject(Source,Package,Source->GetFName());
-        Result->SetFlags(RF_Public|RF_Standalone);
-        return Result;
-    };
-    int Made=0;
-    for (const TCHAR* Kind:{TEXT("litter"),TEXT("duff"),TEXT("shoot")})
-    {
-        TArray<FString> Files;
-        IFileManager::Get().FindFiles(Files,*(FPaths::ProjectContentDir()/TEXT("Primal/Environment/SM_")+Kind+TEXT("_*.uasset")),true,false);
-        for (const FString& File:Files)
-        {
-            const FString Name=FPaths::GetBaseFilename(File);
-            auto* Source=LoadObject<UStaticMesh>(nullptr,*(TEXT("/Game/Primal/Environment/")+Name+TEXT(".")+Name));
-            // Files of an older level can still lie in the folder.
-            if (!Source || !Source->GetMaterial(0) || !Source->IsSourceModelValid(0)) continue;
-            auto* Paint=Source->GetMaterial(0)->GetMaterial();
-            auto& Mine=Worn.FindOrAdd(Paint->GetName());
-            if (!Mine)
-            {
-                Mine=Copy(Paint);
-                Mine->SetUsageByFlag(MATUSAGE_Nanite,true);
-                Mine->PostEditChange();
-                Save(Mine);
-            }
-            auto* S=Copy(Source);
-            S->SetMaterial(0,Mine);
-            S->GetSourceModel(0).BuildSettings.bUseFullPrecisionUVs=false;
-            auto& Nanite=S->GetNaniteSettings();
-            Nanite.bEnabled=true;
-            Nanite.PositionPrecision=5;
-            Nanite.ShapePreservation=ENaniteShapePreservation::PreserveArea;
-            Nanite.FallbackRelativeError=0.f;
-            S->Build(false);
-            Save(S);
-            ++Made;
-        }
-    }
-    UE_LOG(LogTemp,Display,TEXT("PRIMAL %d dense copies, %d materials"),Made,Worn.Num());
-    return Made>0;
-}
-
 // Cook the PVE modelled stem without editor graph, wind presets or asset
 // links. Keep the graph and its linked export intact for further authoring.
 static UStaticMesh* BankSapling(UStaticMesh* Source,const TCHAR* Label,UMaterial* Bark,UMaterial* Leaves)
@@ -1575,7 +1524,6 @@ int32 UPrimalBakeCommandlet::Main(const FString& Params)
             if (!PrimalBake::Chimp(true,Variant,Coat)) return 1;
         return 0;
     }
-    if (FParse::Param(*Params,TEXT("DenseOnly"))) return PrimalBake::DenseCover() ? 0 : 1;
     if (FParse::Param(*Params,TEXT("LightOnly")))
     {
         auto* Coat=LoadObject<UMaterial>(nullptr,TEXT("/Game/Primal/Character/Western/M_Coat.M_Coat"));
