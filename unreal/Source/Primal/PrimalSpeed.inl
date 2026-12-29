@@ -23,8 +23,10 @@
 //   hair shown 0      leaves out the long guard hairs
 //   hair traced 1     rays meet the guard hairs too, not only the body
 //   hair shaded 0     the guard hairs cast no shadow, the body still does
+//   fur Sharp X       how solid the edges of the hair are (GuardHair() in the bake)
 // Results go to Saved/Profiling/Primal/Speed.csv for tools/speed_report.py.
-// With -SpeedPictures it saves a settled picture of every trial instead.
+// With -SpeedPictures it saves a settled picture of every trial instead, and
+// with -SpeedMoving one in the middle of the movement.
 
 namespace PrimalSpeed
 {
@@ -148,6 +150,18 @@ struct FStudy
                 continue;
             }
             const float X=FCString::Atof(*Words[2]);
+            if (What==TEXT("fur"))
+            {
+                for (auto* Body:Chimps)
+                {
+                    auto* Coat=Cast<UMaterialInstanceDynamic>(Body->GetMaterial(3));
+                    float Was=0;
+                    if (!Coat || !Coat->GetScalarParameterValue(FName(*Words[1]),Was)) { UE_LOG(LogTemp,Error,TEXT("PRIMAL speed: no %s in the fur"),*Words[1]); return false; }
+                    Coat->SetScalarParameterValue(FName(*Words[1]),X);
+                    Undo.Add([Coat,Name=FName(*Words[1]),Was]{ Coat->SetScalarParameterValue(Name,Was); });
+                }
+                continue;
+            }
             int Found=0;
             const bool Troop=Words[1]==TEXT("troop"), Chimp=Troop || Words[1]==TEXT("chimp");
             TArray<UMeshComponent*> Parts;
@@ -273,7 +287,7 @@ void APrimalPawn::SpeedStudy(const FString& Path)
             Troop->Place();
         }
     }
-    const bool Going=F>=Settle && !Shoot;
+    const bool Going=F>=Settle && (!Shoot || FParse::Param(FCommandLine::Get(),TEXT("SpeedMoving")));
     if (Place.Limb && Going) StepLimbRoute();
     else Advance(1./60,Going?FVector::ForwardVector:FVector::ZeroVector,false,false);
     if (Troop) Troop->Play(1.f/60);

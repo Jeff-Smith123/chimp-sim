@@ -87,7 +87,7 @@ UTexture2D* ValleyTexture(FString Name,bool Normal=false)
     const bool Shore=Name==TEXT("Waterline") || Name==TEXT("Land");
     const bool Trail=Name==TEXT("FigFloor") || Name==TEXT("Underfoot");
     const bool Veins=Name==TEXT("Lamina") || Name==TEXT("Peel");
-    const bool Atlas=Name==TEXT("Botany") || Veins || Trail || Shore || (LeafScan && !Normal);
+    const bool Atlas=Name==TEXT("Botany") || Name==TEXT("Herbs") || Veins || Trail || Shore || (LeafScan && !Normal);
     FString Suffix=Normal?TEXT("_nor_dx"):TEXT("_Diffuse");
     FString Key=TEXT("Environment/T_")+Name+(Atlas?FString():Suffix);
     // Loading a previous version of a material can also load its obsolete
@@ -122,6 +122,7 @@ UTexture2D* ValleyTexture(FString Name,bool Normal=false)
         T->AddressX=TA_Clamp;
         T->AddressY=TA_Clamp;
     }
+    if (Name==TEXT("Herbs")) T->AddressX=T->AddressY=TA_Clamp;
     if (LeafScan && !Normal && Name!=TEXT("cc0_web"))
     {
         // Keep the fine leaflets visible in distant crowns as mips average
@@ -234,6 +235,8 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields,bool
     UMaterialExpressionTextureSample* Shore=nullptr;
     UMaterialExpressionCustom* Wet=nullptr;
     UMaterialExpressionCustom* Pool=nullptr;
+    // Undergrowth painted on the floor for a camera high above it.
+    UMaterialExpressionCustom* Herbs=nullptr;
     // Light through a leaf. Takes the seated colour at the end.
     UMaterialExpressionCustom* Through=nullptr;
     if (Ground || Water || SolidScan || Rock || (Bark && !Branches))
@@ -326,6 +329,8 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields,bool
         // texture's black borders clamp to zero outside the study.
         auto* Plot=Coords(TEXT("return (float2(-UV.y,UV.x)+float2(3.,8.))*.05;"));
         auto* Trail=Map(TEXT("FigFloor"),Plot);
+        // Shared, because the floor has as many samplers as are allowed.
+        Trail->SamplerSource=SSM_Clamp_WorldGroupSettings;
         Input(Pool,"Path",Trail);
         Input(Color,"Pool",Pool);
         // Single fallen leaves, painted on the floor one by one from the same
@@ -367,6 +372,17 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields,bool
         Input(Leaf,"Mixes",Factor);
         Input(Leaf,"Path",Trail);
         Input(Color,"Leaf",Leaf);
+        auto* Tops=Node<UMaterialExpressionTextureObject>(M,-1300,2850);
+        Tops->Texture=ValleyTexture(TEXT("Herbs"));
+        Tops->SamplerType=SAMPLERTYPE_Color;
+        Herbs=Code(-710,2850,FloorHerbs,CMOT_Float4);
+        Input(Herbs,"Point",Point);
+        Input(Herbs,"Eye",Node<UMaterialExpressionCameraPositionWS>(M,-1300,3010));
+        Input(Herbs,"Sheet",Tops);
+        Input(Herbs,"Contacts",Contacts);
+        Input(Herbs,"Mixes",Factor);
+        Input(Herbs,"Path",Trail);
+        Input(Herbs,"Pool",Pool);
         auto* Track=Coords(TEXT("return UV*.47;"));
         auto* Soil=Map(TEXT("red_dirt_mud_01"),Track);
         Input(Color,"Path",Trail);
@@ -980,6 +996,7 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields,bool
             TEXT("c*=lerp(float3(1.09,1.02,.90),float3(.77,.90,.79),Land.b);");
         // Damp humus is darker than the scans, most of all in a sun patch.
         if (Ground) Shared+=TEXT("c*=float3(.60,.57,.52)*(1.-.42*smoothstep(.2,.75,1.-saturate(Open)));");
+        if (Herbs) Shared+=TEXT("c=c*Herbs.a+Herbs.rgb;");
         // Dead leaves on top of the floor are a little drier than those in it.
         if (Loose) Shared+=TEXT("c*=float3(.70,.65,.57);");
         Shared+=Cover?TEXT("return c*Cover.b;"):TEXT("return c;");
@@ -989,6 +1006,11 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields,bool
         if (Cover) Input(Seat,"Cover",Cover);
         if (Rain) Input(Seat,"Rain",Rain);
         if (Ground) Input(Seat,"Open",Open);
+        if (Herbs)
+        {
+            Input(Herbs,"Land",Land);
+            Input(Seat,"Herbs",Herbs);
+        }
         if (Duff) Input(Seat,"Duff",Duff);
         if (Cushion) Input(Seat,"Cushion",Cushion);
         D->BaseColor.Connect(0,Seat);

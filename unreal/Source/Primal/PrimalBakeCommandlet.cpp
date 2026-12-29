@@ -177,6 +177,7 @@ void AddContactFields(UMaterialParameterCollection* Fields)
     Save(Fields);
 }
 
+#include "FloorHerbs.inl"
 #include "ValleyMaterials.inl"
 #include "Airborne.inl"
 #include "Critters.inl"
@@ -618,7 +619,16 @@ UMaterial* GuardHair(bool Western=false)
             TEXT("float outward=Facing.y*(Rest.y<0.?-1.:1.); ")
             TEXT("return (1.-smoothstep(4.,6.,length(away)))*(1.-smoothstep(20.,23.,abs(Rest.y)))*(1.-smoothstep(.72,.82,outward));");
         auto* Cover=Fiber(-80,CMOT_Float1,
-            TEXT("return saturate(Strand.r*1.37-.014)*(1.-Fold);"),false);
+            // .37 is the coverage that the smaller mips of the atlas preserve.
+            // Sharp is how steep the edge around it is. At 1.37 the loose hair
+            // was a see-through haze around the chimp, from 6 it looks spiky.
+            TEXT("return saturate((Strand.r-.37)*Sharp+.493)*(1.-Fold);"),false);
+        auto& Edge=Cover->Inputs.AddDefaulted_GetRef();
+        Edge.InputName=TEXT("Sharp");
+        auto* Sharp=Node<UMaterialExpressionScalarParameter>(M,-1220,-250);
+        Sharp->ParameterName=TEXT("Sharp");
+        Sharp->DefaultValue=4;
+        Edge.Input.Connect(0,Sharp);
         auto& Hidden=Cover->Inputs.AddDefaulted_GetRef();
         Hidden.InputName=TEXT("Fold");
         Hidden.Input.Connect(0,ToPixel(M,Fold));

@@ -1,0 +1,13 @@
+# The soft band around the hairs that stick out of the chimp's outline. Run it
+# with -Look=1 (the looks blur the forest, Natural does not) and
+# -SpeedPictures, then without -SpeedPictures for the cost.
+place walk 0 0 0
+place limb
+rounds 3
+trial off          | r.DepthOfFieldQuality=0
+trial recombine2   | r.DOF.Recombine.Quality=2
+trial compose1     | r.DOF.Scatter.BackgroundCompositing=1
+trial median       | r.DOF.Gather.PostfilterMethod=1
+trial steady       | r.DOF.TemporalAAQuality=1
+trial together     | r.DOF.Scatter.BackgroundCompositing=1 | r.DOF.Gather.PostfilterMethod=1 | r.DOF.TemporalAAQuality=1
+trial bald         | hair shown 0

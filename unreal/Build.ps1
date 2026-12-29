@@ -79,6 +79,10 @@ switch ($Action) {
             & python (Join-Path $PSScriptRoot '..\tools\valley.py')
             if ($LASTEXITCODE -ne 0) { throw 'Forest texture generation failed' }
         }
+        if (-not (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'Intermediate\Valley\Herbs.png'))) {
+            & python (Join-Path $PSScriptRoot '..\tools\floor_plants.py')
+            if ($LASTEXITCODE -ne 0) { throw 'Floor plant pictures failed' }
+        }
         & $editor $project -run=PrimalBake -SurfacesOnly -nullrhi -unattended -nop4 -nosplash -nosound -NoLiveCoding
     }
     'Western' {
