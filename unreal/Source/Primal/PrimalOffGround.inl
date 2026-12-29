@@ -47,6 +47,10 @@ void APrimalPawn::UpdateOffGround(double Dt)
     FreeArm+=FMath::Clamp(Hang-FreeArm,-Dt/.44,Dt/1.05);
     if (!Climbing() || (Hang==0. && FreeArm<.004)) FreeArm=0.;
 
+    // Past a trunk the belly turns to the bark.
+    const double Past=1.-HaulLeft;
+    Ease(PassRoll,PassTree==INDEX_NONE?0.:.85*FMath::Sign(HaulArc)*FMath::SmoothStep(.06,.30,Past)*(PassLeap?1.:1.-FMath::SmoothStep(.58,.86,Past)),16.);
+
     PushOff=Airborne()?FMath::Max(0.,PushOff-Dt/.17):0.;
 
     // Shake once after a swim, as soon as the animal stands still on land.
@@ -278,6 +282,7 @@ void APrimalPawn::StartHaul(int32 Goal,FVector Target)
 // Pull up on both hands, bring the body over the edge and turn outwards.
 void APrimalPawn::Haul(double Dt)
 {
+    if (PassTree!=INDEX_NONE) { Pass(Dt); return; }
     const auto& T=Valley->Trees[Valley->Limbs[LimbUnderfoot].Tree];
     HaulLeft=FMath::Max(0.,HaulLeft-Dt);
     const double Done=1.-HaulLeft/HaulTime;
@@ -340,6 +345,7 @@ FVector APrimalPawn::HaulLimb(int I,FQuat& Grip)
 // go of the bark, close over the edge of the limb and open again at the top.
 double APrimalPawn::HaulGrip(int I) const
 {
+    if (PassTree!=INDEX_NONE) return .25;
     const double Done=1.-HaulLeft/HaulTime;
     const bool First=(HaulArc>0.)==(I%2==0);
     const double Start=First?0.:.13, Off=First?.52:.70;

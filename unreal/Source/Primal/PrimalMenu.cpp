@@ -322,9 +322,30 @@ private:
     }
 
     #include "PrimalTroopPanel.inl"
+    // A small mark over the next place for a nest. It waits at the edge of the
+    // screen when the place is out of view.
+    static void PaintNestMark(const APrimalPawn& P,FBrush& D)
+    {
+        D.A=P.UI.NestAlpha;
+        if (D.A<=.01 || !P.Valley->Nests.IsValidIndex(P.UI.NestMark)) return;
+        const FVector Place=P.Valley->Nests[P.UI.NestMark].Frame.GetLocation();
+        const FVector Seen=P.View->GetComponentTransform().InverseTransformPosition(Place+FVector(0,0,45));
+        const double Lens=D.W*.5/FMath::Tan(FMath::DegreesToRadians(P.View->FieldOfView*.5));
+        const double Ahead=FMath::Max(1.,FMath::Abs(Seen.X));
+        FVector2D At(Seen.Y/Ahead*Lens,-Seen.Z/Ahead*Lens);
+        const FVector2D Edge(D.W*.5-190,D.H*.5-170);
+        const double Over=FMath::Max(FMath::Abs(At.X)/Edge.X,FMath::Abs(At.Y)/Edge.Y);
+        // Behind the camera it always sits at the edge.
+        if (Over>1. || Seen.X<=0.) At/=FMath::Max(Over,.001);
+        const float X=D.W*.5f+At.X, Y=D.H*.5f+At.Y;
+        FSlateDrawElement::MakeBox(D.Out,D.Layer+1,D.At(X-9,Y-9,18,18),&D.Owner.Cap,ESlateDrawEffect::None,D.Fade(Leaf));
+        D.Text(FString::Printf(TEXT("Nest place  %d m"),FMath::RoundToInt(FVector::Dist(Place,P.Pos)*.01)),X,Y+30,Bold,27,Paper,.5f,2);
+    }
+
     static void PaintPlay(const APrimalPawn& P,FBrush& D)
     {
         const auto& UI=P.UI;
+        PaintNestMark(P,D);
         const float Line=D.H-68;
         if (P.LookShown>0)
         {
@@ -794,6 +815,13 @@ void APrimalPawn::TickInterface(APlayerController* PC,double Dt)
     const double Ease=1-FMath::Exp(-5*Dt);
     UI.HintAlpha+=((Hint?1:0)-UI.HintAlpha)*Ease;
     UI.StaminaAlpha+=((Stamina?1:0)-UI.StaminaAlpha)*Ease;
+    const int32 Mark=NestAhead(UI.NestMark);
+    if (Mark!=UI.NestMark && UI.NestAlpha<.05) UI.NestMark=Mark;
+    // Up in the trees, or below one. At the place the key for it takes over.
+    const bool Up=Pos.Z-Valley->HeightAt(Pos)>250.;
+    const bool Seek=UI.Help!=EPrimalHelp::Off && !Fly && NestAt==INDEX_NONE && Now!=EPrimalHint::Nest && Mark!=INDEX_NONE && Mark==UI.NestMark &&
+        (Up || FVector::Dist2D(Valley->Nests[Mark].Frame.GetLocation(),Pos)<2500.);
+    UI.NestAlpha+=((Seek?.9:0)-UI.NestAlpha)*Ease;
 }
 
 // -MenuStudy visits every page, checks the menu logic, saves a picture of each

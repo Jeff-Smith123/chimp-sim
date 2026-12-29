@@ -21,6 +21,22 @@ int32 APrimalPawn::NestNear() const
     return Best;
 }
 
+// The next place for a nest, for the mark on the screen. It keeps to one place
+// until another is clearly nearer.
+int32 APrimalPawn::NestAhead(int32 Kept) const
+{
+    int32 Best=INDEX_NONE;
+    double Near=6000.;
+    for (int32 I=0;I<Valley->Nests.Num();++I)
+    {
+        const double Far=(Valley->Nests[I].Frame.GetLocation()-Pos).Size()-(I==Kept?500.:0.);
+        if (Far>=Near || Valley->NestDone[I]>=Valley->NestSteps) continue;
+        Near=Far;
+        Best=I;
+    }
+    return Best;
+}
+
 bool APrimalPawn::NestReady() const
 {
     const int32 Near=NestNear();

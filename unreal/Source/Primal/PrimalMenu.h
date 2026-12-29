@@ -61,6 +61,9 @@ struct FPrimalInterface
     EPrimalHint Hint=EPrimalHint::Count, NextHint=EPrimalHint::Count;
     int Seen[int(EPrimalHint::Count)]={};
     double HintAge=0, HintSettle=0, HintAlpha=0, StaminaAlpha=0;
+    // The place for a nest that the mark on the screen points to.
+    int32 NestMark=INDEX_NONE;
+    double NestAlpha=0;
     bool PhotoPanel=true;
     double Saved=0;
     int StudyFrame=0;

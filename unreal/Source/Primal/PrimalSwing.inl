@@ -185,13 +185,13 @@ void APrimalPawn::HangSwing(double Dt,FVector Wish,bool Run,bool Jump,bool Grab)
     const double Omega=FMath::Sqrt(1800./HangRope);
     const double Steep=FMath::Sqrt(FMath::Max(.2,1.-Off.SizeSquared()/(HangRope*HangRope)));
     const FVector Behind(HangBob.X-HangPrior.X,HangBob.Y-HangPrior.Y,0);
-    FVector Pull=FMath::Lerp(Behind,Off,Passed)*(-Omega*Omega*Steep)-HangSpeed*(Led?.22:Going?.4:Push>.1?.35:1.25);
-    const double Fastest=(Run && !Tired?390.:215.)*FMath::Sqrt(S)*Push;
+    FVector Pull=FMath::Lerp(Behind,Off,Passed)*(-Omega*Omega*Steep)-HangSpeed*(Led?.15:Going?.4:Push>.1?.35:1.25);
+    const double Fastest=(Run && !Tired?520.:400.)*FMath::Sqrt(S)*Push;
     if (Going)
     {
         const double Along=HangSpeed|Way;
         // Where there is no further hold it works up a swing instead.
-        if (Along<Fastest && Along>-15. && !HangDone) Pull+=Way*(Run?620.:400.)*S;
+        if (Along<Fastest && Along>-15. && !HangDone) Pull+=Way*(Run?760.:640.)*S;
         Pull-=(HangSpeed-Way*Along)*2.6;
     }
     // A push to the side builds the swing up, in time with it.
@@ -274,7 +274,7 @@ void APrimalPawn::HangSwing(double Dt,FVector Wish,bool Run,bool Jump,bool Grab)
 
     // Where the next swing passes on to the other hand.
     const double X=Off|Way, V=HangSpeed|Way;
-    const double Reachable=(Run?112.:94.)*S;
+    const double Reachable=(Run?116.:110.)*S;
     const double Wide=FMath::Sqrt(X*X+FMath::Square(V/Omega));
     const double Pass=FMath::Min(Wide,.5*Reachable);
     bool Onwards=false;
@@ -329,7 +329,7 @@ void APrimalPawn::HangSwing(double Dt,FVector Wish,bool Run,bool Jump,bool Grab)
         const auto Ahead=Valley->LimbAt(Next,Travel);
         const FVector Up=HangHook(Ahead.Limb,Ahead.Travel,HangAside)-HangBob;
         const double Longest=HangLength(Ahead.Radius);
-        const bool Within=Up.Size()<1.07*Longest && Up.Size2D()<.73*Longest;
+        const bool Within=Up.Size()<1.07*Longest && Up.Size2D()<.68*Longest;
         // Where the wood climbs it pulls itself up, and takes a shorter step.
         if (HangReach>=1. && Onwards) HangWait+=1.4*Dt;
         if (Onwards && Within && HangReach>.9 && X>0. && (V<=35.*S || X>=.97*.5*Reachable))
@@ -341,7 +341,7 @@ void APrimalPawn::HangSwing(double Dt,FVector Wish,bool Run,bool Jump,bool Grab)
             HangPrior=HangPivot;
             HangPivot=HangHook(Ahead.Limb,Ahead.Travel,HangAside);
             HangPass=0;
-            HangPassTime=FMath::Min((Run?.15:.20)+FMath::Abs(Height(HangPivot)-HangBob.Z)/(120.*S),.42);
+            HangPassTime=FMath::Min((Run?.14:.16)+FMath::Abs(Height(HangPivot)-HangBob.Z)/(120.*S),.42);
             HangSpeed*=.97;
             JoltSpeed-=FMath::Min(26.,.055*V);
             ++HangHolds;

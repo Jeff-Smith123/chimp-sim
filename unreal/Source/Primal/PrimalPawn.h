@@ -294,6 +294,7 @@ private:
     FVector StickWay=FVector::ZeroVector;
     // Building a nest from living branches, see PrimalNest.inl.
     int32 NestNear() const;
+    int32 NestAhead(int32 Kept) const;
     bool StartNestRoute(int32 Nest);
     void NestWork(double Dt,FVector& Stick,bool& Jump,bool& Grab);
     void LeaveNest();
@@ -312,6 +313,17 @@ private:
     void Haul(double Dt);
     FVector HaulLimb(int I,FQuat& Grip);
     double HaulGrip(int I) const;
+    // The bound past a trunk to the limb on its other side, see PrimalPass.inl.
+    bool StartPass(FVector Way);
+    FVector PassPoint(double U) const;
+    bool ClearPass(int32 FromLimb,int32 ToLimb);
+    void Pass(double Dt);
+    double PassTouch(int I) const;
+    FVector PassLimb(int I,double Dt,FQuat& Grip);
+    FQuat BarkGrip(int I,FVector Radial,double Height,double Hug) const;
+    int PassTree=INDEX_NONE;
+    bool PassLeap=false;
+    double PassPace=0, PassHop=0, PassRoll=0;
     double HaulLeft=0, HaulTime=1, HaulYaw=0, HaulTurn=0, HaulArc=0, HaulSide=1;
     // Hanging below a limb and swinging along it. See PrimalSwing.inl. The
     // hips are the weight of a pendulum that hangs from HangPivot. HangHand

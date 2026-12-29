@@ -28,7 +28,8 @@ void APrimalPawn::ResetPlayer()
     WasSwimming=ShakeDue=false;
     Fly=Tired=false;
     LimbUnderfoot=LeftLimb=INDEX_NONE;
-    HaulLeft=Orbit=LookYaw=Lowered=0;
+    HaulLeft=Orbit=LookYaw=Lowered=PassRoll=0;
+    PassTree=INDEX_NONE;
     HangTurn=FlingLeft=HangBlend=HangShift=HangTwist=HangDuck=HangReach=0;
     CatchGoal=LetGoOf=LeapFrom=LeapGoal=INDEX_NONE;
     HangHolds=0;
@@ -130,7 +131,7 @@ void APrimalPawn::Advance(double Dt,FVector Stick,bool Run,bool Jump,bool Grab,b
     if (LimbUnderfoot!=INDEX_NONE && !Airborne() && !Hanging())
     {
         if (Jump) Jump=!LeapFromLimb(Wish);
-        else Wish=AlongLimb(Wish,Dt);
+        else if (!StartPass(Wish)) Wish=AlongLimb(Wish,Dt);
     }
     const FVector G=FootingSlope(Pos);
     const FVector Hill=G.GetSafeNormal();
@@ -295,7 +296,7 @@ void APrimalPawn::Advance(double Dt,FVector Stick,bool Run,bool Jump,bool Grab,b
             // The length of the stick sets the pace: from a stroll to a
             // brisk walk, or from an easy canter to a flat-out gallop.
             const double Tilt=Stick.Size(), Fastest=ChimpIndex==2?455.:585.;
-            const double Pace=Sprint?FMath::Lerp(.58*Fastest,Fastest,FMath::SmoothStep(.15,1.,Tilt)):165.*Tilt;
+            const double Pace=Sprint?FMath::Lerp(.58*Fastest,Fastest,FMath::SmoothStep(.15,1.,Tilt)):(LimbUnderfoot!=INDEX_NONE && LimbGoal==INDEX_NONE?205.:165.)*Tilt;
             FVector Goal=Wish.GetSafeNormal()*Pace*Facing*(1-.72*FMath::SmoothStep(.57,1.17,Slope)*FMath::Max(0.,Wish|Hill));
             double Rate=Goal.Size()<Speed.Size()?8:(Sprint?3.8:5.5);
             if (Recovery>0) Rate*=.3;
@@ -304,7 +305,8 @@ void APrimalPawn::Advance(double Dt,FVector Stick,bool Run,bool Jump,bool Grab,b
             const FVector Gain=(Goal-Speed)*Blend(Rate);
             Speed+=Goal.Size()>Speed.Size()?Gain.GetClampedToMaxSize(690.*Dt):Gain;
             if (Slope>1.19) Speed=(Speed-Hill*1200*FMath::Sin(FMath::Atan(Slope))*Dt).GetClampedToMaxSize(1000);
-            Energy+=Dt*(Sprint?-.16:.13);
+            // In the canopy it can keep running for much longer.
+            Energy+=Dt*(Sprint?LimbUnderfoot==INDEX_NONE?-.16:-.05:.13);
             Mode=Speed.Size()>12?(Sprint?EMove::Sprint:EMove::Walk):EMove::Idle;
         }
         Pos+=Speed*Dt;

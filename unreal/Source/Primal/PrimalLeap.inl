@@ -42,7 +42,7 @@ bool APrimalPawn::ClearFlight(FVector From,FVector Go,double Up,double Air,int32
 bool APrimalPawn::FindLeap(FVector Way,double Pace,bool Wide,FLeapGoal& Best)
 {
     const double S=BodyScale, Spring=FMath::Max(S,.88), Quick=FMath::Clamp(Pace/500.,0.,1.);
-    const double Reach=(340.+270.*Quick)*Spring, Least=Wide?.2:.64;
+    const double Reach=(420.+330.*Quick)*Spring, Least=Wide?.2:.64;
     Way=Way.GetSafeNormal2D();
     const int32 Own=LimbUnderfoot;
     const FVector Hips=Pos+FVector(0,0,HangHips*S);

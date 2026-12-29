@@ -21,6 +21,7 @@ FQuat Aim(FVector From,FVector To)
 }
 
 #include "PrimalOffGround.inl"
+#include "PrimalPass.inl"
 #include "PrimalHang.inl"
 #include "PrimalGround.inl"
 #include "PrimalMuscle.inl"
@@ -130,13 +131,7 @@ void APrimalPawn::ClimbContacts(double Dt)
         // the ankle bends far, as in filmed climbs (DeSilva 2009).
         // Rotate about the length of each wrist so the row of knuckles
         // faces the same patch of bark. The fingers flex independently.
-        const FQuat Contact=FQuat(FVector::ForwardVector,Side*(Hand?.30-.8*Hug:-.30))
-            *Bend(Hand?(FitHands?-2.963:Western()?-2.72:-PI*.5):-1.36)
-            *Twist(Hand && FitHands?Side*.524:0.);
-        auto Orient=[&](FVector Radial,double Height){
-            const FVector Away=FitHands?Valley->BarkNormal(Tree,Radial,Height,BodyScale*(Hand?8.:10.)):Radial;
-            return FRotationMatrix::MakeFromXZ(-Away,FVector::UpVector).ToQuat()*Contact;
-        };
+        auto Orient=[&](FVector Radial,double Height){ return BarkGrip(I,Radial,Height,Hug); };
         if (T<Duty || !WasClimbing)
         {
             // A sudden reversal can end a reach back on its original
@@ -177,6 +172,20 @@ void APrimalPawn::ClimbContacts(double Dt)
             H.Rotation=FQuat::Slerp(H.From,Rotation,Blend)*Bend(Reach*(Hand?.32:.47));
         }
     }
+}
+
+// How a hand or foot lies on the bark of the trunk that it climbs or passes.
+FQuat APrimalPawn::BarkGrip(int I,FVector Radial,double Height,double Hug) const
+{
+    const bool Hand=I<2;
+    const int Trunk=Tree>=0?Tree:PassTree;
+    const bool FitHands=Western() && Trunk>=0 && FingerPads.Num()==10;
+    const double Side=I%2?-1.:1.;
+    const FVector Away=FitHands?Valley->BarkNormal(Trunk,Radial,Height,BodyScale*(Hand?8.:10.)):Radial;
+    return FRotationMatrix::MakeFromXZ(-Away,FVector::UpVector).ToQuat()
+        *FQuat(FVector::ForwardVector,Side*(Hand?.30-.8*Hug:-.30))
+        *Bend(Hand?(FitHands?-2.963:Western()?-2.72:-PI*.5):-1.36)
+        *Twist(Hand && FitHands?Side*.524:0.);
 }
 
 // Extra height in cm of the second and third toe joint over the tip's pad.
@@ -342,7 +351,7 @@ void APrimalPawn::Animate(double Dt,double Travel)
     HangTwist+=(Leading-HangTwist)*(1.-FMath::Exp(-Dt*10.));
     const double Bearing=Swinging && !(Holds[0].Locked && Holds[1].Locked)?HangHand?-1.:1.:0.;
     HangDuck+=(Bearing-HangDuck)*(1.-FMath::Exp(-Dt*6.));
-    const double SideLean=HangRoll+W*.13*HangDuck+C*(-.23*Brace-.13*Search+.035*Perched*FMath::Sin(Clock*.8)+.13*Loosened)+Stroke*(.10-.06*SwimDrive)+.31*Shake(.05)+.085*Wading*Ground*Stance*FMath::Cos(2*PI*Phase);
+    const double SideLean=HangRoll+W*.13*HangDuck+C*(-.23*Brace-.13*Search+.035*Perched*FMath::Sin(Clock*.8)+.13*Loosened)+Stroke*(.10-.06*SwimDrive)+PassRoll+.31*Shake(.05)+.085*Wading*Ground*Stance*FMath::Cos(2*PI*Phase);
     FQuat Torso=FQuat(FVector::ForwardVector,SideLean)*Tilt*Bend((-BankPitch+.075*Pull+.10*Heave+.036*Descend-.08*Perched+.30*Coil-.012*Jolt)*C+
         SwimBlend*(FMath::Lerp(-.66,-.10,SwimDrive)-.10*SwimDrive*FMath::Sin(2*PI*Phase))-1.02*W+HangPitch+AirPitch+PitchCycle-.01*Walk+
         // Rear up out of a start, sit back into a stop and nod into a landing.
@@ -471,7 +480,7 @@ void APrimalPawn::Animate(double Dt,double Travel)
             // Trailing feet point back, and wrists hang loose until the reach.
             const double Up=FMath::SmoothStep(-150.,300.,Lift);
             Grip=Torso*Bend(Front?.55*Up:.75*Up);
-            Goal=HaulLeft>0.?HaulLimb(I,Grip):AirLimb(I,Dt);
+            Goal=PassTree!=INDEX_NONE?PassLimb(I,Dt,Grip):HaulLeft>0.?HaulLimb(I,Grip):AirLimb(I,Dt);
             // Stretch out for the limb that it flies to.
             if (CatchGoal!=INDEX_NONE && Front && CatchLeft<.70)
             {
