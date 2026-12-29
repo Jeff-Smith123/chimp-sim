@@ -278,7 +278,7 @@ private:
                 {TEXT("In a tree"),{{{TEXT("Left stick")},TEXT("Walk into a trunk, then climb")},{{TEXT("RT")},TEXT("Climb faster")},{{TEXT("A")},TEXT("Leap where you point")}}}
             },{
                 {TEXT("Any time"),{{{TEXT("Y")},TEXT("Change the look")},{{TEXT("View")},TEXT("Photo mode")},{{TEXT("D-pad \x2190")},TEXT("Fly over the forest")},
-                    {{TEXT("Menu")},TEXT("Menu")}}},
+                    {{TEXT("LB")},TEXT("Hold to call, groom, share or threaten")},{{TEXT("Menu")},TEXT("Menu")}}},
                 {TEXT("On a limb"),{{{TEXT("A")},TEXT("Leap where you point")},{{TEXT("X")},TEXT("Hang below, or climb up again")},{{TEXT("Left stick")},TEXT("Swing hand over hand")},
                     {{TEXT("RT")},TEXT("Swing faster")},{{TEXT("A")},TEXT("Let go, hold it to catch the next limb")},{{TEXT("B")},TEXT("Build a nest where young branches grow")}}}
             },{
@@ -326,7 +326,8 @@ private:
     // screen when the place is out of view.
     static void PaintNestMark(const APrimalPawn& P,FBrush& D)
     {
-        D.A=P.UI.NestAlpha;
+        // Not beside what LB shows.
+        D.A=P.UI.NestAlpha*(1-P.UI.TroopAlpha);
         if (D.A<=.01 || !P.Valley->Nests.IsValidIndex(P.UI.NestMark)) return;
         const FVector Place=P.Valley->Nests[P.UI.NestMark].Frame.GetLocation();
         const FVector Seen=P.View->GetComponentTransform().InverseTransformPosition(Place+FVector(0,0,45));
@@ -822,6 +823,8 @@ void APrimalPawn::TickInterface(APlayerController* PC,double Dt)
     const bool Seek=UI.Help!=EPrimalHelp::Off && !Fly && NestAt==INDEX_NONE && Now!=EPrimalHint::Nest && Mark!=INDEX_NONE && Mark==UI.NestMark &&
         (Up || FVector::Dist2D(Valley->Nests[Mark].Frame.GetLocation(),Pos)<2500.);
     UI.NestAlpha+=((Seek?.9:0)-UI.NestAlpha)*Ease;
+    const bool Ask=Troop && !Fly && Western() && PC->IsInputKeyDown(EKeys::Gamepad_LeftShoulder);
+    UI.TroopAlpha+=((Ask?1:0)-UI.TroopAlpha)*(1-FMath::Exp(-18*Dt));
 }
 
 // -MenuStudy visits every page, checks the menu logic, saves a picture of each
@@ -841,7 +844,7 @@ void APrimalPawn::MenuStudy(double Dt)
     if (Now<First || (Now-First)%(Gap/2)) return;
     const int Half=(Now-First)/(Gap/2), Step=Half/2;
     static const TCHAR* Names[]={TEXT("Title"),TEXT("Female"),TEXT("Juvenile"),TEXT("Settings"),TEXT("Controls"),TEXT("Play"),TEXT("Climb"),
-        TEXT("Pause"),TEXT("PauseSettings"),TEXT("Photo"),TEXT("Flight")};
+        TEXT("Pause"),TEXT("PauseSettings"),TEXT("Photo"),TEXT("Flight"),TEXT("NestMark")};
     if (Step>=int(UE_ARRAY_COUNT(Names)))
     {
         UE_LOG(LogTemp,Display,TEXT("PRIMAL MENU failures=%d"),Failures);
@@ -850,6 +853,7 @@ void APrimalPawn::MenuStudy(double Dt)
     }
     if (Half%2)
     {
+        if (Step==11) Test(UI.NestMark==5 && UI.NestAlpha>.5,TEXT("a mark shows the next nest place"));
         FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Menu%02d%s.png"),Step,Names[Step]),true,false);
         return;
     }
@@ -920,5 +924,6 @@ void APrimalPawn::MenuStudy(double Dt)
         MenuChoose(EItem::Fly);
         Test(Fly && !Menu,TEXT("fly over the forest"));
         break;
+    case 11: Fly=false; StartNestRoute(5); break;
     }
 }

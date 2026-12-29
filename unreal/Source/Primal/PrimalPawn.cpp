@@ -281,7 +281,10 @@ void APrimalPawn::BeginPlay()
     if (Review && FParse::Value(Args,TEXT("SkyFlux="),SkyFlux))
         CanopyLight->SetIntensity(FMath::Max(0.f,SkyFlux)*SunScale);
     if (FParse::Param(Args,TEXT("CinematicForest"))) Graphics=EPrimalGraphics::Cinematic;
-    else if (FParse::Param(Args,TEXT("HighForest"))) Graphics=EPrimalGraphics::High;
+    // Play PRIMAL.bat passes this. What the player saved in the menu comes first,
+    // but scripted runs need it to hold.
+    else if (int Saved=0; FParse::Param(Args,TEXT("HighForest")) && (Review || FApp::IsUnattended()
+        || !GConfig->GetInt(TEXT("Primal.Settings"),TEXT("Graphics"),Saved,GGameUserSettingsIni))) Graphics=EPrimalGraphics::High;
     if (!GIsEditor) ApplyRendering();
     // Keep uncapped rendering opt-in on machines without a configured limit.
     // Leave editor viewports and scripted benchmarks alone.
