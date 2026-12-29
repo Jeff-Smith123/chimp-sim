@@ -351,6 +351,7 @@ private:
     // A player who runs one way through the canopy: 1 while on the wood, 0 in
     // the air and -1 on the ground.
     int RoamStep(double Way,int F,bool Steers=true);
+    bool StartRoam(int N,int Tries);
     double RoamStill=0;
     int RoamTries=0;
     bool StartSwingRoute(int32 Limb=INDEX_NONE);

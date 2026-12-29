@@ -436,6 +436,23 @@ int APrimalPawn::RoamStep(double Way,int F,bool Steers)
     return Airborne()?0:-1;
 }
 
+// Stand on one of so many limbs all over the canopy, facing its own way.
+bool APrimalPawn::StartRoam(int N,int Tries)
+{
+    const int Count=Valley->Limbs.Num();
+    if (Count<200) return false;
+    int I=int(int64(N)*Count/Tries);
+    while (!Valley->Rooted(I,Valley->Limbs[I].Tree)) I=(I+1789)%Count;
+    const auto At=Valley->LimbAt(I,.45*Valley->LimbAt(I,1.e9).Travel);
+    ResetPlayer();
+    Pos=FVector(At.Middle.X,At.Middle.Y,At.Top+30.);
+    Mode=EPrimalMotion::Fall;
+    Heading=Yaw=137.5*N;
+    for (int F=0;F<40;++F) { Advance(1./60,FVector::ZeroVector,false,false); Camera(1./60); }
+    RoamStill=RoamTries=0;
+    return LimbUnderfoot!=INDEX_NONE && !Airborne();
+}
+
 // Can a player get through the canopy in any direction without looking for a way?
 void APrimalPawn::RunRoamChecks(bool Steers)
 {
@@ -446,18 +463,9 @@ void APrimalPawn::RunRoamChecks(bool Steers)
     double Gone=0, Spun=0;
     for (int N=0;N<Tries;++N)
     {
-        int I=int(int64(N)*Count/Tries);
-        while (!Valley->Rooted(I,Valley->Limbs[I].Tree)) I=(I+1789)%Count;
-        const auto At=Valley->LimbAt(I,.45*Valley->LimbAt(I,1.e9).Travel);
-        ResetPlayer();
-        Pos=FVector(At.Middle.X,At.Middle.Y,At.Top+30.);
-        Mode=EPrimalMotion::Fall;
+        if (!StartRoam(N,Tries)) continue;
         const double Way=137.5*N;
-        Heading=Yaw=Way;
-        for (int F=0;F<40;++F) { Advance(1./60,FVector::ZeroVector,false,false); Camera(1./60); }
-        if (LimbUnderfoot==INDEX_NONE || Airborne()) continue;
         ++Started;
-        RoamStill=RoamTries=0;
         const FVector From=Pos;
         bool Flying=false;
         for (int F=0;F<60*20;++F)
@@ -1595,17 +1603,20 @@ void APrimalPawn::CaptureReview()
     {
         constexpr int Length=1200;
         const bool Timed=FParse::Param(FCommandLine::Get(),TEXT("LimbRun"));
+        // -LimbRoute=0 -Player=34 films one of the players of RunRoamChecks().
+        int Runner=INDEX_NONE;
+        FParse::Value(FCommandLine::Get(),TEXT("Player="),Runner);
         const int F=Frame-21;
         if (Frame==1)
         {
             if (!SelectChimp(LimbRoute)) { FPlatformMisc::RequestExitWithStatus(false,1); return; }
-            if (!(Swung?StartSwingRoute():StartLimbRoute())) { FPlatformMisc::RequestExitWithStatus(false,1); return; }
+            if (!(Swung?StartSwingRoute():Runner>=0?StartRoam(Runner,60):StartLimbRoute())) { FPlatformMisc::RequestExitWithStatus(false,1); return; }
             RouteSamples.Reserve(Length+1);
         }
         if (Timed && F>=0 && F<=Length)
             RouteSamples.Add({FPlatformTime::Seconds(),FPlatformTime::ToMilliseconds64(RHIGetGPUFrameCycles()),
                 FPlatformTime::ToMilliseconds64(GGameThreadTime),FPlatformTime::ToMilliseconds64(GRenderThreadTime)});
-        if (F>=0) { if (Swung) StepSwingRoute(F); else StepLimbRoute(); }
+        if (F>=0) { if (Swung) StepSwingRoute(F); else if (Runner>=0) RoamStep(137.5*Runner,F); else StepLimbRoute(); }
         Camera(1./60);
         if (FParse::Param(FCommandLine::Get(),TEXT("SideView")))
         {
