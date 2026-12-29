@@ -23,8 +23,7 @@
 //   hair shown 0      leaves out the long guard hairs
 //   hair traced 1     rays meet the guard hairs too, not only the body
 //   hair shaded 0     the guard hairs cast no shadow, the body still does
-//   fur NAME X        changes Sharp, Crisp or Broad in the coat (GuardHair() in
-//                     the bake)
+//   fur Sharp X       how solid the edges of the hair are (GuardHair() in the bake)
 // Results go to Saved/Profiling/Primal/Speed.csv for tools/speed_report.py.
 // With -SpeedPictures it saves a settled picture of every trial instead, and
 // with -SpeedMoving one in the middle of the movement.
