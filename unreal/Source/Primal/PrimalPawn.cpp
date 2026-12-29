@@ -598,16 +598,8 @@ void APrimalPawn::SetupPlayerInputComponent(UInputComponent* Input)
     Input->BindKey(EKeys::P,IE_Pressed,this,&APrimalPawn::ToggleMenu);
 }
 
-double APrimalPawn::SeenFrom(const UCameraComponent& Eye) const
-{
-    const double Magnify=FMath::Tan(FMath::DegreesToRadians(39.))/FMath::Tan(FMath::DegreesToRadians(.5*Eye.FieldOfView));
-    return (FVector::Dist(Eye.GetComponentLocation(),Pos)-60.*BodyScale)/Magnify;
-}
-
 static TAutoConsoleVariable<int32> StrandRule(TEXT("primal.Strands"),1,
-    TEXT("Single hairs on the player's chimp. 0: never, 1: with a dry coat close to the camera, 2: always."));
-static TAutoConsoleVariable<float> StrandReach(TEXT("primal.StrandReach"),420.f,
-    TEXT("How close the camera must be for them, in cm at the lens of play."));
+    TEXT("Single hairs on the player's chimp in place of the hair cards. 0 to compare with the cards."));
 
 void APrimalPawn::ShowCards(bool On)
 {
@@ -622,15 +614,9 @@ void APrimalPawn::ShowCards(bool On)
 void APrimalPawn::ShowStrands()
 {
     if (!Follicles || !Follicles->Ready()) return;
-    const int Rule=StrandRule.GetValueOnGameThread();
-    const bool Now=StrandFrames>0;
-    // Two limits, so that they don't switch to and fro on the line. Water only
-    // shows on the cards.
-    const float Wet=Moisture.Num()?FMath::Max(Moisture):0.f;
-    const bool On=Rule>1 || (Rule==1 && Wet<(Now?.12f:.02f)
-        && SeenFrom(*View)<StrandReach.GetValueOnGameThread()*(Now?1.12:1.));
-    if (!On && !Now) return;
-    if (On!=Now) Follicles->Show(On);
+    const bool On=StrandRule.GetValueOnGameThread()!=0;
+    if (!On && StrandFrames==0) return;
+    if (On!=(StrandFrames>0)) Follicles->Show(On);
     StrandFrames=On?StrandFrames+1:0;
     // The cards stay until the hairs have reached the graphics card.
     if (StrandFrames==12 || !On) ShowCards(!On);
@@ -929,7 +915,15 @@ void APrimalPawn::ShowMuscles()
     FMemory::Memcpy(Upload->Map,MuscleMap,sizeof(MuscleMap));
     MuscleTexture->UpdateTextureRegions(0,1,&Upload->Region,PrimalMuscle::Columns*4*sizeof(float),4*sizeof(float),
         reinterpret_cast<uint8*>(Upload->Map),[Upload](uint8*,const FUpdateTextureRegion2D*){ delete Upload; });
-    if (StrandFrames>0) Follicles->Follow(MuscleMap,Pose,GetActorQuat(),BodyScale);
+    if (StrandFrames==0) return;
+    Follicles->Follow(MuscleMap,Pose,GetActorQuat(),BodyScale);
+    TArray<FLinearColor,TInlineAllocator<PrimalCoat::Count>> Wet;
+    for (int I=0;I<Moisture.Num();++I)
+    {
+        const FVector At=GetActorTransform().TransformPosition(Pose[CoatBones[I]].TransformPosition(PrimalCoat::Sites[I].Offset));
+        Wet.Emplace(At.X,At.Y,At.Z,Moisture[I]);
+    }
+    Follicles->Soak(Wet);
 }
 
 void APrimalPawn::UpdateCoat(double Dt)

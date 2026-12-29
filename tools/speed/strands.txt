@@ -8,10 +8,10 @@ place walk 0 0 0
 place limb
 rounds 3
 trial bald      | hair shown 0
-trial full      | primal.Strands=2 | r.HairStrands.AutoLOD.Bias=1
-trial most      | primal.Strands=2 | r.HairStrands.AutoLOD.Bias=0.4
-trial some      | primal.Strands=2 | r.HairStrands.AutoLOD.Bias=0.1
-trial samples   | primal.Strands=2 | r.HairStrands.AutoLOD.Bias=0.4 | r.HairStrands.Visibility.MSAA.SamplePerPixel=1
-trial flat      | primal.Strands=2 | r.HairStrands.AutoLOD.Bias=0.4 | r.HairStrands.Voxelization=0
-trial noskyao   | primal.Strands=2 | r.HairStrands.AutoLOD.Bias=0.4 | r.HairStrands.SkyAO=0
-trial compute   | primal.Strands=2 | r.HairStrands.AutoLOD.Bias=0.4 | r.HairStrands.Visibility.ComputeRaster=1
+trial full      | primal.Strands=1 | r.HairStrands.AutoLOD.Bias=1
+trial most      | primal.Strands=1 | r.HairStrands.AutoLOD.Bias=0.4
+trial some      | primal.Strands=1 | r.HairStrands.AutoLOD.Bias=0.1
+trial samples   | primal.Strands=1 | r.HairStrands.AutoLOD.Bias=0.4 | r.HairStrands.Visibility.MSAA.SamplePerPixel=1
+trial flat      | primal.Strands=1 | r.HairStrands.AutoLOD.Bias=0.4 | r.HairStrands.Voxelization=0
+trial noskyao   | primal.Strands=1 | r.HairStrands.AutoLOD.Bias=0.4 | r.HairStrands.SkyAO=0
+trial compute   | primal.Strands=1 | r.HairStrands.AutoLOD.Bias=0.4 | r.HairStrands.Visibility.ComputeRaster=1

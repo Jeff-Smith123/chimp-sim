@@ -25,7 +25,7 @@
 //   hair shaded 0     the guard hairs cast no shadow, the body still does
 //   fur Sharp X       how solid the edges of the hair are (GuardHair() in the bake)
 //   strand Tint X     the same for the player's single hairs (StrandMaterial() in
-//                     the bake). primal.Strands=0 and =2 turn those off and on.
+//                     the bake). primal.Strands=0 and =1 turn those off and on.
 // Results go to Saved/Profiling/Primal/Speed.csv for tools/speed_report.py.
 // With -SpeedPictures it saves a settled picture of every trial instead, and
 // with -SpeedMoving one in the middle of the movement.

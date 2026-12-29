@@ -105,7 +105,7 @@ switch ($Action) {
         & $editor $project -run=PrimalBake -LightOnly -nullrhi -unattended -nop4 -nosplash -nosound -NoLiveCoding
     }
     'Strands' {
-        # The coat of the player's chimp as single hairs, for a close camera.
+        # The coat of the player's chimp as single hairs.
         # Needs the full and the lighter chimps from Western and Light.
         $characters = Join-Path $PSScriptRoot '..\tests\characters'
         $western = Join-Path $PSScriptRoot 'Intermediate\Western'

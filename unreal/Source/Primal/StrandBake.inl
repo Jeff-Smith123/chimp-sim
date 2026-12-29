@@ -145,9 +145,48 @@ UMaterial* StrandMaterial()
     Dye->Inputs[1].Input.Connect(0,Knob(TEXT("Tint"),.5f,0));
     Dye->Inputs[2].InputName=TEXT("Grey");
     Dye->Inputs[2].Input.Connect(0,Knob(TEXT("Grey"),.3f,-110));
-    D->BaseColor.Connect(0,Dye);
-    D->Roughness.Connect(0,Knob(TEXT("Rough"),.6f,130));
-    D->Specular.Connect(0,Knob(TEXT("Shine"),.1f,260));
+    // The cards read the water from their vertices. Hairs have none, so each
+    // finds the animated sites around it, with the falloff of CoatChart().
+    auto* Water=Node<UMaterialExpressionCustom>(M,-1000,130);
+    Water->Description=TEXT("Water carried by the hairs");
+    Water->OutputType=CMOT_Float1;
+    Water->Inputs.SetNum(2+PrimalCoat::Count);
+    Water->Inputs[0].InputName=TEXT("Soaked");
+    Water->Inputs[0].Input.Connect(0,Knob(TEXT("Soaked"),0.f,520));
+    Water->Inputs[1].InputName=TEXT("Point");
+    Water->Inputs[1].Input.Connect(0,Node<UMaterialExpressionWorldPosition>(M,-1400,130));
+    FString Sites;
+    for (int I=0;I<PrimalCoat::Count;++I)
+    {
+        auto* Site=Node<UMaterialExpressionVectorParameter>(M,-1400,300+I*205);
+        // FName(TEXT("Site"),I+1) in PrimalHair.cpp.
+        Site->ParameterName=FName(TEXT("Site"),I+1);
+        Site->DefaultValue=FLinearColor(0,0,0,0);
+        auto& Pin=Water->Inputs[2+I];
+        Pin.InputName=FName(*FString::Printf(TEXT("S%d"),I));
+        constexpr int RGBA=5;
+        Pin.Input.Connect(RGBA,Site);
+        Sites+=FString::Printf(TEXT("%sS%d"),I?TEXT(","):TEXT(""),I);
+    }
+    Water->Code=FString::Printf(TEXT("[branch] if (Soaked<.5) return 0.; float4 sites[%d]={%s}; float sum=0., all=0.; ")
+        TEXT("for (int i=0;i<%d;++i) { float3 d=Point.xyz-sites[i].xyz; float w=dot(d,d)+36.; w=1e4/(w*w); sum+=w*sites[i].w; all+=w; } ")
+        TEXT("return saturate(sum/all);"),PrimalCoat::Count,*Sites,PrimalCoat::Count);
+    auto Damp=[&](int Y,const TCHAR* Code,UMaterialExpression* Dry,ECustomMaterialOutputType Type)
+    {
+        auto* C=Node<UMaterialExpressionCustom>(M,-160,Y);
+        C->OutputType=Type;
+        C->Code=Code;
+        C->Inputs.SetNum(2);
+        C->Inputs[0].InputName=TEXT("Dry");
+        C->Inputs[0].Input.Connect(0,Dry);
+        C->Inputs[1].InputName=TEXT("Damp");
+        C->Inputs[1].Input.Connect(0,Water);
+        return C;
+    };
+    // Wet fur is darker and shines in streaks.
+    D->BaseColor.Connect(0,Damp(0,TEXT("return Dry*(1.-.54*Damp);"),Dye,CMOT_Float3));
+    D->Roughness.Connect(0,Damp(130,TEXT("return lerp(Dry,.3,Damp);"),Knob(TEXT("Rough"),.6f,130),CMOT_Float1));
+    D->Specular.Connect(0,Damp(260,TEXT("return lerp(Dry,.3,Damp);"),Knob(TEXT("Shine"),.1f,260),CMOT_Float1));
     // For hair this pin is the light that shines through from behind. It made
     // cheeks and beard white.
     D->ClearCoat.Connect(0,Knob(TEXT("Through"),0.f,390));

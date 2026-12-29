@@ -144,10 +144,8 @@ private:
     // away. Does nothing if the bake has none. Same bones, so the pose carries over.
     void DrawLight(bool Light);
     void FindLight();
-    // How far this animal looks to be from a camera, in cm at the lens of play.
-    double SeenFrom(const UCameraComponent& Eye) const;
-    // Single hairs in place of the cards while the camera is close. Only for
-    // the player's chimp. See PrimalHair.h.
+    // Single hairs in place of the cards, only for the player's chimp. See
+    // PrimalHair.h.
     void ShowStrands();
     void ShowCards(bool On);
     int StrandFrames=0;

@@ -6,7 +6,7 @@
 
 class UGroomComponent;
 
-// The coat of the player's chimp as single hairs, for a camera close by.
+// The coat of the player's chimp as single hairs.
 //
 // Unreal grows strands only on a skeletal mesh component, and Body is a
 // poseable one. So this one wears a plain copy of the furred skin that is never
@@ -26,10 +26,13 @@ public:
     void Show(bool On);
     // Takes the rows of PrimalMuscle.h, and the pose in the space of the actor.
     void Follow(const float* Rows,const TArray<FTransform>& Pose,const FQuat& World,double Scale);
+    // Where the water sites of PrimalCoat.h are in the world, and how wet.
+    void Soak(TConstArrayView<FLinearColor> Sites);
     virtual void UpdateFollowerComponent() override;
     UPROPERTY() TObjectPtr<UGroomComponent> Strands;
 private:
     struct FPull { int Morph,Muscle,Bone,Axis; };
     TArray<FPull> Pulls;
     TArray<float> Strengths;
+    bool Damp=false;
 };

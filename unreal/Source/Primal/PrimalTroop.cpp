@@ -250,13 +250,16 @@ void FPrimalTroop::Detail()
     // Compared side by side at 3.5 m through the lens of the game. A longer
     // lens, as in photo mode, brings the animal closer.
     constexpr double Far=330., Near=280.;
+    const double Zoom=FMath::Tan(FMath::DegreesToRadians(39.))/FMath::Tan(FMath::DegreesToRadians(.5*Host.View->FieldOfView));
+    const FVector Eye=Host.View->GetComponentLocation();
     const int Rule=TroopDetail.GetValueOnGameThread();
     for (int I=1;I<Count;++I)
     {
         auto& A=P(I);
         const bool Now=A.LightMesh && A.Body->GetSkinnedAsset()==A.LightMesh.Get();
         // Two limits, so that an animal on the line doesn't switch to and fro.
-        A.DrawLight(Rule==1?A.SeenFrom(*Host.View)>(Now?Near:Far):Rule>1);
+        const double Away=(FVector::Dist(Eye,A.Pos)-60.*A.BodyScale)/Zoom;
+        A.DrawLight(Rule==1?Away>(Now?Near:Far):Rule>1);
     }
 }
 

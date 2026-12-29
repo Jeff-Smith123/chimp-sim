@@ -27,6 +27,7 @@ bool UPrimalFollicles::Grow(USkinnedMeshComponent* Body)
 {
     Pulls.Reset();
     Strengths.Reset();
+    Damp=false;
     if (Strands) Strands->SetGroomAsset(nullptr,nullptr);
     // SK_male has its strands next to it in G_male, B_male and SK_male_skin.
     const auto* Worn=Body->GetSkinnedAsset();
@@ -97,6 +98,17 @@ void UPrimalFollicles::Follow(const float* Rows,const TArray<FTransform>& Pose,c
         const FVector Local=Pose[Pulls[I].Bone].GetRotation().UnrotateVector(World.UnrotateVector(FVector(Push[0],Push[1],Push[2])));
         Strengths[I]=float(Local[Pulls[I].Axis]/Scale);
     }
+}
+
+void UPrimalFollicles::Soak(TConstArrayView<FLinearColor> Sites)
+{
+    const bool Now=Sites.ContainsByPredicate([](const FLinearColor& S){ return S.A>0.f; });
+    auto* Look=Cast<UMaterialInstanceDynamic>(Strands->GetMaterial(0));
+    if (!Look || (!Now && !Damp)) return;
+    if (Now!=Damp) Look->SetScalarParameterValue(TEXT("Soaked"),Now?1.f:0.f);
+    Damp=Now;
+    if (!Now) return;
+    for (int I=0;I<Sites.Num();++I) Look->SetVectorParameterValue(FName(TEXT("Site"),I+1),Sites[I]);
 }
 
 void UPrimalFollicles::UpdateFollowerComponent()
