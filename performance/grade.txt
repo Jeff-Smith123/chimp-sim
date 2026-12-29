@@ -1,0 +1,12 @@
+place walk 0 0 0
+place walk 320 140 132
+place limb
+trial none | primal.Baked.Sky=0 | primal.Baked.Bounce=0
+trial sky03 | primal.Baked.Sky=.03 | primal.Baked.Bounce=.014
+trial sky06 | primal.Baked.Sky=.06 | primal.Baked.Bounce=.014
+trial sky16 | primal.Baked.Sky=.16 | primal.Baked.Bounce=.014
+trial sky25 | primal.Baked.Sky=.25 | primal.Baked.Bounce=.014
+trial sky40 | primal.Baked.Sky=.40 | primal.Baked.Bounce=.014
+trial warm | primal.Baked.Sky=.06 | primal.Baked.Bounce=.065
+trial zero | primal.Baked.Sky=.10 | primal.Baked.Bounce=0
+

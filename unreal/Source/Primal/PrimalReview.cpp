@@ -1,4 +1,5 @@
 #include "PrimalPawn.h"
+#if !UE_BUILD_SHIPPING
 #include "PrimalForest.h"
 #include "PrimalTroop.h"
 #include "Camera/CameraComponent.h"
@@ -984,11 +985,23 @@ void APrimalPawn::RunChecks()
     ResetPlayer();
 }
 
+#include "RHIStats.h"
 #include "PrimalSpeed.inl"
+#include "ForestAudit.inl"
 
 void APrimalPawn::CaptureReview()
 {
     ++Frame;
+    if (FParse::Param(FCommandLine::Get(),TEXT("ForestPoolTest"))) { ForestAudit::Cycle(*Valley); return; }
+    if (FParse::Param(FCommandLine::Get(),TEXT("ForestAudit")))
+    {
+        if (Frame==1) ResetPlayer();
+        Advance(1./60,FVector::ZeroVector,false,false);
+        Camera(1./60);
+        if (Frame==4) FinishLoading();
+        if (Frame==360) ForestAudit::Inspect(*Valley);
+        return;
+    }
     if (Frame==1 && FParse::Param(FCommandLine::Get(),TEXT("FrameSequence")))
     {
         // Advance world time (including the wind and water shaders) at
@@ -2225,3 +2238,4 @@ void APrimalPawn::CaptureReview()
         FPlatformMisc::RequestExitWithStatus(false,Failures?1:0);
     }
 }
+#endif // !UE_BUILD_SHIPPING

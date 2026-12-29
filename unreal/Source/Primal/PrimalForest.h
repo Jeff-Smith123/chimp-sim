@@ -2,13 +2,16 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "InstanceDataTypes.h"
 #include "PrimalForest.generated.h"
 
 class USkeletalMesh;
 class USplineMeshComponent;
+class UInstancedStaticMeshComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
 class UMaterialParameterCollection;
+class UMaterialInstanceDynamic;
 
 USTRUCT()
 struct FPrimalTree
@@ -129,6 +132,10 @@ public:
     static double Bent(double Share) { return FMath::SmoothStep(.28,.86,Share); }
     // Shows a nest as it is now. Without an engine there is nothing to show.
     void ShowNest(int32 Nest);
+    float BakedSkylight(float Sky,float Daylight);
+    bool UsesBakedSky() const { return !Receivers.IsEmpty(); }
+    // The runtime splines and the offline combined mesh use the same deformation.
+    static void ShapeSpan(USplineMeshComponent& Span,const FBend& Bend,int32 K,FVector Centre,double Wide,bool Update);
     // The nearest place on the middle of a limb, seen from above.
     struct FPerch
     {
@@ -163,6 +170,17 @@ public:
     // Centre line of every limb in the world, with its radius in W.
     TArray<TArray<FVector4>> Lines;
 private:
+    virtual void BeginPlay() override;
+    bool CheckedIrradiance=false;
+    UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> Receivers;
+    void SetNestBatch(int32 Site,int32 Batch);
+    void ReleaseNest(int32 Site);
+    void RefreshNests();
+    UPROPERTY(Transient) TArray<TObjectPtr<UInstancedStaticMeshComponent>> NestBatches;
+    struct FNestInstance { int32 Batch=INDEX_NONE; FPrimitiveInstanceId Id; };
+    TArray<FNestInstance> NestInstances;
+    TArray<FIntPoint> FreeNestParts;
+    FTimerHandle NestRefresh;
     UPROPERTY(Transient) TArray<TObjectPtr<USplineMeshComponent>> Bends;
     UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> Linings;
     // Where the parts of a nest start in the two lists above, and what they show.

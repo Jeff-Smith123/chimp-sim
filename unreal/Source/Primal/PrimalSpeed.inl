@@ -35,7 +35,8 @@ struct FStudy
     TArray<FPlace> Places;
     TArray<FTrial> Trials;
     int Rounds=4;
-    FString Rows=TEXT("Place,Round,Slot,Trial,FrameTime,GPUTime,GameThreadTime,RenderThreadTime\n");
+    FString Rows=TEXT("Place,Round,Slot,Trial,FrameTime,GPUTime,GameThreadTime,RenderThreadTime,Draws,Primitives\n");
+    TArray<FIntPoint> Submissions;
     // Undoes the trial that is on, in reverse order.
     TArray<TFunction<void()>> Undo;
 
@@ -243,7 +244,9 @@ void APrimalPawn::SpeedStudy(const FString& Path)
     {
         Study.Restore();
         if (!Study.Apply(Study.Trials[Which],Valley)) { ++Failures; Study.Restore(); Quit(); return; }
+        if (Shoot && Valley->UsesBakedSky()) ApplyLook();
         RouteSamples.Reset();
+        Study.Submissions.Reset();
         FMath::RandInit(1);
         if (Place.Limb)
         {
@@ -283,13 +286,14 @@ void APrimalPawn::SpeedStudy(const FString& Path)
     // The graphics card is a few frames behind, so its first ones are left out.
     RouteSamples.Add({FPlatformTime::Seconds(),FPlatformTime::ToMilliseconds64(RHIGetGPUFrameCycles()),
         FPlatformTime::ToMilliseconds64(GGameThreadTime),FPlatformTime::ToMilliseconds64(GRenderThreadTime)});
+    Study.Submissions.Emplace(GNumDrawCallsRHI[0],GNumPrimitivesDrawnRHI[0]);
     if (F==Span-1)
     {
         for (int I=6;I<RouteSamples.Num();++I)
         {
             const auto& R=RouteSamples[I];
-            Study.Rows+=FString::Printf(TEXT("%d,%d,%d,%s,%.4f,%.4f,%.4f,%.4f\n"),Where,Round,Slot,*Study.Trials[Which].Name,
-                (R.Tick-RouteSamples[I-1].Tick)*1000.,R.Gpu,R.Game,R.Render);
+            Study.Rows+=FString::Printf(TEXT("%d,%d,%d,%s,%.4f,%.4f,%.4f,%.4f,%d,%d\n"),Where,Round,Slot,*Study.Trials[Which].Name,
+                (R.Tick-RouteSamples[I-1].Tick)*1000.,R.Gpu,R.Game,R.Render,Study.Submissions[I].X,Study.Submissions[I].Y);
         }
         // Written every time, so that a run that is stopped still counts.
         const FString Folder=FPaths::ProjectSavedDir()/TEXT("Profiling/Primal");

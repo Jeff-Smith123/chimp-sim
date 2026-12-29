@@ -255,7 +255,9 @@ void APrimalPawn::BeginPlay()
     Valley->IndexRocks();
     const float SunScale=FMath::Exp2(Valley->DaylightStops);
     const TCHAR* Args=FCommandLine::Get();
+#if !UE_BUILD_SHIPPING
     Review=FParse::Param(Args,TEXT("PrimalReview"));
+#endif
     // Baked by Build.ps1 Camera. Without them the picture is only plainer.
     auto Load=[](const TCHAR* Name)
     {
@@ -305,7 +307,16 @@ constexpr float SwayMean=.69f, SwayTile=2000.f;
 void APrimalPawn::ApplyLook()
 {
     const float Unit=FMath::Exp2(Valley->DaylightStops);
-    Scene.Light(GetWorld(),Unit);
+    FPrimalLook Lighting=Scene;
+    Lighting.Sky=Valley->BakedSkylight(Scene.Sky,Unit);
+    Lighting.Light(GetWorld(),Unit);
+    if (Valley->UsesBakedSky())
+    {
+        View->PostProcessSettings.bOverride_DynamicGlobalIlluminationMethod=true;
+        View->PostProcessSettings.DynamicGlobalIlluminationMethod=EDynamicGlobalIlluminationMethod::None;
+        View->PostProcessSettings.bOverride_ReflectionMethod=true;
+        View->PostProcessSettings.ReflectionMethod=EReflectionMethod::ScreenSpace;
+    }
     const bool Sway=SwayPattern && Scene.Sway>0;
     if (SwayPattern)
         for (TActorIterator<ADirectionalLight> It(GetWorld());It;++It)
@@ -495,10 +506,12 @@ void APrimalPawn::ApplyRendering()
     Set(TEXT("r.Lumen.Reflections.MaxRoughnessToTrace"),.28f);
     Set(TEXT("r.Lumen.Reflections.MaxRoughnessToTraceForFoliage"),.20f);
     View->PostProcessSettings.bOverride_ReflectionMethod=true;
-    View->PostProcessSettings.ReflectionMethod=Graphics==EPrimalGraphics::Balanced?EReflectionMethod::ScreenSpace:EReflectionMethod::Lumen;
+    View->PostProcessSettings.ReflectionMethod=(Valley->UsesBakedSky() || Graphics==EPrimalGraphics::Balanced)?EReflectionMethod::ScreenSpace:EReflectionMethod::Lumen;
     UE_LOG(LogTemp,Display,TEXT("PRIMAL rendering %s, TSR %.0f%%, shadow bias %.2f, fog grid %.0f"),
         GraphicsName(),Screen,Bias,Fog);
 }
+
+static void LeaveHairOutOfRays(USkeletalMesh* Mesh);
 
 bool APrimalPawn::SelectChimp(int Choice)
 {
@@ -703,6 +716,7 @@ void APrimalPawn::Tick(float Dt)
     if (Troop) Troop->Detail();
     if (Troop && Troop->ReviewTick(Dt)) return;
     KeepMuscles();
+#if !UE_BUILD_SHIPPING
     if (Review)
     {
         CaptureReview();
@@ -712,17 +726,22 @@ void APrimalPawn::Tick(float Dt)
         if (Troop && !Timing) Troop->Play(Dt);
         return;
     }
+#endif
     auto* PC=Cast<APlayerController>(Controller);
     if (!PC) return;
     auto Press=[PC](FKey Key){ return PC->WasInputKeyJustPressed(Key); };
     auto Down=[PC](FKey Key){ return PC->IsInputKeyDown(Key); };
+#if !UE_BUILD_SHIPPING
     static const bool Script=FParse::Param(FCommandLine::Get(),TEXT("InputStudy"));
     if (Script) InputStudy(PC);
+#endif
     ReadPad(PC);
     if (Press(EKeys::Gamepad_Special_Right)) ToggleMenu();
     TickInterface(PC,Dt);
+#if !UE_BUILD_SHIPPING
     static const bool Study=FParse::Param(FCommandLine::Get(),TEXT("MenuStudy"));
     if (Study) { MenuStudy(Dt); return; }
+#endif
     if (Menu) { TickMenu(PC,Dt); return; }
     if (Press(EKeys::T) || Press(EKeys::Gamepad_FaceButton_Top) && !Photo || Press(EKeys::Gamepad_RightShoulder) && Photo) { SetLook((LookIndex+1)%FPrimalLook::Count); SaveSettings(); }
     const double Turn=.01*UI.MouseSpeed, Rise=UI.InvertMouse?-Turn:Turn;

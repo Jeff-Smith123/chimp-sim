@@ -1,0 +1,6 @@
+# Same 1/60 movement at the river and up on a branch.
+place walk 0 0 0
+place walk 320 140 132
+place limb
+rounds 3
+

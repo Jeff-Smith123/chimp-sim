@@ -83,6 +83,7 @@ FIntPoint APrimalPawn::MenuStep(APlayerController* PC,double Dt)
     return Now;
 }
 
+#if !UE_BUILD_SHIPPING
 // -InputStudy plays through the menus and a short walk with simulated key and
 // button events, which take the same way in as those of the hardware.
 void APrimalPawn::InputStudy(APlayerController* PC)
@@ -154,3 +155,4 @@ void APrimalPawn::InputStudy(APlayerController* PC)
     UE_LOG(LogTemp,Display,TEXT("PRIMAL INPUT failures=%d"),Failures);
     FPlatformMisc::RequestExitWithStatus(false,Failures?1:0);
 }
+#endif

@@ -1,0 +1,360 @@
+--- a/Config/DefaultGame.ini
++++ b/Config/DefaultGame.ini
+@@ -12,3 +12,4 @@
+ IncludePrerequisites=False
+ ForDistribution=False
+ +DirectoriesToAlwaysCook=(Path="/Engine/BasicShapes")
+++DirectoriesToAlwaysCook=(Path="/Game/Primal/Efficiency")
+--- a/Source/Primal/PrimalForest.h
++++ b/Source/Primal/PrimalForest.h
+@@ -2,13 +2,16 @@
+ 
+ #include "CoreMinimal.h"
+ #include "GameFramework/Actor.h"
++#include "InstanceDataTypes.h"
+ #include "PrimalForest.generated.h"
+ 
+ class USkeletalMesh;
+ class USplineMeshComponent;
++class UInstancedStaticMeshComponent;
+ class UStaticMesh;
+ class UStaticMeshComponent;
+ class UMaterialParameterCollection;
++class UMaterialInstanceDynamic;
+ 
+ USTRUCT()
+ struct FPrimalTree
+@@ -129,6 +132,10 @@
+     static double Bent(double Share) { return FMath::SmoothStep(.28,.86,Share); }
+     // Shows a nest as it is now. Without an engine there is nothing to show.
+     void ShowNest(int32 Nest);
++    float BakedSkylight(float Sky,float Daylight);
++    bool UsesBakedSky() const { return !Receivers.IsEmpty(); }
++    // The runtime splines and the offline combined mesh use the same deformation.
++    static void ShapeSpan(USplineMeshComponent& Span,const FBend& Bend,int32 K,FVector Centre,double Wide,bool Update);
+     // The nearest place on the middle of a limb, seen from above.
+     struct FPerch
+     {
+@@ -163,6 +170,17 @@
+     // Centre line of every limb in the world, with its radius in W.
+     TArray<TArray<FVector4>> Lines;
+ private:
++    virtual void BeginPlay() override;
++    bool CheckedIrradiance=false;
++    UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> Receivers;
++    void SetNestBatch(int32 Site,int32 Batch);
++    void ReleaseNest(int32 Site);
++    void RefreshNests();
++    UPROPERTY(Transient) TArray<TObjectPtr<UInstancedStaticMeshComponent>> NestBatches;
++    struct FNestInstance { int32 Batch=INDEX_NONE; FPrimitiveInstanceId Id; };
++    TArray<FNestInstance> NestInstances;
++    TArray<FIntPoint> FreeNestParts;
++    FTimerHandle NestRefresh;
+     UPROPERTY(Transient) TArray<TObjectPtr<USplineMeshComponent>> Bends;
+     UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> Linings;
+     // Where the parts of a nest start in the two lists above, and what they show.
+--- a/Source/Primal/PrimalInput.cpp
++++ b/Source/Primal/PrimalInput.cpp
+@@ -83,6 +83,7 @@
+     return Now;
+ }
+ 
++#if !UE_BUILD_SHIPPING
+ // -InputStudy plays through the menus and a short walk with simulated key and
+ // button events, which take the same way in as those of the hardware.
+ void APrimalPawn::InputStudy(APlayerController* PC)
+@@ -154,3 +155,4 @@
+     UE_LOG(LogTemp,Display,TEXT("PRIMAL INPUT failures=%d"),Failures);
+     FPlatformMisc::RequestExitWithStatus(false,Failures?1:0);
+ }
++#endif
+--- a/Source/Primal/PrimalMenu.cpp
++++ b/Source/Primal/PrimalMenu.cpp
+@@ -796,6 +796,7 @@
+     UI.StaminaAlpha+=((Stamina?1:0)-UI.StaminaAlpha)*Ease;
+ }
+ 
++#if !UE_BUILD_SHIPPING
+ // -MenuStudy visits every page, checks the menu logic, saves a picture of each
+ // step and quits. It leaves the player's settings alone.
+ void APrimalPawn::MenuStudy(double Dt)
+@@ -894,3 +895,4 @@
+         break;
+     }
+ }
++#endif
+--- a/Source/Primal/PrimalNests.cpp
++++ b/Source/Primal/PrimalNests.cpp
+@@ -2,6 +2,7 @@
+ #include "Components/SplineMeshComponent.h"
+ #include "Components/StaticMeshComponent.h"
+ #include "Engine/StaticMesh.h"
++#include "ForestNests.inl"
+ 
+ // What a nest looks like while a chimp weaves it. A place that nobody has
+ // touched is one mesh. The first pull swaps it for three spline meshes for
+@@ -10,65 +11,81 @@
+ {
+     if (!Nests.IsValidIndex(Nest) || !NestDone.IsValidIndex(Nest)) return;
+     const double Done=NestDone[Nest];
+-    double& Shown=NestShown.FindOrAdd(Nest,0.);
+-    if (Shown==Done) return;
+     const auto& Site=Nests[Nest];
+     const auto& Kind=NestKinds[Site.Kind];
++    const int32 Woven=Site.Kind+(NestSize[Nest]<.9?2:1)*NestKinds.Num();
++    const bool Complete=Done>=NestSteps && NestBatches.IsValidIndex(Woven) && NestBatches[Woven];
++    if (Site.Grown) Site.Grown->SetVisibility(Done<=0.);
++    if (Done<=0. || Complete)
++    {
++        NestShown.Remove(Nest);
++        ReleaseNest(Nest);
++        SetNestBatch(Nest,Complete?Woven:Site.Grown?INDEX_NONE:Site.Kind);
++        return;
++    }
++    const bool Fresh=!NestParts.Contains(Nest);
++    double& Shown=NestShown.FindOrAdd(Nest,0.);
++    if (!Fresh && Shown==Done) return;
+     const FVector Centre=Site.Frame.GetLocation();
+     const double Wide=Site.Frame.GetScale3D().X;
+-    const bool Fresh=!NestParts.Contains(Nest);
+     if (Fresh)
+     {
+-        NestParts.Add(Nest,FIntPoint(Bends.Num(),Linings.Num()));
++        check(Kind.Lining.Num()==NestSteps-NestBranches);
++        SetNestBatch(Nest,INDEX_NONE);
++        const bool Allocate=FreeNestParts.IsEmpty();
++        const FIntPoint Slot=Allocate?FIntPoint(Bends.Num(),Linings.Num()):FreeNestParts.Pop(EAllowShrinking::No);
++        NestParts.Add(Nest,Slot);
+         for (int I=0;I<NestBranches*3;++I)
+         {
+             const auto& Sprig=Sprigs[Kind.Sprigs[I/3]];
+-            auto* C=NewObject<USplineMeshComponent>(this);
+-            C->SetMobility(EComponentMobility::Movable);
+-            C->SetupAttachment(GetRootComponent());
+-            C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
++            auto* C=Allocate?NewObject<USplineMeshComponent>(this):Bends[Slot.X+I].Get();
++            if (Allocate)
++            {
++                C->SetMobility(EComponentMobility::Movable);
++                C->SetupAttachment(GetRootComponent());
++                C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
++                C->SetCanEverAffectNavigation(false);
++                C->SetCullDistance(ForestNest::Cull);
++                C->SetForwardAxis(ESplineMeshAxis::X,false);
++                C->SetBoundaryMin(0.f,false);
++                Bends.Add(C);
++            }
+             C->SetStaticMesh(Sprig.Spans[I%3]);
+-            C->SetForwardAxis(ESplineMeshAxis::X,false);
+             // The mesh reaches a little beyond both ends of its span.
+-            C->SetBoundaryMin(0.f,false);
+             C->SetBoundaryMax(Sprig.Long/3.f,false);
+-            C->RegisterComponent();
++            if (Allocate) C->RegisterComponent();
+             C->SetWorldLocationAndRotation(Centre,FQuat::Identity);
+-            Bends.Add(C);
++            C->SetVisibility(true);
+         }
+-        for (UStaticMesh* Part:Kind.Lining)
++        for (int32 I=0;I<Kind.Lining.Num();++I)
+         {
+-            auto* C=NewObject<UStaticMeshComponent>(this);
+-            C->SetMobility(EComponentMobility::Movable);
+-            C->SetupAttachment(GetRootComponent());
+-            C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+-            C->SetStaticMesh(Part);
++            auto* C=Allocate?NewObject<UStaticMeshComponent>(this):Linings[Slot.Y+I].Get();
++            if (Allocate)
++            {
++                C->SetMobility(EComponentMobility::Movable);
++                C->SetupAttachment(GetRootComponent());
++                C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
++                C->SetCanEverAffectNavigation(false);
++                C->SetCullDistance(ForestNest::Cull);
++                Linings.Add(C);
++            }
++            C->SetStaticMesh(Kind.Lining[I]);
+             C->SetVisibility(false);
+-            C->RegisterComponent();
+-            Linings.Add(C);
++            if (Allocate) C->RegisterComponent();
+         }
++        if (!NestRefresh.IsValid())
++            GetWorldTimerManager().SetTimer(NestRefresh,this,&APrimalForest::RefreshNests,ForestNest::Period,true);
+     }
+     const FIntPoint First=NestParts.FindChecked(Nest);
+-    const bool Touched=Done>0.;
+-    if (Site.Grown) Site.Grown->SetVisibility(!Touched);
+     for (int I=0;I<NestBranches;++I)
+     {
+         const double Now=Bent(Done-I);
+-        for (int K=0;K<3;++K) Bends[First.X+3*I+K]->SetVisibility(Touched);
+         if (!Fresh && Now==Bent(Shown-I)) continue;
+         const FBend Path=Branch(Nest,I,Now);
+         for (int K=0;K<3;++K)
+         {
+             auto* C=Bends[First.X+3*I+K].Get();
+-            FVector Up;
+-            double From, To;
+-            Path.Span(K,Up,From,To);
+-            C->SetSplineUpDir(Up,false);
+-            C->SetStartRoll(From,false);
+-            C->SetEndRoll(To,false);
+-            C->SetStartScale(FVector2D(Path.Slim[K]*Wide),false);
+-            C->SetEndScale(FVector2D(Path.Slim[K+1]*Wide),false);
+-            C->SetStartAndEnd(Path.Knot[K]-Centre,Path.Way[K],Path.Knot[K+1]-Centre,Path.Way[K+1],true);
++            ShapeSpan(*C,Path,K,Centre,Wide,true);
+         }
+     }
+     for (int I=0;I<Kind.Lining.Num();++I)
+--- a/Source/Primal/PrimalPawn.cpp
++++ b/Source/Primal/PrimalPawn.cpp
+@@ -255,7 +255,9 @@
+     Valley->IndexRocks();
+     const float SunScale=FMath::Exp2(Valley->DaylightStops);
+     const TCHAR* Args=FCommandLine::Get();
++#if !UE_BUILD_SHIPPING
+     Review=FParse::Param(Args,TEXT("PrimalReview"));
++#endif
+     // Baked by Build.ps1 Camera. Without them the picture is only plainer.
+     auto Load=[](const TCHAR* Name)
+     {
+@@ -305,7 +307,16 @@
+ void APrimalPawn::ApplyLook()
+ {
+     const float Unit=FMath::Exp2(Valley->DaylightStops);
+-    Scene.Light(GetWorld(),Unit);
++    FPrimalLook Lighting=Scene;
++    Lighting.Sky=Valley->BakedSkylight(Scene.Sky,Unit);
++    Lighting.Light(GetWorld(),Unit);
++    if (Valley->UsesBakedSky())
++    {
++        View->PostProcessSettings.bOverride_DynamicGlobalIlluminationMethod=true;
++        View->PostProcessSettings.DynamicGlobalIlluminationMethod=EDynamicGlobalIlluminationMethod::None;
++        View->PostProcessSettings.bOverride_ReflectionMethod=true;
++        View->PostProcessSettings.ReflectionMethod=EReflectionMethod::ScreenSpace;
++    }
+     const bool Sway=SwayPattern && Scene.Sway>0;
+     if (SwayPattern)
+         for (TActorIterator<ADirectionalLight> It(GetWorld());It;++It)
+@@ -495,10 +506,12 @@
+     Set(TEXT("r.Lumen.Reflections.MaxRoughnessToTrace"),.28f);
+     Set(TEXT("r.Lumen.Reflections.MaxRoughnessToTraceForFoliage"),.20f);
+     View->PostProcessSettings.bOverride_ReflectionMethod=true;
+-    View->PostProcessSettings.ReflectionMethod=Graphics==EPrimalGraphics::Balanced?EReflectionMethod::ScreenSpace:EReflectionMethod::Lumen;
++    View->PostProcessSettings.ReflectionMethod=(Valley->UsesBakedSky() || Graphics==EPrimalGraphics::Balanced)?EReflectionMethod::ScreenSpace:EReflectionMethod::Lumen;
+     UE_LOG(LogTemp,Display,TEXT("PRIMAL rendering %s, TSR %.0f%%, shadow bias %.2f, fog grid %.0f"),
+         GraphicsName(),Screen,Bias,Fog);
+ }
++
++static void LeaveHairOutOfRays(USkeletalMesh* Mesh);
+ 
+ bool APrimalPawn::SelectChimp(int Choice)
+ {
+@@ -703,6 +716,7 @@
+     if (Troop) Troop->Detail();
+     if (Troop && Troop->ReviewTick(Dt)) return;
+     KeepMuscles();
++#if !UE_BUILD_SHIPPING
+     if (Review)
+     {
+         CaptureReview();
+@@ -712,17 +726,22 @@
+         if (Troop && !Timing) Troop->Play(Dt);
+         return;
+     }
++#endif
+     auto* PC=Cast<APlayerController>(Controller);
+     if (!PC) return;
+     auto Press=[PC](FKey Key){ return PC->WasInputKeyJustPressed(Key); };
+     auto Down=[PC](FKey Key){ return PC->IsInputKeyDown(Key); };
++#if !UE_BUILD_SHIPPING
+     static const bool Script=FParse::Param(FCommandLine::Get(),TEXT("InputStudy"));
+     if (Script) InputStudy(PC);
++#endif
+     ReadPad(PC);
+     if (Press(EKeys::Gamepad_Special_Right)) ToggleMenu();
+     TickInterface(PC,Dt);
++#if !UE_BUILD_SHIPPING
+     static const bool Study=FParse::Param(FCommandLine::Get(),TEXT("MenuStudy"));
+     if (Study) { MenuStudy(Dt); return; }
++#endif
+     if (Menu) { TickMenu(PC,Dt); return; }
+     if (Press(EKeys::T) || Press(EKeys::Gamepad_FaceButton_Top) && !Photo || Press(EKeys::Gamepad_RightShoulder) && Photo) { SetLook((LookIndex+1)%FPrimalLook::Count); SaveSettings(); }
+     const double Turn=.01*UI.MouseSpeed, Rise=UI.InvertMouse?-Turn:Turn;
+--- a/Source/Primal/PrimalReview.cpp
++++ b/Source/Primal/PrimalReview.cpp
+@@ -1,4 +1,5 @@
+ #include "PrimalPawn.h"
++#if !UE_BUILD_SHIPPING
+ #include "PrimalForest.h"
+ #include "PrimalTroop.h"
+ #include "Camera/CameraComponent.h"
+@@ -984,11 +985,23 @@
+     ResetPlayer();
+ }
+ 
++#include "RHIStats.h"
+ #include "PrimalSpeed.inl"
++#include "ForestAudit.inl"
+ 
+ void APrimalPawn::CaptureReview()
+ {
+     ++Frame;
++    if (FParse::Param(FCommandLine::Get(),TEXT("ForestPoolTest"))) { ForestAudit::Cycle(*Valley); return; }
++    if (FParse::Param(FCommandLine::Get(),TEXT("ForestAudit")))
++    {
++        if (Frame==1) ResetPlayer();
++        Advance(1./60,FVector::ZeroVector,false,false);
++        Camera(1./60);
++        if (Frame==4) FinishLoading();
++        if (Frame==360) ForestAudit::Inspect(*Valley);
++        return;
++    }
+     if (Frame==1 && FParse::Param(FCommandLine::Get(),TEXT("FrameSequence")))
+     {
+         // Advance world time (including the wind and water shaders) at
+@@ -2225,3 +2238,4 @@
+         FPlatformMisc::RequestExitWithStatus(false,Failures?1:0);
+     }
+ }
++#endif // !UE_BUILD_SHIPPING
+--- a/Source/Primal/PrimalSpeed.inl
++++ b/Source/Primal/PrimalSpeed.inl
+@@ -35,7 +35,8 @@
+     TArray<FPlace> Places;
+     TArray<FTrial> Trials;
+     int Rounds=4;
+-    FString Rows=TEXT("Place,Round,Slot,Trial,FrameTime,GPUTime,GameThreadTime,RenderThreadTime\n");
++    FString Rows=TEXT("Place,Round,Slot,Trial,FrameTime,GPUTime,GameThreadTime,RenderThreadTime,Draws,Primitives\n");
++    TArray<FIntPoint> Submissions;
+     // Undoes the trial that is on, in reverse order.
+     TArray<TFunction<void()>> Undo;
+ 
+@@ -243,7 +244,9 @@
+     {
+         Study.Restore();
+         if (!Study.Apply(Study.Trials[Which],Valley)) { ++Failures; Study.Restore(); Quit(); return; }
++        if (Shoot && Valley->UsesBakedSky()) ApplyLook();
+         RouteSamples.Reset();
++        Study.Submissions.Reset();
+         FMath::RandInit(1);
+         if (Place.Limb)
+         {
+@@ -283,13 +286,14 @@
+     // The graphics card is a few frames behind, so its first ones are left out.
+     RouteSamples.Add({FPlatformTime::Seconds(),FPlatformTime::ToMilliseconds64(RHIGetGPUFrameCycles()),
+         FPlatformTime::ToMilliseconds64(GGameThreadTime),FPlatformTime::ToMilliseconds64(GRenderThreadTime)});
++    Study.Submissions.Emplace(GNumDrawCallsRHI[0],GNumPrimitivesDrawnRHI[0]);
+     if (F==Span-1)
+     {
+         for (int I=6;I<RouteSamples.Num();++I)
+         {
+             const auto& R=RouteSamples[I];
+-            Study.Rows+=FString::Printf(TEXT("%d,%d,%d,%s,%.4f,%.4f,%.4f,%.4f\n"),Where,Round,Slot,*Study.Trials[Which].Name,
+-                (R.Tick-RouteSamples[I-1].Tick)*1000.,R.Gpu,R.Game,R.Render);
++            Study.Rows+=FString::Printf(TEXT("%d,%d,%d,%s,%.4f,%.4f,%.4f,%.4f,%d,%d\n"),Where,Round,Slot,*Study.Trials[Which].Name,
++                (R.Tick-RouteSamples[I-1].Tick)*1000.,R.Gpu,R.Game,R.Render,Study.Submissions[I].X,Study.Submissions[I].Y);
+         }
+         // Written every time, so that a run that is stopped still counts.
+         const FString Folder=FPaths::ProjectSavedDir()/TEXT("Profiling/Primal");

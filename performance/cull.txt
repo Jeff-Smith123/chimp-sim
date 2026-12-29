@@ -1,0 +1,8 @@
+# Only the measurement turns culling off. The engine restores the exact previous values.
+place walk 0 0 0
+place limb
+rounds 2
+trial NoFrustum | r.Visibility.FrustumCull.Enabled=0 | r.Nanite.Culling.Frustum=0
+trial NoOcclusion | r.AllowOcclusionQueries=0 | r.Nanite.Culling.HZB=0
+trial NoDynamicBatch | r.MeshDrawCommands.DynamicInstancing=0
+

@@ -796,6 +796,7 @@ void APrimalPawn::TickInterface(APlayerController* PC,double Dt)
     UI.StaminaAlpha+=((Stamina?1:0)-UI.StaminaAlpha)*Ease;
 }
 
+#if !UE_BUILD_SHIPPING
 // -MenuStudy visits every page, checks the menu logic, saves a picture of each
 // step and quits. It leaves the player's settings alone.
 void APrimalPawn::MenuStudy(double Dt)
@@ -894,3 +895,4 @@ void APrimalPawn::MenuStudy(double Dt)
         break;
     }
 }
+#endif

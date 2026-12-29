@@ -1,0 +1,7 @@
+place walk 0 0 0
+place walk 320 140 132
+rounds 2
+trial Full | foliage.ForceLOD=0
+trial Nearer | foliage.LODDistanceScale=.55
+trial Cheap | foliage.ForceLOD=2
+
