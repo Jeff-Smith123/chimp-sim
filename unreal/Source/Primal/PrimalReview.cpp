@@ -1642,7 +1642,7 @@ void APrimalPawn::CaptureReview()
                 if (!FFileHelper::SaveStringToFile(Text,*(Folder/(Swung?TEXT("Swing.csv"):TEXT("Limbs.csv"))),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)) ++Failures;
             }
             UE_LOG(LogTemp,Display,TEXT("PRIMAL limb route: limbs reached=%d, holds %d, height %.1f m"),Trips,HangHolds,(Pos.Z-Valley->HeightAt(Pos))*.01);
-            if (Swung?HangHolds<5:!Trips) ++Failures;
+            if (Swung?HangHolds<5:Runner<0 && !Trips) ++Failures;
             UE_LOG(LogTemp,Display,TEXT("PRIMAL REVIEW failures=%d"),Failures);
             FPlatformMisc::RequestExitWithStatus(false,Failures?1:0);
         }

@@ -13,7 +13,9 @@ double APrimalPawn::OpenView(FVector From,FVector Back,double Full,double Margin
         const auto& Trunk=Valley->Trees[I];
         const FVector Gap=Trunk.Base-From;
         const double Depth=(Gap.X*Way.X+Gap.Y*Way.Y)/Flat, Side=FMath::Abs(Gap.X*Way.Y-Gap.Y*Way.X), R=Trunk.Radius+Margin;
-        if (Depth<=0 || Depth>Full+R || Side>=R || From.Z+Depth*Back.Z>Trunk.Base.Z+Trunk.Height) continue;
+        // A giant goes on above the part that can be climbed.
+        const double Top=Trunk.Base.Z+Trunk.Height+(Trunk.Height>900.?600.:0.);
+        if (Depth<=0 || Depth>Full+R || Side>=R || From.Z+Depth*Back.Z>Top) continue;
         const double Hit=FMath::Max(0.,Depth-FMath::Sqrt(R*R-Side*Side)/Flat);
         if (Hit<Open) { Open=Hit; Solid=true; }
     }
@@ -74,7 +76,7 @@ void APrimalPawn::StepAround(double Dt,double Turned)
     };
     // It turns with the look of the player, so hold it back by that much
     // while something is in the way.
-    const double Most=Dt*150.+FMath::Abs(Turned);
+    const double Most=Dt*(PassTree==INDEX_NONE && !Leaping?150.:230.)+FMath::Abs(Turned);
     double Goal=Orbit*FMath::Exp(-1.8*Dt);
     if (!Open(Goal,68.))
     {
@@ -86,8 +88,9 @@ void APrimalPawn::StepAround(double Dt,double Turned)
             for (int K=1;K<=20;++K) for (double Side:{-1.,1.})
             {
                 const double Turn=Orbit+Side*6.*K;
-                if (FMath::Abs(Turn)>115. || !Open(Turn,54.)) continue;
-                const double Cost=6.*K+.25*FMath::Abs(Turn);
+                if (FMath::Abs(Turn)>150. || !Open(Turn,54.)) continue;
+                // Not back through what it has just stepped round.
+                const double Cost=6.*K+.25*FMath::Abs(Turn)+(Side*Orbit<0.?60.*FMath::Min(1.,FMath::Abs(Orbit)/30.):0.);
                 if (Cost<Best) { Best=Cost; Goal=Turn; }
             }
             // Only as far as it needs to go.

@@ -424,17 +424,29 @@ int main(int Argc,char** Argv)
             for (int F=0;F<40;++F) { P->Advance(1./60,FVector::ZeroVector,false,false); P->Camera(1./60); }
             if (P->LimbUnderfoot==INDEX_NONE || P->Airborne()) continue;
             P->RoamStill=P->RoamTries=0; std::string Log; int Last=1; const FVector From=P->Pos; const FVector W=FRotator(0,Way,0).Vector();
-            char T[200]; int F=0,On=1; int WasMode=0; static int Use[12]={}; static double Got[12]={};
+            char T[200]; int F=0,On=1; int WasMode=0; static int Use[12]={}; static double Got[12]={}; static int Lens[4]={}; static double Jolt=0;
             for (;F<1200;++F)
             {
                 const FVector Q=P->Pos; const double V=P->Speed.Size2D(); const int L=P->LimbUnderfoot;
+                static double Boom=0; const double Before=Boom;
                 On=P->RoamStep(Way,F);
+                // The lens inside a trunk, close to the fur or behind a trunk.
+                Boom=P->Boom; ++Lens[0]; Lens[2]+=Boom<150*P->BodyScale; if (F>1) Jolt=std::max(Jolt,std::abs(Boom-Before));
+                bool Within=false, Behind=false;
+                for (const auto& Trunk:P->Valley->Trees)
+                {
+                    const FVector G=P->View->At-Trunk.Base, U=P->Pos-P->View->At; if (P->Pos.Z>Trunk.Base.Z+Trunk.Height || G.Size2D()>1500) continue;
+                    Within|=G.Size2D()<Trunk.Radius+4;
+                    const double S=FMath::Clamp(-(G.X*U.X+G.Y*U.Y)/U.SizeSquared2D(),0.,1.); Behind|=FVector(G.X+S*U.X,G.Y+S*U.Y,0).Size()<Trunk.Radius;
+                }
+                Lens[1]+=Within; Lens[3]+=Behind; if (Within && getenv("DETAIL")) std::printf("  %d: frame %d in a trunk, boom %.0f, swerve %.0f, pass %.2f\n",N,F,Boom,P->Orbit,P->HaulLeft);
                 { const int M=P->HaulLeft>0?9:P->MountLeft>0?10:P->Mode==EPrimalMotion::Climb&&(P->OnwardLimb>=0||P->OnwardLeap)?11:int(P->Mode); ++Use[M]; Got[M]+=((P->Pos-Q)|W)*.01; }
                 if (On==0 && Last!=0) { std::snprintf(T,200," [%.1fs %s from %s v%.0f",F/60.,P->Leaping?P->CatchGoal>=0?"hands":P->LeapTree>=0?"trunk":P->LeapGoal==L?"hop":"limb":"FREE",WasMode==5?"climb":WasMode==8?"hang":"limb",V); Log+=T; }
                 else if (On==1 && int(P->Mode)!=WasMode && (Last==0 || int(P->Mode)==5)) { std::snprintf(T,200,"%s>%s %.0fm]",Last==0?" ":" [",P->Mode==EPrimalMotion::Climb?"climb":P->Mode==EPrimalMotion::Swing?"hang":"limb",((P->Pos-From)|W)*.01); Log+=T; }
                 if (int(P->Mode)!=3 && int(P->Mode)!=4) WasMode=int(P->Mode);
                 Last=On; if (On<0) break;
             }
+            if (N==59) std::printf("lens: in a trunk %d frames, close %d, behind a trunk %d, moves %.0f cm a frame at most, of %d frames\n",Lens[1],Lens[2],Lens[3],Jolt,Lens[0]);
             if (N==59) { const char* Name[]={"idle","walk","run","jump","fall","climb","rock","swim","swing","haul","mount","round"}; for (int M=0;M<12;++M) if (Use[M]) std::printf("%s %.0f%% of the time, %.1f m each\n",Name[M],Use[M]/720.,Got[M]/60); }
             std::printf("%d: %s after %.1f s, %.1f m%s\n",N,On<0?"DOWN":"up",F/60.,((P->Pos-From)|W)*.01,Log.c_str());
         }

@@ -159,7 +159,7 @@ static void Play(APrimalPawn* P,const std::string& Scene,const std::function<voi
         P->Pos=FVector(At.Middle.X,At.Middle.Y,At.Top+30.); P->Mode=EPrimalMotion::Fall; P->Heading=P->Yaw=137.5*N;
         for (int F=0;F<40;++F) { P->Advance(1./60,FVector::ZeroVector,false,false); P->Camera(1./60); }
         P->Focus=P->Pos+FVector(0,0,80);
-        for (int F=0;F<900;++F) { P->RoamStep(137.5*N,F); Each(F); }
+        for (int F=0;F<1200;++F) { P->RoamStep(137.5*N,F); Each(F); }
         return;
     }
     if (Scene=="swing")
