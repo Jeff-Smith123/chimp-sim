@@ -4,8 +4,11 @@
 #include "PrimalTroop.h"
 #include "PrimalPawn.h"
 #include "PrimalForest.h"
+#include "Camera/CameraComponent.h"
 
 using namespace PrimalSocial;
+
+void Picture(const FString& Name,bool ShowUI,bool AddSuffix); // PrimalReview.cpp
 
 namespace
 {
@@ -15,6 +18,7 @@ namespace
     constexpr double LongestLeap=340.; // of an adult from a stand, see FindLeap()
     constexpr double Elbow=150.;       // room between two that don't belong together
     constexpr double LongestWay=75.;   // seconds. Further than that it doesn't look
+    constexpr double Stout=20.;        // a limb with room for two side by side, cm
     constexpr double Thinnest=6.5;     // a limb worth sitting on, cm
     constexpr int32 NoWay=-3;          // marks a tree that can't be reached on foot
     double Arc(double Degrees,double Radius) { return FMath::DegreesToRadians(Degrees)*Radius; }
@@ -48,6 +52,8 @@ void FPrimalTroop::MapTrees()
     {
         if (Spots[L].IsEmpty()) continue;
         const auto& Middle=Spots[L][Spots[L].Num()/2];
+        const auto* Same=Roots.Find(Forest.Limbs[L].Tree);
+        const float First=Same && Same->Contains(L)?75.f:0.f; // clear of the trunk
         Forest.LimbsNear(Middle.At,.5*Spots[L].Last().Travel+LongestLeap,Close);
         for (int32 Other:Close)
         {
@@ -55,7 +61,7 @@ void FPrimalTroop::MapTrees()
             FWay Fork{Other,0,0,1.e9f,false}, Leap{Other,0,0,1.e9f,true};
             for (const FSpot& S:Spots[L])
             {
-                if (S.Radius<4.5f) continue;
+                if (S.Radius<4.5f || S.Travel<First) continue;
                 const auto To=Forest.OnLimb(Other,S.At);
                 const double Rise=To.Top-S.At.Z;
                 if (To.Radius<4.5 || To.Aside>LongestLeap) continue;
@@ -139,7 +145,9 @@ bool FPrimalTroop::PlanWay(int I,TFunctionRef<double(int32,const FSpot&)> Price)
             if (L==From) continue;
             const FSpot& First=Spots[L][0];
             // The first metre of a limb is where the chimp comes up.
-            Reach(Cost+1.5+FMath::Abs(First.At.Z-Height)/ClimbPace,{EHop::Trunk,From,L,K,0,FMath::Min(74.*A.BodyScale,double(Spots[L].Last().Travel))});
+            double Taken=0;
+            for (int J=0;J<Count;++J) if (J!=I && P(J).LimbUnderfoot==L && Forest.OnLimb(L,At(J)).Travel<74.*A.BodyScale+55.*(A.BodyScale+P(J).BodyScale)) Taken=25.;
+            Reach(Cost+Taken+1.5+FMath::Abs(First.At.Z-Height)/ClimbPace,{EHop::Trunk,From,L,K,0,FMath::Min(74.*A.BodyScale,double(Spots[L].Last().Travel))});
         }
     };
     if (Perched(I))
@@ -178,11 +186,6 @@ bool FPrimalTroop::PlanWay(int I,TFunctionRef<double(int32,const FSpot&)> Price)
         Found.Done=true;
         const FNode N=Found; // the map grows below
         const int32 L=Next.Limb;
-        for (const FSpot& S:Spots[L])
-        {
-            const double Cost=N.Cost+FMath::Abs(S.Travel-N.Enter)/WalkPace+Price(L,S);
-            if (Cost<Best) { Best=Cost; Last=L; Spot=S.Travel; Down=false; }
-        }
         // Somebody who sits in the way.
         auto Past=[&](double To)
         {
@@ -191,10 +194,19 @@ bool FPrimalTroop::PlanWay(int I,TFunctionRef<double(int32,const FSpot&)> Price)
             {
                 if (J==I || P(J).LimbUnderfoot!=L) continue;
                 const double There=Forest.OnLimb(L,At(J)).Travel;
-                if ((There-N.Enter)*(There-To)<0.) Cost+=9.;
+                if ((There-N.Enter)*(There-To)>=0.) continue;
+                // It passes on a stout limb and below a thin one.
+                const auto On=Forest.LimbAt(L,There);
+                const bool Room=On.Radius>=Stout || (There>60. && On.Length-There>60.);
+                Cost+=Room && !(M.Errand==EErrand::Join && J==M.Peer)?9.:45.;
             }
             return Cost;
         };
+        for (const FSpot& S:Spots[L])
+        {
+            const double Cost=N.Cost+FMath::Abs(S.Travel-N.Enter)/WalkPace+Past(S.Travel)+Price(L,S);
+            if (Cost<Best) { Best=Cost; Last=L; Spot=S.Travel; Down=false; }
+        }
         for (const FWay& W:Ways[L]) Reach(N.Cost+FMath::Abs(W.Leave-N.Enter)/WalkPace+W.Cost+Past(W.Leave),{W.Leap?EHop::Leap:EHop::Fork,L,W.To,INDEX_NONE,W.Leave,W.Land});
         const int K=Forest.Limbs[L].Tree;
         const auto* All=Roots.Find(K);
@@ -232,6 +244,7 @@ bool FPrimalTroop::FindWay(int I)
     {
         if ((L==INDEX_NONE)!=(M.Errand==EErrand::Down)) return 1.e9;
         if (L==INDEX_NONE) return FVector::Dist2D(S.At,Home)/SoilPace;
+        if (S.Travel<95.) return 1.e9; // the trunk is in the way
         double Cost=5.*S.Slope+(S.Radius<Thinnest?6.:0.);
         for (int J=0;J<Count;++J)
         {
@@ -243,6 +256,7 @@ bool FPrimalTroop::FindWay(int I)
             if (!(M.Errand==EErrand::Join && J==Peer) && FVector::Dist(Theirs,S.At)<Elbow) Cost+=40.;
         }
         const double Far=FVector::Dist(S.At,At(0));
+        if (Far>1400. && (M.Errand==EErrand::Feed || M.Errand==EErrand::Rest)) return 1.e9;
         switch (M.Errand)
         {
         // A friend sits closer than a stranger.
@@ -253,10 +267,10 @@ bool FPrimalTroop::FindWay(int I)
         case EErrand::Rest: return Cost+(S.Radius<9.?3.:0.)+.012*FMath::Max(0.,Far-650.)+4.*Random.FRand();
         case EErrand::Nest:
             for (int32 K=0;K<Forest.Nests.Num();++K)
-                if (Forest.Nests[K].Limb==L && FVector::Dist2D(Forest.Nests[K].Frame.GetLocation(),S.At)<60. && Far>300. && Far<1300.)
+                if (Forest.Nests[K].Limb==L && FVector::Dist2D(Forest.Nests[K].Frame.GetLocation(),S.At)<60. && Far>300. && Far<1600.)
                 {
                     bool Taken=false;
-                    for (int J=0;J<Count;++J) Taken|=P(J).NestAt==K;
+                    for (int J=0;J<Count;++J) Taken|=J!=I && (P(J).NestAt==K || (Members[J].Errand==EErrand::Nest && (Members[J].State==EAct::Travel || Members[J].State==EAct::Nest)));
                     if (!Taken) return Cost+.01*Far;
                 }
             return 1.e9;
@@ -358,10 +372,27 @@ int FPrimalTroop::Blocked(int I,FVector Way) const
     {
         const bool Partner=Members[I].Peer==J && (Members[I].State==EAct::Meet || Members[I].Errand==EErrand::Join);
         if (J==I || Partner || P(J).Hanging() || P(J).Climbing()) continue;
+        // Two that have stepped to either side have room.
+        const int Me=I?I:-1, They=J?J:-1;
+        if (A.LimbUnderfoot==P(J).LimbUnderfoot && Perched(I) && (Members[I].Passing==They || Members[J].Passing==Me))
+        {
+            const auto On=Forest.OnLimb(A.LimbUnderfoot,A.Pos);
+            const FVector Across=FVector::CrossProduct(FVector::UpVector,On.Along).GetSafeNormal2D();
+            const auto Theirs=Forest.OnLimb(A.LimbUnderfoot,At(J));
+            if (FMath::Abs(((A.Pos-On.Middle)|Across)-((At(J)-Theirs.Middle)|Across))>(J?1.1:.6)*On.Radius) continue;
+        }
         const FVector To=At(J)-A.Pos;
         if (FMath::Abs(To.Z)<90. && To.Size()<70.*(A.BodyScale+P(J).BodyScale) && (To|Way)>.5*To.Size()) return J?J:-1;
     }
     return 0;
+}
+
+// Is another one on the bark of this tree, close to a place on it?
+bool FPrimalTroop::OnTrunk(int I,int Tree,FVector Place) const
+{
+    for (int J=0;J<Count;++J)
+        if (J!=I && P(J).Mode==EPrimalMotion::Climb && P(J).Tree==Tree && FVector::Dist(At(J),Place)<118.*(P(I).BodyScale+P(J).BodyScale)) return true;
+    return false;
 }
 
 // Up, down or round the trunk to a limb, or down to the soil, and round the
@@ -398,7 +429,7 @@ FVector FPrimalTroop::OnBark(int I,int32 Goal)
     // that stand close it squeezes through where the gap is widest.
     struct FWood { double Off, Half; };
     TArray<FWood,TInlineAllocator<16>> Ahead;
-    double Least=-PI*T.Radius, Most=PI*T.Radius, Near=1.e9;
+    double Least=-PI*T.Radius, Most=PI*T.Radius, Near=1.e9, Stop=1.;
     auto Pass=[&](double Off,double Half,double Low,double High)
     {
         if (High>-12.*S && Low<118.*S)
@@ -424,7 +455,10 @@ FVector FPrimalTroop::OnBark(int I,int32 Goal)
         if (J==I || B.Mode!=EPrimalMotion::Climb || B.Tree!=A.Tree) continue;
         const double Z=B.Pos.Z-A.Pos.Z;
         if (FMath::Abs(Z)<110.*S && J>I) continue; // one of the two makes room
-        Pass(Arc(FMath::FindDeltaAngleDegrees(Here,B.Outward.Rotation().Yaw),T.Radius),34.*(S+B.BodyScale),Z,Z+110.*B.BodyScale);
+        const double Off=Arc(FMath::FindDeltaAngleDegrees(Here,B.Outward.Rotation().Yaw),T.Radius);
+        // Not into the one ahead, but round it or after it.
+        if (Z*Rise>0. && FMath::Abs(Off)<30.*(S+B.BodyScale) && M.Stuck<5.) Stop=FMath::Min(Stop,FMath::Clamp((FMath::Abs(Z)-84.*(S+B.BodyScale))/40.,0.,1.));
+        Pass(Off,34.*(S+B.BodyScale),Z,Z+110.*B.BodyScale);
     }
     if (Ahead.Num())
     {
@@ -446,7 +480,7 @@ FVector FPrimalTroop::OnBark(int I,int32 Goal)
     const double Turn=FMath::Abs(Round)>5.?FMath::Sign(Round)*FMath::Min(1.,FMath::Abs(Round)/30.):0.;
     if (Turn!=0.) A.ClimbSide=FMath::Sign(Turn);
     if (A.LeftLimb==Goal) A.LeftLimb=INDEX_NONE;
-    return FVector(Rise*.95,-Turn*.9,0);
+    return FVector(Rise*Stop*.95,-Turn*.9,0);
 }
 
 void FPrimalTroop::MoveInTrees(int I)
@@ -465,7 +499,7 @@ void FPrimalTroop::MoveInTrees(int I)
     const bool Firm=Perched(I) || Grounded(I) || (A.Mode==EPrimalMotion::Climb && A.MountLeft<=0.);
     if (Going && Firm)
     {
-        if (M.Errand!=EErrand::Down && PlayerDown>3.+2.5*I && Seconds>M.Stay) { M.Errand=EErrand::Down; M.Way.Reset(); M.Limb=INDEX_NONE; M.NextWay=0; }
+        if (M.Errand!=EErrand::Down && PlayerDown>3.+2.5*I && (Seconds>M.Stay || FVector::Dist2D(A.Pos,At(0))>1200.)) { M.Errand=EErrand::Down; M.Way.Reset(); M.Limb=INDEX_NONE; M.NextWay=0; }
         const bool Lost=M.Way.IsEmpty()?A.LimbUnderfoot!=M.Limb || M.Limb==INDEX_NONE:
             Perched(I)?M.Way[0].From!=A.LimbUnderfoot:
             A.Climbing()?M.Way[0].Tree!=A.Tree:M.Way[0].From!=INDEX_NONE;
@@ -523,6 +557,14 @@ void FPrimalTroop::MoveInTrees(int I)
         const int32 Goal=Hop && Hop->Kind==EHop::Trunk?Hop->To:APrimalPawn::NoLimb;
         A.LimbGoal=Goal;
         Stick=LastStick=OnBark(I,Goal);
+        // Not up onto a place where somebody is.
+        if (Goal>=0) for (int J=0;J<Count;++J)
+        {
+            if (J==I || P(J).LimbUnderfoot!=Goal || Forest.OnLimb(Goal,At(J)).Travel>74.*A.BodyScale+55.*(A.BodyScale+P(J).BodyScale)) continue;
+            A.LimbGoal=APrimalPawn::NoLimb;
+            if (FMath::Abs(At(J).Z-A.Pos.Z)<120.) Stick=FVector::ZeroVector;
+            if (J && M.Stuck>2.5 && Members[J].Available()) SetOff(J,EErrand::Rest);
+        }
         // A long way down it slides, as a chimp does in a hurry.
         Run=!Hop || Hop->Kind==EHop::Ground?false:M.Errand==EErrand::Follow && FVector::Dist(A.Pos,At(0))>900.;
         // Progress is a new height, or a new side of the trunk.
@@ -558,7 +600,10 @@ void FPrimalTroop::MoveInTrees(int I)
                 const auto& T=Forest.Trees[Hop->Tree];
                 const double Bark=FVector::Dist2D(T.Base,A.Pos)-T.Radius;
                 Stick=On.Along*(Bark<110.?-1.:-.8);
-                if (Bark<125.) A.Cooldown=0;
+                const bool Wait=M.Hold<8. && Bark<170. && OnTrunk(I,Hop->Tree,A.Pos);
+                M.Hold=Wait?M.Hold+Dt:FMath::Max(0.,M.Hold-Dt);
+                if (Wait) { Stick=FVector::ZeroVector; M.Stuck-=Dt; }
+                if (Bark<125. && !Wait) A.Cooldown=0;
                 if (A.Speed.Size2D()<15. && M.Pause<=0.) M.Stuck+=Dt;
                 if (M.Stuck>3.)
                 {
@@ -610,6 +655,19 @@ void FPrimalTroop::MoveInTrees(int I)
             Run=Going && M.Errand==EErrand::Follow && On.Radius>9. && Far>220. && FVector::Dist(A.Pos,At(0))>800.;
             Stick=On.Along*(FMath::Sign(Left)*(Stop?FMath::Clamp(Far/75.,.24,Pace):Pace));
         }
+        // Past somebody along the side of the limb, while that one makes room.
+        double Aside=0;
+        auto Near=[&](int J) { return Perched(J) && P(J).LimbUnderfoot==A.LimbUnderfoot && FMath::Abs(Forest.OnLimb(A.LimbUnderfoot,At(J)).Travel-On.Travel)<190.; };
+        M.PassLeft-=Dt;
+        if (M.Passing)
+        {
+            const int J=FMath::Max(0,M.Passing);
+            if (M.PassLeft<=0. || !Near(J)) M.Passing=0;
+            else Aside=.8*M.PassSide*On.Radius;
+        }
+        else for (int J=1;J<Count;++J)
+            if (J!=I && Members[J].Passing && Near(J)) Aside=-Members[J].PassSide*.7*On.Radius;
+        A.LimbAside+=FMath::Clamp(Aside-A.LimbAside,-45.*Dt,45.*Dt);
         const int Who=Stick.Size()>.1?Blocked(I,Stick.GetSafeNormal()):0;
         if (Who)
         {
@@ -617,7 +675,13 @@ void FPrimalTroop::MoveInTrees(int I)
             Stick=FVector::ZeroVector;
             M.Pause+=Dt;
             const bool Coming=Who>I && Members[Who].State==EAct::Travel;
-            if (M.Pause>(Coming?3.:.7) && On.Radius<20. && On.Travel>60. && On.Length-On.Travel>60.) { Grab=M.Under=true; M.Pause=0; }
+            if (M.Pause>(Coming?1.5:.7) && On.Radius>=Stout && M.PassLeft<=0.)
+            {
+                M.Passing=Who;
+                M.PassLeft=7.;
+                M.PassSide=Who>0 && P(Who).LimbAside!=0.?-FMath::Sign(P(Who).LimbAside):Random.FRand()<.5?-1.:1.;
+            }
+            if (M.Pause>(Coming?3.:.7) && On.Radius<Stout && On.Travel>60. && On.Length-On.Travel>60.) { Grab=M.Under=true; M.Pause=0; }
             else if (M.Pause>(Coming?5.:3.))
             {
                 // One that only sits there makes room, and then nobody is in the way.
@@ -633,7 +697,7 @@ void FPrimalTroop::MoveInTrees(int I)
         else M.Pause=FMath::Max(0.,M.Pause-.3*Dt);
         if (M.State==EAct::Nest)
         {
-            const bool Leave=M.Age>M.Limit || FVector::Dist(A.Pos,At(0))>1700. || (M.Age>4. && A.NestAt==INDEX_NONE);
+            const bool Leave=M.Age>M.Limit || FVector::Dist(A.Pos,At(0))>2000. || (M.Age>4. && A.NestAt==INDEX_NONE);
             if (Leave && Testing) UE_LOG(LogTemp,Display,TEXT("TROOP %s leaves the nest: age %.1f, at %d, done %.1f, settled %d, sit %.2f, player %.0f away"),CastList[I].Name,M.Age,A.NestAt,A.NestAt>=0?Forest.NestDone[A.NestAt]:-1.,A.NestSettled,A.Sit,FVector::Dist(A.Pos,At(0)));
             if (Leave) { A.NestPress=A.NestAt!=INDEX_NONE; M.Fatigue=0; Set(I,EAct::Rest,2.); }
         }
@@ -646,7 +710,11 @@ void FPrimalTroop::MoveInTrees(int I)
         const double Far=FVector::Dist2D(A.Pos,T.Base)-T.Radius;
         Run=Far>700.;
         Stick=Steering(I,T.Base,.9,Run);
-        A.Cooldown=Far<100.?0.:FMath::Max(A.Cooldown,.18);
+        // One after the other.
+        const bool Wait=M.Hold<8. && Far<230. && OnTrunk(I,Hop->Tree,A.Pos);
+        M.Hold=Wait?M.Hold+Dt:FMath::Max(0.,M.Hold-Dt);
+        if (Wait) { Stick=FVector::ZeroVector; M.Blocked=0; }
+        A.Cooldown=Far<100. && !Wait?0.:FMath::Max(A.Cooldown,.18);
         if (Far<M.LastDistance-5.) { M.LastDistance=Far; M.Blocked=0; }
         else M.Blocked+=Dt;
         if (M.Blocked>4. && Testing) UE_LOG(LogTemp,Display,TEXT("TROOP no way to the foot: %.0f away, radius %.0f, stick %.2f, slope %.2f, cooldown %.2f"),Far,T.Radius,Stick.Size(),Forest.Gradient(A.Pos).Size(),A.Cooldown);
@@ -668,10 +736,13 @@ void FPrimalTroop::ChooseInTrees(int I)
     const auto& Traits=CastList[I];
     if (!M.Available() || !Perched(I)) return;
     // The player has gone down, and after a while they come after.
-    if (PlayerUp<=0. && PlayerDown>3.+2.5*I && Seconds>M.Stay) { SetOff(I,EErrand::Down); return; }
+    if (PlayerUp<=0. && PlayerDown>3.+2.5*I && (Seconds>M.Stay || FVector::Dist2D(At(I),At(0))>1200.)) { SetOff(I,EErrand::Down); return; }
     if (PlayerUp>0. && FVector::Dist(At(I),At(0))>720.+60.*I && SetOff(I,EErrand::Follow,0)) return;
     if (M.Age<M.Limit) return;
-    if (!Forest.Nests.IsEmpty() && Random.FRand()<(M.Fatigue>.7?.6:.08) && SetOff(I,EErrand::Nest)) return;
+    // The forest has few places for a nest.
+    bool Near=false;
+    for (const auto& Site:Forest.Nests) Near|=FVector::Dist(Site.Frame.GetLocation(),At(0))<1600.;
+    if (Near && Random.FRand()<(M.Fatigue>.7?.6:.2) && SetOff(I,EErrand::Nest)) return;
     if (M.Hunger>.55 && SetOff(I,EErrand::Feed)) return;
     if (M.Cooldown<=0. && M.Company>.38)
     {
@@ -680,9 +751,12 @@ void FPrimalTroop::ChooseInTrees(int I)
         for (int J=1;J<Count;++J)
         {
             const auto& N=Members[J];
-            if (I==J || !N.Available() || N.Cooldown>0. || !Perched(J) || Gap(I,J)>1100.) continue;
+            if (I==J || !N.Available() || N.Cooldown>0. || !Perched(J) || Gap(I,J)>1100. || P(J).FootingSlope(At(J)).Size()>.38) continue; // too steep to sit
+            // There has to be room behind it.
+            bool Room=true;
+            for (int K=0;K<Count;++K) Room&=K==I || K==J || Gap(J,K)>170.;
             const double Like=M.Memory[J].Affinity()+N.Memory[I].Trust*.35-.0004*Gap(I,J);
-            if (Like>Best) { Friend=J; Best=Like; }
+            if (Room && Like>Best) { Friend=J; Best=Like; }
         }
         if (Friend>0 && SetOff(I,EErrand::Join,Friend))
         {
@@ -693,6 +767,117 @@ void FPrimalTroop::ChooseInTrees(int I)
     }
     if (Random.FRand()<.25+.35*Traits.Curious && SetOff(I,Random.FRand()<.5?EErrand::Feed:EErrand::Rest)) return;
     Set(I,Random.FRand()<.6?EAct::Rest:EAct::Watch,Random.FRandRange(6.f,14.f),0);
+}
+
+TArray<int32> FPrimalTroop::StoutLimbs() const
+{
+    TArray<int32> Places;
+    for (const auto& Tree:Roots) for (int32 L:Tree.Value)
+        if (Forest.LimbAt(L,0).Length>350. && Forest.LimbAt(L,150.).Radius>8. && Safe(Forest.LimbAt(L,200.).Middle,60.)) Places.Add(L);
+    return Places;
+}
+
+// The player on a limb and the troop on the soil below.
+void FPrimalTroop::SitOn(int32 Limb)
+{
+    Host.ResetPlayer();
+    const auto On=Forest.LimbAt(Limb,.45*Forest.LimbAt(Limb,0).Length);
+    Host.Pos=FVector(On.Middle.X,On.Middle.Y,On.Top);
+    Host.LimbUnderfoot=Limb;
+    Host.Heading=Host.Yaw=On.Along.Rotation().Yaw;
+    Host.Bucket=APrimalForest::Cell(Host.Pos);
+    Forest.Query(Host.Pos,Host.Nearby);
+    Place();
+    PlayerUp=PlayerDown=0;
+}
+
+// -TroopCanopy=1, 2 or 3 films one of them, 0 what the player sees. -Place=0
+// to 9 picks the limb, -From= and -For= the seconds, -Down lets the player go
+// down at -From, -Roam lets it run through the canopy. -Until= waits for a
+// state of the filmed one, such as 17 for the nest. -Away= and -Side= set the camera.
+void FPrimalTroop::FilmTrees(int Who)
+{
+    constexpr double Dt=PrimalSocial::TickSeconds;
+    static FVector Middle, Aside;
+    static double Since=0;
+    double From=0, For=20, Far=430, Side=0;
+    int Place=0, Until=INDEX_NONE;
+    const TCHAR* Args=FCommandLine::Get();
+    FParse::Value(Args,TEXT("From="),From);
+    FParse::Value(Args,TEXT("For="),For);
+    FParse::Value(Args,TEXT("Away="),Far);
+    const bool Fixed=FParse::Value(Args,TEXT("Side="),Side);
+    FParse::Value(Args,TEXT("Place="),Place);
+    FParse::Value(Args,TEXT("Until="),Until);
+    const bool Roam=FParse::Param(Args,TEXT("Roam"));
+    static int Moves=0;
+    auto Go=[&]()
+    {
+        // The rhythm of the test: eight seconds of travel and eight of rest.
+        if (Roam && Seconds>8. && Moves++%960<480) Host.RoamStep(137.5*Place,Moves,true);
+        else { Host.Cooldown=.2; Host.Advance(Dt,FVector::ZeroVector,false,false); }
+        LastPlayer=At(0);
+        Step();
+    };
+    ++Frame;
+    Host.Menu=false;
+    Host.UI.Black=0;
+    if (Frame==1)
+    {
+        const auto Places=StoutLimbs();
+        SitOn(Places[Place*Places.Num()/10]);
+        for (int F=0;F<From*60;++F) Go();
+        for (int F=0;Until>=0 && F<60*900 && int(Members[Who].State)!=Until;++F) Go();
+        UE_LOG(LogTemp,Display,TEXT("TROOP film begins at %.0f s, %s state=%d"),Seconds,CastList[Who].Name,int(Members[Who].State));
+        if (FParse::Param(Args,TEXT("Down"))) { const FVector Foot=Pick(At(0),100.,500.,0); Host.ResetPlayer(); Host.Pos=LastPlayer=Foot; }
+        Middle=At(Who)+FVector(0,0,45);
+    }
+    const int F=Frame-61; // a second for the light to settle
+    if (F>=0) Go();
+    for (int I=1;I<Count;++I) { P(I).SetActorHiddenInGame(false); P(I).KeepMuscles(); }
+    Host.Camera(Dt);
+    if (Who)
+    {
+        const auto& A=P(Who);
+        Middle+=(At(Who)+FVector(0,0,45.*A.BodyScale)-Middle)*(1.-FMath::Exp(-Dt*14.));
+        // From a side without wood in the way, for as long as it stays so.
+        auto Wood=[&](FVector Way)
+        {
+            double Cost=0;
+            for (double D=60.;D<=Far;D+=20.)
+            {
+                const FVector Q=Middle+Way*D;
+                for (const auto& Tree:Roots) { const auto& T=Forest.Trees[Tree.Key]; if (FVector::Dist2D(T.Base,Q)<T.Radius+22.) Cost+=10.; }
+                TArray<int32> Near;
+                Forest.LimbsNear(Q,40.,Near);
+                for (int32 L:Near) { const auto On=Forest.OnLimb(L,Q); if (FVector::Dist(On.Middle,Q)<On.Radius+18.) Cost+=2.; }
+                if (Q.Z<Forest.HeightAt(Q)+30.) Cost+=5.;
+            }
+            return Cost;
+        };
+        Since+=Dt;
+        if (Fixed) Aside=FRotator(12,Side,0).Vector();
+        else if (Frame==1 || (Since>2.5 && Wood(Aside)>4.))
+        {
+            double Best=1.e9;
+            const FVector Front=A.Climbing()?A.Outward:FRotator(0,A.Heading+90.,0).Vector();
+            for (int K=0;K<24;++K) for (double Lift:{8.,-14.,28.})
+            {
+                const FVector Way=FRotator(Lift,15.*K,0).Vector();
+                const double Cost=Wood(Way)+3.*(1.-FMath::Abs(Way|Front))+.02*FMath::Abs(Lift-8.);
+                if (Cost<Best) { Best=Cost; Aside=Way; }
+            }
+            Since=0;
+        }
+        Host.View->SetWorldLocationAndRotation(Middle+Aside*Far,(-Aside).Rotation());
+        Host.View->FieldOfView=52.f;
+    }
+    if (F>=0 && F<For*60 && F%2==0)
+    {
+        Picture(FString::Printf(TEXT("Canopy%d_%04d.png"),Who,F/2),false,false);
+        if (F%60==0) for (int I=1;I<Count;++I) UE_LOG(LogTemp,Display,TEXT("TROOP film %d s: %s state=%d errand=%d mode=%d way=%d, %.1f m up"),F/60,CastList[I].Name,int(Members[I].State),int(Members[I].Errand),int(P(I).Mode),Members[I].Way.Num(),.01*(At(I).Z-Forest.HeightAt(At(I))));
+    }
+    if (F==int(For*60)+1) FPlatformMisc::RequestExitWithStatus(false,0);
 }
 
 // A player up in the trees and the troop on the soil below: do they come up,
@@ -731,16 +916,8 @@ void FPrimalTroop::ReviewTrees()
     };
     auto Sit=[&](int32 Limb)
     {
-        Host.ResetPlayer();
-        const auto On=Forest.LimbAt(Limb,.45*Forest.LimbAt(Limb,0).Length);
-        Host.Pos=FVector(On.Middle.X,On.Middle.Y,On.Top);
-        Host.LimbUnderfoot=Limb;
-        Host.Heading=Host.Yaw=On.Along.Rotation().Yaw;
-        Host.Bucket=APrimalForest::Cell(Host.Pos);
-        Forest.Query(Host.Pos,Host.Nearby);
-        Place();
+        SitOn(Limb);
         for (int I=0;I<Count;++I) Last[I]=At(I);
-        PlayerUp=PlayerDown=0;
     };
     // -Part=1, 2 or 3 runs only that part.
     int Part=0;
@@ -748,9 +925,7 @@ void FPrimalTroop::ReviewTrees()
     int Trials=10, Came=0, Missed=0, Back=0, Stayed=0;
     FParse::Value(FCommandLine::Get(),TEXT("Trials="),Trials);
     double Took=0;
-    TArray<int32> Places;
-    for (const auto& Tree:Roots) for (int32 L:Tree.Value)
-        if (Forest.LimbAt(L,0).Length>350. && Forest.LimbAt(L,150.).Radius>8. && Safe(Forest.LimbAt(L,200.).Middle,60.)) Places.Add(L);
+    const TArray<int32> Places=StoutLimbs();
     for (int Trial=0;Part<2 && Trial<Trials && Places.Num();++Trial)
     {
         Sit(Places[int(int64(Trial)*Places.Num()/Trials)]);
@@ -831,7 +1006,20 @@ void FPrimalTroop::ReviewTrees()
     // Ten minutes up there with nothing going on.
     if (Places.Num() && Part%3==0)
     {
-        Sit(Places[Places.Num()/3]);
+        // Close to a place for a nest, or -Where= percent of the way through the list.
+        int Where=0, Pick=0;
+        const bool Told=FParse::Value(FCommandLine::Get(),TEXT("Where="),Where);
+        double Least=1.e9;
+        if (Told) Pick=Where*Places.Num()/100;
+        else for (int K=0;K<Places.Num();++K) for (const auto& Site:Forest.Nests)
+        {
+            const double Far=FVector::Dist(Forest.LimbAt(Places[K],.45*Forest.LimbAt(Places[K],0).Length).Middle,Site.Frame.GetLocation());
+            if (Far>500. && Far<Least) { Least=Far; Pick=K; }
+        }
+        Sit(Places[Pick]);
+        double Longest=0, Since[Count]={};
+        FVector Stood[Count];
+        for (int I=0;I<Count;++I) Stood[I]=At(I);
         for (auto& M:Members) for (int& V:M.Visits) V=0;
         const int Before=Members[1].Memory[2].Times[int(EEvent::Groom)]+Members[2].Memory[1].Times[int(EEvent::Groom)]+Members[1].Memory[3].Times[int(EEvent::Groom)]+Members[3].Memory[1].Times[int(EEvent::Groom)]+Members[2].Memory[3].Times[int(EEvent::Groom)];
         double Finished=0;
@@ -842,7 +1030,22 @@ void FPrimalTroop::ReviewTrees()
         {
             Host.Advance(Dt,FVector::ZeroVector,false,false);
             Look();
-            for (int I=1;I<Count;++I) { ++All; High+=InTrees(I); }
+            for (int I=1;I<Count;++I)
+            {
+                ++All;
+                High+=InTrees(I);
+                // Wants to go and doesn't get anywhere.
+                const EAct Now=Members[I].State;
+                Since[I]+=Now==EAct::Travel?Dt:0.;
+                if (FVector::Dist(At(I),Stood[I])>100. || Now==EAct::Eat || Now==EAct::Rest || Now==EAct::Groom || Now==EAct::Receive || Now==EAct::Nest) { Since[I]=0; Stood[I]=At(I); }
+                Longest=FMath::Max(Longest,Since[I]);
+                if (Now==EAct::Travel && int(Since[I]*60.+.5)==60*25)
+                {
+                    const auto& M=Members[I];
+                    UE_LOG(LogTemp,Display,TEXT("TROOP 25 s without getting on at %.0f s: %s state=%d errand=%d way=%d mode=%d age %.0f, next %.0f, stout %.0f, kind=%d leave %.0f, spot %.0f, pause %.1f hold %.1f, passing %d %.1f"),Seconds,CastList[I].Name,int(M.State),int(M.Errand),M.Way.Num(),int(P(I).Mode),M.Age,M.NextWay-Seconds,P(I).LimbUnderfoot>=0?Forest.OnLimb(P(I).LimbUnderfoot,At(I)).Radius:0.,M.Way.Num()?int(M.Way[0].Kind):-1,M.Way.Num()?M.Way[0].Leave:0.,M.Spot,M.Pause,M.Hold,M.Passing,M.PassLeft);
+                    for (int J=0;J<Count;++J) if (Perched(J)) UE_LOG(LogTemp,Display,TEXT("TROOP   %s on limb %d at %.0f of %.0f, state=%d"),J?CastList[J].Name:TEXT("You"),P(J).LimbUnderfoot,Forest.OnLimb(P(J).LimbUnderfoot,At(J)).Travel,Forest.OnLimb(P(J).LimbUnderfoot,At(J)).Length,int(Members[J].State));
+                }
+            }
         }
         for (double Done:Forest.NestDone) Finished+=Done>=Forest.NestSteps;
         const int Groomed=Members[1].Memory[2].Times[int(EEvent::Groom)]+Members[2].Memory[1].Times[int(EEvent::Groom)]+Members[1].Memory[3].Times[int(EEvent::Groom)]+Members[3].Memory[1].Times[int(EEvent::Groom)]+Members[2].Memory[3].Times[int(EEvent::Groom)]-Before;
@@ -851,9 +1054,10 @@ void FPrimalTroop::ReviewTrees()
             const auto& V=Members[I].Visits;
             UE_LOG(LogTemp,Display,TEXT("TROOP trees %s: travel=%d eat=%d rest=%d meet=%d groom=%d nest=%d"),CastList[I].Name,V[int(EAct::Travel)],V[int(EAct::Eat)],V[int(EAct::Rest)],V[int(EAct::Meet)],V[int(EAct::Groom)]+V[int(EAct::Receive)],V[int(EAct::Nest)]);
         }
-        UE_LOG(LogTemp,Display,TEXT("TROOP trees ten minutes: %.0f%% in the trees, groomings=%d nests=%.0f, hand on the coat %d of %d frames, closest %.1f, crowded %d frames"),
-            100.*High/All,Groomed,Finished,Stats.Touching,Stats.Contacts,Stats.MinRatio,Stats.CloseFrames);
-        Check(High>.8*All && Groomed>=2 && Finished>=1.,TEXT("they rest, groom and nest in the trees"));
+        UE_LOG(LogTemp,Display,TEXT("TROOP trees ten minutes: %.0f%% in the trees, groomings=%d nests=%.0f, hand on the coat %d of %d frames, closest %.1f, crowded %d frames, longest without getting on %.0f s"),
+            100.*High/All,Groomed,Finished,Stats.Touching,Stats.Contacts,Stats.MinRatio,Stats.CloseFrames,Longest);
+        Check(Longest<60.,TEXT("nobody is stuck behind another"));
+        Check(High>.8*All && Groomed>=2 && (Told || Finished>=1.),TEXT("they rest, groom and nest in the trees"));
         Check(Stats.Touching>.85*Stats.Contacts,TEXT("the grooming hand reaches the coat on a limb"));
     }
     UE_LOG(LogTemp,Display,TEXT("TROOP REVIEW failures=%d"),Failures);

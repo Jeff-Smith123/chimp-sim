@@ -43,7 +43,7 @@ static void FinishLoading()
     IStreamingManager::Get().StreamAllResources(5.f);
 }
 
-static void Picture(const FString& Name,bool ShowUI,bool AddSuffix)
+void Picture(const FString& Name,bool ShowUI,bool AddSuffix)
 {
     if (!FApp::CanEverRender()) return;
     FinishLoading();

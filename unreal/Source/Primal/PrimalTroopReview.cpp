@@ -140,7 +140,7 @@ bool FPrimalTroop::ReviewTick(float& Dt)
         if (Frame++==0) { if (TreeTest) ReviewTrees(); else Review(); }
         return true;
     }
-    StudyFrame();
+    if (Canopy!=INDEX_NONE) FilmTrees(Canopy); else StudyFrame();
     return true;
 }
 
@@ -163,6 +163,7 @@ void FPrimalTroop::Sample()
             Stats.Travel[I]+=Travel;
             Stats.Last[I]=A.Pos;
             Stats.PeakStep=FMath::Max(Stats.PeakStep,Travel);
+            if (Stats.MaxAway<=1900. && Gap(I,0)>1900.) UE_LOG(LogTemp,Display,TEXT("TROOP far away at %.0f s: %s state=%d errand=%d mode=%d way=%d, %.1f m up, player %.1f m up, home %.1f m from the player"),Seconds,CastList[I].Name,int(M.State),int(M.Errand),int(A.Mode),M.Way.Num(),.01*(A.Pos.Z-Forest.HeightAt(A.Pos)),.01*(At(0).Z-Forest.HeightAt(At(0))),.01*FVector::Dist2D(Home,At(0)));
             Stats.MaxAway=FMath::Max(Stats.MaxAway,Gap(I,0));
             if (A.Climbing()) Stats.PeakHeight[I]=FMath::Max(Stats.PeakHeight[I],A.Pos.Z-Forest.HeightAt(A.Pos));
             if (A.Mode==EPrimalMotion::Swim) ++Stats.WetFrames;
@@ -176,7 +177,7 @@ void FPrimalTroop::Sample()
             {
                 TooClose=true;
                 // Who stands on whom, and what both are doing.
-                if (Stats.CloseFrames<60)
+                if (Stats.CloseFrames<60 || Stats.CloseFrames%120==0)
                     UE_LOG(LogTemp,Display,TEXT("TROOP crowded n=%d %s state=%d peer=%d age=%.2f speed=%.0f mode=%d with %s state=%d peer=%d age=%.2f speed=%.0f mode=%d ratio=%.2f"),
                         Stats.CloseFrames,CastList[I].Name,int(Members[I].State),Members[I].Peer,Members[I].Age,A.Speed.Size2D(),int(A.Mode),
                         CastList[J].Name,int(Members[J].State),Members[J].Peer,Members[J].Age,P(J).Speed.Size2D(),int(P(J).Mode),Ratio);
@@ -200,6 +201,8 @@ void FPrimalTroop::Sample()
             Stats.ReachWorst=FMath::Max(Stats.ReachWorst,Error);
             ++Stats.Contacts;
             Stats.Touching+=Error<6.;
+            if (Error>=6. && int(Members[I].Age*60.)%40==0) UE_LOG(LogTemp,Display,TEXT("TROOP short of the coat: %.1f cm (%.1f %.1f %.1f), %s grooms %s, limb %d and %d, %.0f apart, %.0f higher, face %.0f and %.0f, along %.0f, slope %.2f, sit %.2f %.2f"),Error,(World-TouchPoint(I)).X,(World-TouchPoint(I)).Y,(World-TouchPoint(I)).Z,CastList[I].Name,CastList[Members[I].Peer].Name,
+                A.LimbUnderfoot,P(Members[I].Peer).LimbUnderfoot,FVector::Dist2D(At(I),At(Members[I].Peer)),At(I).Z-At(Members[I].Peer).Z,A.Heading,P(Members[I].Peer).Heading,A.LimbUnderfoot>=0?Forest.OnLimb(A.LimbUnderfoot,A.Pos).Along.Rotation().Yaw:0.,A.LimbUnderfoot>=0?Forest.OnLimb(A.LimbUnderfoot,A.Pos).Along.Z:0.,A.Sit,P(Members[I].Peer).Sit);
             auto Stretch=[&](int B,int C)
             {
                 return FMath::Abs((A.Pose[B].GetLocation()-A.Pose[C].GetLocation()).Size()-(A.Bind[B]-A.Bind[C]).Size());

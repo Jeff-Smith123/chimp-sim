@@ -72,6 +72,9 @@ namespace PrimalSocial
         EErrand Errand=EErrand::Follow;
         int32 Limb=INDEX_NONE;
         double Spot=0, Stay=0, Pause=0, Stuck=0, NextWay=0, Round=0;
+        int Passing=0;     // steps past this one on a stout limb, -1 is the player
+        double PassLeft=0, PassSide=1;
+        double Hold=0;    // waits for one on the trunk
         int Over=0;       // goes round the trunk above (1) or below (-1) the limb it wants
         bool Under=false; // past somebody, below the limb
         FVector Aim=FVector::ZeroVector, Aim2=FVector::ZeroVector;
@@ -135,6 +138,7 @@ private:
     TMap<int32,TArray<int32>> Roots;
     // How long the player has been up in the trees, or down on the soil.
     FVector LastStick=FVector::ZeroVector;
+    int Canopy=INDEX_NONE; // whom -TroopCanopy= films
     double PlayerUp=0, PlayerDown=0;
     void MapTrees();
     bool Perched(int I) const;
@@ -152,6 +156,10 @@ private:
     void ChooseInTrees(int I);
     void PairUp(int Giver,int Receiver);
     void ReviewTrees();
+    TArray<int32> StoutLimbs() const;
+    void SitOn(int32 Limb);
+    void FilmTrees(int Who);
+    bool OnTrunk(int I,int Tree,FVector Place) const;
     void Gesture(int I);
     void ShowFig(int I);
     FVector TouchPoint(int I) const;

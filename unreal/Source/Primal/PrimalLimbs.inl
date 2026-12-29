@@ -237,7 +237,7 @@ FVector APrimalPawn::AlongLimb(FVector Wish,double Dt)
 void APrimalPawn::KeepBalance(FVector Wish,double Dt)
 {
     const auto On=Valley->OnLimb(LimbUnderfoot,Pos);
-    const FVector Side=FVector(Pos.X-On.Middle.X,Pos.Y-On.Middle.Y,0);
+    const FVector Side=FVector(Pos.X-On.Middle.X,Pos.Y-On.Middle.Y,0)-FVector::CrossProduct(FVector::UpVector,On.Along).GetSafeNormal2D()*LimbAside;
     const FVector Back=Side*(1.-FMath::Exp(-7.*Dt));
     Pos-=Back;
     const FVector Rest=Side-Back;

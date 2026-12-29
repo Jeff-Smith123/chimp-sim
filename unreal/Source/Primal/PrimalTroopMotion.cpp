@@ -271,7 +271,7 @@ void FPrimalTroop::Gesture(int I)
     const bool Groom=M.State==EAct::Groom;
     const bool Eating=M.State==EAct::Eat;
     const bool Display=M.State==EAct::Challenge || M.State==EAct::Guard;
-    S.Sit=Still && (Groom || M.State==EAct::Receive || Eating || (M.State==EAct::Rest && Perched(I) && M.Age>.6));
+    S.Sit=Still && (Groom || M.State==EAct::Receive || Eating || (Perched(I) && ((M.State==EAct::Rest && M.Age>.6) || (M.State==EAct::Watch && M.Age>1.6))));
     S.Stand=Still && Display && !Perched(I);
     const bool Looking=Still && M.Peer>=0 && M.State!=EAct::Receive;
     const double Look=Looking?FMath::Clamp(FMath::DegreesToRadians(

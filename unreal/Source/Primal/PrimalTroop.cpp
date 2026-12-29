@@ -93,7 +93,7 @@ TSharedPtr<FPrimalTroop> FPrimalTroop::Start(APrimalPawn& Player)
     T->Testing=T->TreeTest || FParse::Param(Args,TEXT("TroopReview"));
     T->Keys=FParse::Param(Args,TEXT("TroopInput"));
     T->Reel=FParse::Param(Args,TEXT("TroopReel"));
-    T->Study=T->Reel || FParse::Param(Args,TEXT("TroopStudy"));
+    T->Study=T->Reel || FParse::Value(Args,TEXT("TroopCanopy="),T->Canopy) || FParse::Param(Args,TEXT("TroopStudy"));
     T->Timed=Bench;
     T->Solo=Alone;
     int Seed;
@@ -209,6 +209,7 @@ void FPrimalTroop::Place()
         A.Yaw=0;
         A.Speed=A.Outward=FVector::ZeroVector;
         A.LeaveNest();
+        A.LimbAside=0;
         A.Tree=A.LimbUnderfoot=A.LeftLimb=A.LimbGoal=A.OnwardLimb=A.LeapFrom=A.LeapGoal=A.CatchGoal=A.LetGoOf=INDEX_NONE;
         A.Leaping=A.CarryOut=A.OnwardLeap=A.NestPress=false;
         A.Lift=A.HaulLeft=A.HangTurn=A.FlingLeft=A.HangBlend=A.StepUp=A.Cooldown=0;

@@ -255,6 +255,9 @@ private:
     // INDEX_NONE for the player, whose stick decides.
     static constexpr int32 NoLimb=-2;
     int32 LimbGoal=INDEX_NONE;
+    // How far beside the top of the limb it keeps, cm. The troop steps aside for
+    // each other with it. Always 0 for the player.
+    double LimbAside=0;
     int32 LimbUnderfoot=INDEX_NONE, LeftLimb=INDEX_NONE, LeapFrom=INDEX_NONE, LeapGoal=INDEX_NONE;
     // Aimed leaps, see PrimalLeap.inl.
     struct FLeapGoal

@@ -283,7 +283,8 @@ void FPrimalTroop::SocialStep(int I)
             W.Goal=FVector(On.Middle.X,On.Middle.Y,On.Top);
         }
         const double Error=(W.Goal-At(Walker)).Size2D();
-        const bool Facing=FMath::Abs(FMath::FindDeltaAngleDegrees(P(Walker).Heading,M.Face))<15.;
+        const bool Facing=FMath::Abs(FMath::FindDeltaAngleDegrees(P(Walker).Heading,M.Face))<15.
+            && (!Aloft || FMath::Abs(FMath::FindDeltaAngleDegrees(P(R).Heading,M.Face))<15.);
         if (Error<13. && Facing && P(Walker).Speed.Size2D()<14. && FMath::Abs(At(I).Z-At(J).Z)<29.)
         {
             const double Side=M.Side;
@@ -359,7 +360,7 @@ void FPrimalTroop::Choose(int I)
         return;
     }
     // They feed and rest up there on their own as well.
-    if (Random.FRand()<(M.Hunger>.67?.45:.16) && SetOff(I,EErrand::Feed))
+    if (Random.FRand()<(M.Hunger>.67?.30:.08) && SetOff(I,EErrand::Feed))
     {
         M.Stay=Seconds+Random.FRandRange(35.f,80.f);
         return;
