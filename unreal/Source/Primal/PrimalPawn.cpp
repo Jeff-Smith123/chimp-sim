@@ -562,6 +562,8 @@ bool APrimalPawn::SelectChimp(int Choice)
     return true;
 }
 
+static void LeaveHairOutOfRays(USkeletalMesh* Mesh);
+
 void APrimalPawn::FindLight()
 {
     const FString Path=FullMesh->GetPackage()->GetName()+TEXT("_light");
