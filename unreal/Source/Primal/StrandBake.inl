@@ -16,8 +16,8 @@ USkeletalMesh* Follicles(const FString& Variant)
     const TArray<FVector3f> Bind=ReadBones(R,Data);
     R.Int();
     auto& Slot=Data.Materials.AddDefaulted_GetRef();
+    // No material: this skin is never drawn, and the fur isn't made for morphs.
     Slot.MaterialImportName=R.Label();
-    Slot.Material=Full->GetMaterials()[0].MaterialInterface;
     const auto Pos=R.Read<float>(), Norm=R.Read<float>();
     const auto Joints=R.Read<int32>();
     const auto Weight=R.Read<float>();
@@ -131,22 +131,26 @@ UMaterial* StrandMaterial()
         P->DefaultValue=Value;
         return P;
     };
-    // The dye comes with the hairs. See tools/chimp_strands.py.
+    // The dye comes with the hairs. See tools/chimp_strands.py. The engine packs
+    // its square root (GroomBuilder.cpp) and hands that out as it is.
     auto* Dye=Node<UMaterialExpressionCustom>(M,-360,0);
     Dye->Description=TEXT("Dye of each hair");
     Dye->OutputType=CMOT_Float3;
-    Dye->Code=TEXT("return Strand*Tint;");
-    Dye->Inputs.SetNum(2);
+    Dye->Code=TEXT("float3 dye=Strand*Strand, dark=min(dye,float3(.0188,.0162,.0149)); return (dark+(dye-dark)*Grey)*Tint;");
+    Dye->Inputs.SetNum(3);
     Dye->Inputs[0].InputName=TEXT("Strand");
     constexpr int BaseColor=7;
     Dye->Inputs[0].Input.Connect(BaseColor,Node<UMaterialExpressionHairAttributes>(M,-700,-200));
     Dye->Inputs[1].InputName=TEXT("Tint");
-    Dye->Inputs[1].Input.Connect(0,Knob(TEXT("Tint"),1.f,0));
+    Dye->Inputs[1].Input.Connect(0,Knob(TEXT("Tint"),.75f,0));
+    Dye->Inputs[2].InputName=TEXT("Grey");
+    Dye->Inputs[2].Input.Connect(0,Knob(TEXT("Grey"),.3f,-110));
     D->BaseColor.Connect(0,Dye);
-    D->Roughness.Connect(0,Knob(TEXT("Rough"),.45f,130));
-    D->Specular.Connect(0,Knob(TEXT("Shine"),.3f,260));
-    // For hair this pin is the light that shines through from behind.
-    D->ClearCoat.Connect(0,Knob(TEXT("Through"),.5f,390));
+    D->Roughness.Connect(0,Knob(TEXT("Rough"),.6f,130));
+    D->Specular.Connect(0,Knob(TEXT("Shine"),.1f,260));
+    // For hair this pin is the light that shines through from behind. It made
+    // cheeks and beard white.
+    D->ClearCoat.Connect(0,Knob(TEXT("Through"),0.f,390));
     M->PostEditChange();
     Save(M);
     return M;
