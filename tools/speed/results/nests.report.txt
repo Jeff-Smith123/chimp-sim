@@ -1,0 +1,23 @@
+Commit da5b678 (the play version d0e37e1 plus trials), 2026-12-29, 1920x1080, High, -WithTroop, 5 rounds
+no_litter hides litter, duff and shoot. no_nests hides all untouched nests.
+nests_together draws the untouched nests of each kind as instances of one component.
+four_finished has the four nests nearest to the start finished.
+Even hiding the nests saves nothing, and hiding the litter 0.3 ms at most, so batches,
+packed twig textures and Nanite litter were dropped. The code for the trials is in da5b678.
+No nest was in view in the pictures, so the look of the batches was never compared.
+
+Place 0: 54.8 fps, frame 18.24 ms (drifts by 0.19), GPU 16.55, game 2.87, render 18.22
+  no_litter                GPU saves +0.25 +-0.04 ms   frame saves +0.29 +-0.04 ms
+  no_nests                 GPU saves +0.05 +-0.08 ms   frame saves +0.03 +-0.08 ms
+  nests_together           GPU saves +0.03 +-0.04 ms   frame saves +0.05 +-0.07 ms
+  four_finished            GPU saves -0.20 +-0.06 ms   frame saves -0.26 +-0.07 ms
+Place 1: 52.1 fps, frame 19.18 ms (drifts by 0.46), GPU 17.52, game 2.89, render 19.16
+  no_litter                GPU saves +0.13 +-0.03 ms   frame saves +0.16 +-0.08 ms
+  nests_together           GPU saves +0.01 +-0.06 ms   frame saves +0.00 +-0.10 ms
+  no_nests                 GPU saves -0.02 +-0.08 ms   frame saves -0.04 +-0.07 ms
+  four_finished            GPU saves -0.18 +-0.10 ms   frame saves -0.23 +-0.10 ms
+Place 2: 56.7 fps, frame 17.63 ms (drifts by 1.48), GPU 15.91, game 3.05, render 17.61
+  no_litter                GPU saves +0.12 +-0.20 ms   frame saves +0.06 +-0.25 ms
+  nests_together           GPU saves +0.03 +-0.21 ms   frame saves +0.09 +-0.23 ms
+  four_finished            GPU saves -0.03 +-0.17 ms   frame saves -0.10 +-0.26 ms
+  no_nests                 GPU saves -0.05 +-0.54 ms   frame saves +0.09 +-0.49 ms

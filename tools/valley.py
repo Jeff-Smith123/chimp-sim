@@ -1,13 +1,15 @@
 """Build instanced valley geometry from the playable height grid and Poly Haven maps."""
 from pathlib import Path
 if __package__:
-    from . import canopy, river_grove, kibale
+    from . import boughs, canopy, nests, river_grove, kibale
 else:
-    import canopy, river_grove, kibale
+    import boughs, canopy, nests, river_grove, kibale
+    import trees as scanned, found
 import struct, zlib, io, json
 import numpy as np
 import cv2
 from scipy.ndimage import distance_transform_edt,gaussian_filter
+from scipy.interpolate import PchipInterpolator,make_interp_spline
 from scipy.spatial import cKDTree
 root=Path(__file__).resolve().parents[1]
 src=root/'assets/forest'
@@ -30,6 +32,12 @@ for _ in range(read()):
     for j in range(read()):block()
 flight=block()
 assert not stream.read()
+# The archive has a trunk every five metres. Keep those that make an open
+# canopy, and always the two at the starting bank that the checks climb.
+every_tree=trees
+kept,giant=boughs.thin(every_tree,spawn[[0,2]],(1616,1617))
+trees=every_tree[kept]
+kibale.fig=int(np.searchsorted(kept,1616))
 rng=np.random.default_rng(seed)
 
 # Assemble the foliage masks into one mipmapped atlas. Precompose thousands
@@ -76,7 +84,6 @@ def atlas():
                 main=1+stats[1:,cv2.CC_STAT_AREA].argmax()
                 tile[labels!=main,3]=0
             tiles.append(tile)
-    canopy.sprays(tiles,out)
     for j in range(2):
         img=np.zeros((768,768,4),np.uint8)
         def spray(start,end,width,level):
@@ -145,6 +152,52 @@ def sample_triangles(grid,x,z):
 def floor_at(x,z):
     return sample_triangles(height,x,z)
 
+def surface_at(x,z):
+    """The rendered ground. Differs from floor_at only in the study plot."""
+    return floor_at(x,z)+kibale.relief(x,z)
+
+def plot_ground(p,n,c,f,shades,near):
+    """Replace the 1.5 m triangles of the study plot by modelled soil.
+
+    Every fine vertex starts on the coarse triangle it replaces and moves by
+    kibale.relief, which is zero along the outer border. The tile holding the
+    middle of the plot takes all of it. The old vertices stay in place for
+    the collision record.
+    """
+    lo=np.ceil(kibale.origin/1.5-1e-6)*1.5
+    hi=np.floor((kibale.origin+kibale.extent)/1.5+1e-6)*1.5
+    xz=p[:,[0,2]]
+    centre=xz[f].mean(1)
+    # Also drops the seam strips of tile_edges that cross the plot.
+    f=f[~np.all((centre>lo)&(centre<hi),axis=1)]
+    if not np.all((xz.min(0)<=(lo+hi)/2)&(xz.max(0)>(lo+hi)/2)): return p,n,c,f
+    count=36
+    nx,nz=np.rint((hi-lo)/1.5*count).astype(int)+1
+    x,z=np.meshgrid(np.linspace(lo[0],hi[0],nx),np.linspace(lo[1],hi[1],nz))
+    e=.021
+    rise=kibale.relief(x,z)
+    soft=np.stack([sample_triangles(shades[k],x,z) for k in range(5)],-1)
+    slope=np.stack([kibale.relief(x-e,z)-kibale.relief(x+e,z),np.zeros_like(x),
+                    kibale.relief(x,z-e)-kibale.relief(x,z+e)],-1)/(2*e)
+    normal=unit(soft[:,:,:3]+slope)
+    d,idx=near.query(np.stack([x.ravel(),z.ravel()],1))
+    ao=np.clip(.43+(d-trees[idx,3])*.24,.4,1.).reshape(x.shape)
+    # Hollows see less sky.
+    ao=np.clip(ao*(1.+9.*np.minimum(rise,0.)),0.,1.)
+    tint=np.stack([soft[:,:,3],soft[:,:,4],ao,np.ones_like(ao)],-1)
+    fine=np.stack([x,floor_at(x,z)+rise,z],-1)
+    a=(np.arange(nz-1)[:,None]*nx+np.arange(nx-1)).ravel()
+    cells=np.vstack([np.stack([a,a+1,a+nx],1),np.stack([a+1,a+nx+1,a+nx],1)])
+    # A strip below the border hides any gap after simplification.
+    ring=np.r_[np.arange(nx),np.arange(1,nz)*nx+nx-1,(nz-1)*nx+np.arange(nx-2,-1,-1),np.arange(nz-2,0,-1)*nx]
+    low=np.arange(len(ring))+nx*nz
+    b,g=np.roll(ring,-1),np.roll(low,-1)
+    skirt=np.vstack([np.stack([ring,b,low],1),np.stack([b,g,low],1)])
+    flat=lambda v:v.reshape(-1,v.shape[-1])
+    base=len(p)
+    return (np.vstack([p,flat(fine),flat(fine)[ring]-[0,.135,0]]),np.vstack([n,flat(normal),flat(normal)[ring]]),
+            np.vstack([c,flat(tint),flat(tint)[ring]]),np.vstack([f,cells+base,skirt+base]))
+
 def tile_edges(p,n,c,f):
     """Seal the gaps between independently simplified 48 m tiles.
 
@@ -166,6 +219,26 @@ def tile_edges(p,n,c,f):
     idx=edges.ravel()
     return (np.vstack([p,p[idx]-[0,.135,0]]),np.vstack([n,n[idx]]),
             np.vstack([c,c[idx]]),np.vstack([f,lip]))
+def limb_curve(p,radii,rows):
+    """Turn a few authored control points into a grown, slightly uneven stem.
+    Both ends stay where they were, so roots remain attached and buried."""
+    at=np.r_[0,np.linalg.norm(np.diff(p,axis=0),axis=1).cumsum()]
+    at/=at[-1]
+    # Extra rows at both ends round off the cut, so no open tube is visible.
+    cap=np.array([0.,.005,.014])
+    t=np.r_[cap,np.linspace(.03,.97,rows-6),1.-cap[::-1]]
+    path=make_interp_spline(at,p,k=min(3,len(p)-1))(t)
+    r=PchipInterpolator(at,radii)(t)
+    phase=np.dot(p[0]+p[-1],[7.1,3.7,5.3])
+    along=unit(np.gradient(path,t,axis=0))
+    side=unit(np.cross(along,np.eye(3)[np.argmin(abs(along[rows//2]))]))
+    fade=np.sin(np.pi*t)
+    path+=(fade*r*(.31*np.sin(9.4*t+phase)+.14*np.sin(21.*t+2*phase)))[:,None]*side
+    path+=(fade*r*.24*np.sin(12.7*t+1.7*phase))[:,None]*np.cross(along,side)
+    r[[0,1,2]]*=[.06,.62,.90]
+    r[[-1,-2,-3]]*=[.06,.62,.90]
+    r=r*(1.+fade*(.075*np.sin(16.*t+phase)+.045*np.sin(37.*t+phase*.6)))
+    return path,r
 class Model:
     def __init__(self):
         self.p=[];self.n=[];self.color=[];self.uv=[];self.f=[]
@@ -176,11 +249,11 @@ class Model:
         self.n.extend(n.reshape(-1,3))
         self.uv.extend(uv.reshape(-1,2))
         self.color.extend(np.broadcast_to(c,(rows,cols,4)).reshape(-1,4))
-        for a in range(i,i+(rows-1)*cols,cols):
-            for b in range(a,a+cols-1):
-                self.f.extend([[b,b+cols,b+1],[b+1,b+cols,b+cols+1]])
-    def tube(self,path,radii,sides=7,col=.75,groove=0):
+        b=(i+np.arange(rows-1)[:,None]*cols+np.arange(cols-1)).ravel()
+        self.f.extend(np.stack([b,b+cols,b+1,b+1,b+cols,b+cols+1],1).reshape(-1,3).tolist())
+    def tube(self,path,radii,sides=7,col=.75,groove=0,smooth=0):
         p=np.array(path)
+        if smooth:p,radii=limb_curve(p,np.array(radii),smooth)
         d=unit(np.gradient(p,axis=0))
         s=unit(np.cross(d[0],np.eye(3)[np.argmin(abs(d[0]))]))
         rot=[]
@@ -192,7 +265,13 @@ class Model:
         length=np.r_[0,np.linalg.norm(np.diff(p,axis=0),axis=1).cumsum()]
         r=np.array(radii)[:,None]*(1+groove*(.44*np.cos(3*theta)+.56*np.cos(7*theta)))
         pts=p[:,None,:]+n*r[:,:,None]
-        uv=np.stack(np.meshgrid(theta/tau*max(1,round(np.mean(radii)*3)), -length/2.4),2)
+        repeat,along=max(1,round(np.mean(radii)*3)),1/2.4
+        if smooth:
+            # Match the bark scale along the stem to the scale around it.
+            girth=tau*max(.08,np.mean(radii))
+            repeat=max(1,round(girth/.8))
+            along=repeat/girth
+        uv=np.stack(np.meshgrid(theta/tau*repeat, -length*along),2)
         c=np.array([col,col,col,1.])*np.clip((p[:,1]+.45)*.53,.40,1.)[:,None,None]
         self.grid(pts,n,uv,c)
     def frond(self,p,vec,width,bow,tile,segments=3,tint=1.,roll=0.,sway=1.):
@@ -223,15 +302,6 @@ class Model:
 
 def understory(kind):
     m=Model()
-    if kind=='shrub':
-        for i in range(7):
-            v=rad(i*2.4)*rand(.19,.73)+up*rand(.52,1.35)
-            m.frond(-up*.04,v,.095,.045,14,2,.69,rand(-1.1,1.1))
-            for j in range(6):
-                p=v*(.37+j*.115)
-                m.frond(p,rad(i*2.4+(-1)**j*rand(.4,1.81))*.29+up*rand(-.11,.16),.15,.065,
-                        int(rng.choice([6,7,12,13])),2,rand(.54,1),rand(-.83,.83))
-        return m
     count={'fern':13,'herb':12,'tuft':5,'grass':8,'litter':11}[kind]
     for i in range(count):
         a=2.4*i+rand(-.35,.35)
@@ -249,52 +319,107 @@ def understory(kind):
             m.frond(v*rand(0,.46)+up*.014,rad(a*6)*rand(.085,.24)+up*.009,.08,.018,6+i%2,2,.8,.1,0.)
     return m
 
-def rosette(variant,local):
-    """Broad, pleated leaves on arched stems, with different ages per fan."""
-    m=Model()
-    r=local.uniform
-    count=[8,11,7][variant]
-    for i in range(count):
-        age=1-i/count
-        angle=i*2.4+r(-.34,.34)
-        v=rad(angle)
-        side=rad(angle+np.pi/2)
-        size=r(.82,1.13)
-        reach=(.23+.61*age)*size
-        rise=(.88-.63*age)*size
-        drop=r(.15,.37)*age+.09
-        width=r(.145,.31)*size*[1.12,.79,1.05][variant]
-        curl=r(-.39,.39)
-        twist=r(-.95,.95)
-        tile=int(local.choice([[6,7],[4,5],[6,12,7]][variant]))
-        # A narrow petiole, followed by a visibly folded blade. Keep
-        # the tip drooping independently of the angle at the base.
-        u=np.linspace(0,1,7)[:,None]
-        t=u*.75+.25
-        def centre(t):
-            return v*(reach*t**1.5)+up*(rise*t+drop*4*t*(1-t)-.049)+side*(t*t*curl*.33)
-        spine=centre(t)
-        a=twist*u+curl
-        roll=side*np.cos(a)+up*np.sin(a)
-        lateral=np.array([-.5,-.245,0.,.245,.5])[None,:,None]
-        offset=width*lateral
-        points=spine[:,None]+roll[:,None]*offset
-        points+=up*width*(abs(lateral)*(.33-.22*u[:,None])+
-                         lateral**2*.19*np.sin(17*u[:,None]+7*lateral+angle))
-        normal=unit(np.cross(np.gradient(points,axis=1),np.gradient(points,axis=0)))
-        if normal[3,2,1]<0:normal=-normal
-        uv=np.stack(np.meshgrid(.50+.976*lateral.ravel(),.986-.972*u[:,0]),2)
-        shade=np.array([r(.46,.78),r(.65,.94),r(.56,.84)])
-        if variant==2 and i==0: shade=np.array([.97,.39,.20])
-        c=np.empty((len(t),1,4))
-        c[:,0,:3]=shade*(.45+.54*u)
-        c[:,0,3]=t[:,0]**1.5
-        m.grid(points,unit(normal+up*.22),(uv+[tile%4,tile//4])/4,c)
-        stem=centre(np.linspace(0,.28,3)[:,None])
-        stem_pts=stem[:,None]+side*np.array([-.008,.008])[None,:,None]
-        stem_uv=np.stack(np.meshgrid([.464,.53],[.62,.54,.46]),2)
-        m.grid(stem_pts,np.broadcast_to(unit(up-v),stem_pts.shape),(stem_uv+[2,1])/4,[.5,.45,.19,.04])
-    return m
+def ground_line(models):
+    """Points where trunks and their roots meet the soil, and which way is out.
+
+    Buttresses reach several metres from the middle of a trunk, so its radius
+    says little about where its foot is. Returns some points per metre of the
+    real outline.
+    """
+    gen=np.random.default_rng(seed+6143)
+    found=[]
+    for kind,mesh,rows in models:
+        if kind not in ('trunk','root'): continue
+        p,f=np.array(mesh.p),np.array(mesh.f)
+        low=f[(p[f][:,:,1].min(1)<1.1)&(p[f][:,:,1].max(1)>-1.1)]
+        used,low=np.unique(low,return_inverse=True)
+        p,low=p[used],low.reshape(-1,3)
+        for part in np.array_split(rows,int(np.ceil(len(rows)*len(p)/4e5))):
+            m=part.reshape(-1,4,4)
+            w=np.einsum('rij,pj->rpi',m[:,:3,:3],p)+m[:,None,:3,3]
+            over=w[:,:,1]-surface_at(w[:,:,0].ravel(),w[:,:,2].ravel()).reshape(w.shape[:2])
+            tri,height=w[:,low],over[:,low]
+            cuts=(height>0).any(2)&(height<0).any(2)
+            tri,height=tri[cuts],height[cuts]
+            # The one corner that is alone on its side of the ground.
+            up=height>0
+            alone=np.where(up.sum(1)==1,up.argmax(1),(~up).argmax(1))
+            n=np.arange(len(tri))
+            ends=[]
+            for other in (1,2):
+                k=(alone+other)%3
+                t=height[n,alone]/(height[n,alone]-height[n,k])
+                ends.append(tri[n,alone]+t[:,None]*(tri[n,k]-tri[n,alone]))
+            length=np.linalg.norm(ends[1]-ends[0],axis=1)
+            pick=gen.random(len(n))<length*2.5
+            out=np.cross(tri[:,1]-tri[:,0],tri[:,2]-tri[:,0])[:,[0,2]]
+            out/=np.maximum(np.linalg.norm(out,axis=1),1e-9)[:,None]
+            at=ends[0]+(ends[1]-ends[0])*gen.random((len(n),1))
+            found.append(np.c_[at[:,[0,2]],out][pick])
+    return np.vstack(found)
+
+def settle(models,add,trees,water):
+    """Dead leaves around every plant and trunk that is left, and a few loose
+    ones on the open floor. M_ForestFloor paints most of the leaves there."""
+    gen=np.random.default_rng(seed+6137)
+    spots=[[],[],[]]
+    spread={'nettle_plant':0,'fern_02':1,'calathea_orbifolia_01_leaves':1,'anthurium_botany_01_leaves':1,
+            'periwinkle_plant':2,'shrub_01_leaves':2,'ms_leather':1,'ms_silver':1,'ms_taro':1,'ms_ginger':1,'ms_palm':2,
+            'tree_small_02_trunk':1,'island_tree_01_trunk':2,'jacaranda_tree_trunk':2}
+    for kind,_,rows in models:
+        if kind in spread: spots[spread[kind]].append(rows[:,[3,11]])
+    # The wind leaves some along the foot of the trunks and roots as well.
+    foot=ground_line(models)
+    spots[1].append(foot[:,:2]+foot[:,2:]*gen.uniform(.02,.26,(len(foot),1)))
+    x,z=gen.uniform(-187,187,(2,42000))
+    thick=np.sin(.83*x+1.9*np.sin(.61*z))+np.sin(.97*z-.44*x+1.1*np.sin(.37*x))
+    plot=(np.abs(x-kibale.origin[0]-kibale.extent/2)<kibale.extent/2)&(np.abs(z-kibale.origin[1]-kibale.extent/2)<kibale.extent/2)
+    spots.append([np.stack([x,z],1)[~plot&(gen.random(len(x))<.62+.26*thick)]])
+    for (count,reach,variants),found in zip([(30,.20,2),(54,.36,2),(84,.55,2),(26,.50,3)],spots):
+        x,z=np.vstack(found).T
+        y=surface_at(x,z)
+        i,j=np.clip((np.array([x,z])/1.5+128).astype(int),0,255)
+        dry=(y>water[j,i]+.03)&(np.abs(x)<190.)&(np.abs(z)<190.)
+        x,y,z=x[dry],y[dry],z[dry]
+        for part in np.array_split(gen.permutation(len(x)),variants):
+            size=gen.uniform(.82,1.2,len(part))
+            add('duff',drift(gen,count,reach,variants==2),x[part],y[part],z[part],gen.uniform(0,tau,len(part)),size,size,size,.07)
+
+def lay_leaves(models):
+    """Fit every patch of loose leaves to the ground under all of it.
+
+    A patch that took its slope from one 1.5 m triangle hung in the air past
+    the next edge. Fit a plane to the rim instead. Where the ground bends too
+    much for one plane, make the patch smaller, and leave it out in a fold.
+    """
+    turn=np.arange(8)*tau/8
+    ring=np.stack([np.cos(turn),np.sin(turn)],1)
+    for index,(kind,mesh,rows) in enumerate(models):
+        if kind not in ('litter','duff'): continue
+        rows=rows.copy()
+        p=np.vstack(mesh.p) if isinstance(mesh.p,list) else mesh.p
+        radius=np.percentile(np.hypot(p[:,0],p[:,2]),90)
+        x,y,z=rows[:,3],rows[:,7],rows[:,11]
+        # Leaves on logs, roots and stones keep the support they were given.
+        ground=np.abs(y-surface_at(x,z))<.04
+        size=np.linalg.norm(rows[:,[0,4,8]],axis=1)
+        reach=radius*size[:,None]
+        rim=surface_at((x[:,None]+ring[:,0]*reach).ravel(),(z[:,None]+ring[:,1]*reach).ravel()).reshape(-1,8)
+        dx=(rim*ring[:,0]).mean(1)*2/reach[:,0]
+        dz=(rim*ring[:,1]).mean(1)*2/reach[:,0]
+        middle=surface_at(x,z)
+        height=(rim.mean(1)+middle)/2
+        bend=np.maximum(np.abs(rim-height[:,None]-reach*(dx[:,None]*ring[:,0]+dz[:,None]*ring[:,1])).max(1),np.abs(middle-height))
+        shrink=np.clip(.022/np.maximum(bend,1e-6),0,1)
+        normal=unit(np.stack([-dx,np.ones(len(x)),-dz],1))
+        forward=rows[:,[2,6,10]]
+        axis=unit(np.cross(normal,forward))
+        new=rows.copy()
+        for column,vector in ((0,axis),(1,normal),(2,np.cross(axis,normal))):
+            new[:,[column,column+4,column+8]]=vector*(np.linalg.norm(rows[:,[column,column+4,column+8]],axis=1)*shrink)[:,None]
+        new[:,7]=middle+(height-middle)*shrink
+        rows[ground]=new[ground]
+        models[index]=(kind,mesh,rows[~ground|(shrink>.5)])
 
 def leaf_fall(local,count,radius):
     """Curled fallen leaves. Small clumps follow the local terrain plane."""
@@ -305,7 +430,7 @@ def leaf_fall(local,count,radius):
         start=rad(r(0,tau))*radius*np.sqrt(r())
         t=np.linspace(-.5,.5,4)[:,None,None]
         w=np.array([-.5,0.,.5])[None,:,None]
-        size=r(.093,.255)
+        size=r(.075,.185)
         tile=int(local.choice([4,5,6,7,8,12,13]))
         p=start+size*(t*rad(angle)+w*r(.34,.66)*rad(angle+np.pi/2))
         p+=up*size*(t*t*r(-.10,.32)+w*w*r(.07,.27)+t*w*r(-.21,.21))
@@ -313,8 +438,40 @@ def leaf_fall(local,count,radius):
         n=unit(np.cross(np.gradient(p,axis=0),np.gradient(p,axis=1)))
         uv=np.stack(np.meshgrid(.5+.976*w.ravel(),.50-.976*t.ravel()),2)
         value=r(.39,.99)
-        tint=value*np.array([.94,r(.36,.82),r(.17,.54)])
+        tint=value*np.array([.94,r(.62,.95),r(.42,.80)])
         m.grid(p,n,(uv+[tile%4,tile//4])/4,np.r_[tint,0.])
+    return m
+
+def drift(local,count,reach,stem=True):
+    """Small dead leaves caught around the foot of a plant or a trunk.
+
+    They lie thickest at the stem, where some lean on it, and hide the line
+    where it enters the soil. The innermost are the darkest: little light
+    gets under the plant above them. Without a stem they lie loose and flat.
+    """
+    m=Model()
+    r=local.uniform
+    for i in range(count):
+        out=reach*(r() if stem else np.sqrt(r()))
+        size=r(.040,.105)
+        angle,bearing=r(0,tau),r(0,tau)
+        close=np.exp(-(out/.085)**2) if stem else 0.
+        t=np.linspace(-.5,.5,3)[:,None,None]
+        w=np.array([-.5,0.,.5])[None,:,None]
+        # Tip a leaf up against the stem, or lay it nearly flat further out.
+        rise=r(.35,1.15)*close+r(-.16,.16)
+        along=-rad(bearing)*np.cos(rise)+up*np.sin(rise) if close>.3 else rad(angle)*np.cos(rise)+up*np.sin(rise)
+        across=unit(np.cross(along,up))*np.cos(r(-.3,.3))
+        p=rad(bearing)*out+size*(t*along+w*r(.42,.74)*across)
+        p=p+up*size*(t*t*r(-.05,.5)+w*w*r(.05,.45)+t*w*r(-.25,.25))
+        p[:,:,1]+=r(.001,.010)+.022*close*r()-p[:,:,1].min()
+        n=unit(np.cross(np.gradient(p,axis=0),np.gradient(p,axis=1)))
+        n=np.where(n[:,:,1:2]<0,-n,n)
+        tile=int(local.choice([4,5,6,7,8,12,13]))
+        uv=np.stack(np.meshgrid(.5+.976*w.ravel(),.50-.976*t.ravel()),2)
+        hue=np.array([[1.,.98,.86],[.88,.80,.72],[.84,.92,1.],[.95,1.18,.72]])[local.choice(4,p=[.34,.36,.22,.08])]
+        shade=.34+.66*np.clip(out/.24,0,1) if stem else .92
+        m.grid(p,n,(uv+[tile%4,tile//4])/4,np.r_[r(.34,.92)*shade*hue,0.])
     return m
 
 def scan(asset):
@@ -372,21 +529,7 @@ def scan(asset):
             m.color[:,3]=age**1.45*min(1.,m.p[:,1].max()*3.8)
         yield m
 
-def rock():
-    m=Model()
-    a=np.linspace(0,tau,12)
-    b=np.linspace(-1.42,1.42,7)
-    u,v=np.meshgrid(a,b)
-    n=np.stack([np.sin(u)*np.cos(v),np.sin(v),np.cos(u)*np.cos(v)],2)
-    pts=n*rand(.78,1.18,n.shape[:2])[:,:,None]*[1,.64,.76]
-    pts[0]=[0,-.64,0]
-    pts[-1]=[0,.64,0]
-    pts[:, -1]=pts[:,0]
-    shade=np.clip(.44+n[:,:,1]*.47,.21,.89)
-    m.grid(pts,n,np.stack([u*.55,v*.51],2),shade[:,:,None]*[.89,.98,.91,1])
-    return m
-
-def riverbank(add,segments,kd):
+def riverbank(add,colony,segments,kd):
     """Build shoreline outcrops, nurse logs and accumulated leaf litter.
 
     Work from the actual intersections of water and terrain. Parent boulders
@@ -436,14 +579,12 @@ def riverbank(add,segments,kd):
         x,z,a,s=np.array(layout).T
         add(kind,next(scan(kind)),x,floor_at(x,z)-.037*s,z,a,s,s,s,.47)
     # Moisture and shelter under the boulders favour broad-leaved plants.
-    for variant in range(3):
-        x,_,z=np.repeat(parent,3,axis=0).T
-        x=x+gen.normal(0,.79,len(x))
-        z=z+gen.normal(0,.79,len(z))
-        keep=dry(x,z)&clear(x,z)
-        x,z=x[keep],z[keep]
-        s=r(.32,1.29,len(x))
-        add('herb',rosette(variant,gen),x,floor_at(x,z),z,r(0,tau,len(x)),s,s,s)
+    x,_,z=np.repeat(parent,5,axis=0).T
+    x=x+gen.normal(0,.79,len(x))
+    z=z+gen.normal(0,.79,len(z))
+    keep=dry(x,z)&clear(x,z)
+    x,z=x[keep],z[keep]
+    colony('herb',x,z,floor_at(x,z),r(.32,1.29,len(x)))
     # Fallen material follows tree density. Higher resolution only in the
     # home grove, where players are within arm's length of the ground.
     for count,radius in [(5,.23),(3,.14),(7,.32)]:
@@ -453,12 +594,6 @@ def riverbank(add,segments,kd):
         x,z=x[keep],z[keep]
         s=r(.61,1.21,len(x))
         add('litter',leaf_fall(gen,count,radius),x,floor_at(x,z),z,r(0,tau,len(x)),s,s,s,.06)
-
-def log():
-    m=Model()
-    m.tube([[-1.7,-.05,0],[-.45,.025,.14],[.92,0,.07],[1.55,-.11,0],[1.62,-.13,0]],[.013,.16,.235,.22,.004],10,.8,.15)
-    m.tube([[-.4,.015,.14],[-.64,.15,.41],[-1.1,.12,.57]],[.095,.058,.018],6,.62)
-    return m
 
 def build():
     atlas()
@@ -483,12 +618,13 @@ def build():
     norm=unit(np.stack([-dx,np.ones_like(dx),-dz],2))
     bank=distance_transform_edt(np.pad(water< -100,((0,1),(0,1)),mode='edge'))
     kd=cKDTree(trees[:,[0,2]])
+    shades=np.stack([*norm.transpose(2,0,1),np.clip(1.-bank*.63,0,1),np.clip((.92-norm[:,:,1])*3,0,1)])
     for p,_,_,f in ground:
         x,z=np.rint(p[:,[0,2]]/1.5+128).astype(int).T
         d,idx=kd.query(p[:,[0,2]])
         ao=np.clip(.43+(d-trees[idx,3])*.24,.4,1.)
         colors=np.stack([np.clip(1.-bank[z,x]*.63,0,1),np.clip((.92-norm[z,x,1])*3,0,1),ao,np.ones_like(d)],1)
-        p,n,colors,f=tile_edges(p,norm[z,x],colors,f)
+        p,n,colors,f=plot_ground(*tile_edges(p,norm[z,x],colors,f),shades,kd)
         array(p);array(n);array(colors);array(f,'<i4')
     # Consolidate coincident river corners and smooth their lighting across
     # cells while keeping the water levels used by the swimmer unchanged.
@@ -545,17 +681,71 @@ def build():
             models[-1]=(kind,mesh,np.vstack((models[-1][2],rows)))
         else:
             models.append((kind,mesh,rows))
+    scanned.textures(out)
+    grove=scanned.Grove(Model)
+    for asset in ('fern_02','rock_moss_set_02','dead_tree_trunk_02'): grove.meshes[asset,'scan']=list(scan(asset))
+    plant_rng=np.random.default_rng(seed+4409)
+    card_rng=np.random.default_rng(seed+5081)
+    def lit(kind,x,z):
+        """Grass and thin shoots need light. They grow along the river and in
+        gaps between the crowns. On the dark forest floor most of them stand
+        by a trunk, where the soil is deep."""
+        i,j=np.clip((np.array([x,z])/1.5+128).astype(int),0,255)
+        river=np.exp(-bank[j,i]/4.6)
+        away,tree=kd.query(np.stack([x,z],1))
+        gap=np.clip((away-trees[tree,3]-3.2)/2.6,0,1)
+        near=np.exp(-(away-trees[tree,3]).clip(0)/1.5)
+        low,open_,glade,foot={'shoot':(.08,.62,.20,.42),'tuft':(.13,.85,.26,.36),'grass':(.16,.86,.30,.30)}[kind]
+        return card_rng.random(len(x))<low+open_*river+glade*gap+foot*near
+    def colony(kind,x,z,y,size):
+        # Neighbours are of one species. It changes over some ten metres.
+        r=plant_rng.uniform
+        field=np.sin(.31*x+1.7*np.sin(.17*z))+np.sin(.27*z-.12*x)+r(-.35,.35,len(x))
+        # Scan, where it grows, how many of its variants to use, size, how
+        # far it sinks into the soil and its part name in the grove.
+        every=np.ones(len(x),bool)
+        species={'shrub':[('shrub_01',every,3,.72,.012,'leaves')],
+                 'herb':[('calathea_orbifolia_01',field<-.15,3,1.25,.012,'leaves'),
+                         ('anthurium_botany_01',field>=-.15,4,1.3,.012,'leaves')],
+                 'fern':[('fern_02',every,4,1.45,.02,'scan')],
+                 'stone':[('rock_moss_set_02',every,7,1.,.24,'scan')],
+                 'log':[('dead_tree_trunk_02',every,1,.8,.05,'scan')]}[kind]
+        for asset,here,count,full,sink,part in species:
+            spot=np.flatnonzero(here)
+            for variant,some in enumerate(np.array_split(plant_rng.permutation(spot),count)):
+                s=size[some]*full
+                lean=0. if kind in ('stone','log') else r(0,.16,len(s))
+                yaw,towards=r(0,tau,(2,len(s)))
+                if kind=='log':
+                    # A log near a tree lies alongside it. End on, it would
+                    # run into the trunk and look sawn off.
+                    away,tree=kd.query(np.stack([x[some],z[some]],1))
+                    along=np.arctan2(x[some]-trees[tree,0],z[some]-trees[tree,2])+r(-.3,.3,len(s))
+                    yaw=np.where(away<trees[tree,3]+2.6*s,along+np.pi*(yaw>np.pi),yaw)
+                grove.place(asset,part,variant,x[some],y[some]-sink*s,z[some],yaw,s,lean,towards,stretch=r(.8,1.2,len(s)))
     # Keep tree variation independent of changes to ground scatter.
     tree_rng=np.random.default_rng(seed+22)
+    axes,bores,bark={},{},{}
     for small in [True,False]:
-        group=trees[(trees[:,4]<10)==small]
+        group=np.flatnonzero((every_tree[:,4]<10)==small)
         for idx,part in enumerate(np.array_split(tree_rng.permutation(group),4 if small else 10)):
-            x,y,z,r,h,top=part.T
-            rot=tree_rng.uniform(0,tau,len(x))
+            # Every tree keeps the shape and turn it had among all of them.
+            rot=tree_rng.uniform(0,tau,len(part))
+            here=np.isin(part,kept)
+            part,rot=part[here],rot[here]
+            x,y,z,r,h,top=every_tree[part].T
             size=r/(.23 if small else .72)
-            parts=canopy.tree(Model,small,idx,seed)
-            for k,m in zip(['trunk','crown', 'root','creeper','limb'],parts):
+            *parts,centre=canopy.tree(Model,small,idx,seed)
+            for k,m in zip(['trunk','root','creeper','limb'],parts):
                 if m.p: add(k,m,x,y,z,rot,size,h/(5 if small else 20),size)
+            rows=next(rows for k,m,rows in models if m is parts[0])
+            canopy.crowns(grove,rows,small,idx,centre,5. if small else 20.,seed)
+            for i,row in zip(np.searchsorted(kept,part),rows):
+                axes[i]=lambda level,m=row[:12].reshape(3,4),c=centre: m[:,:3]@c((level-m[1,3])/m[1,1])+m[:,3]
+                bores[i]=lambda level,m=row,r=every_tree[kept[i],3]: r*np.interp((level-m[7])/m[5]*(4. if small else 1.),*canopy.girth)
+                bark[i]=canopy.species[small][idx][1]
+    shapes,limbs=boughs.grow(Model,lambda kind,mesh,rows:models.append((kind,mesh,rows)),grove,trees,giant[kept],axes,bores,bark,seed,floor_at)
+    nesting=nests.plant(Model,shapes,limbs,trees,floor_at,boughs.foliage,seed)
     # Preserve the 1337 valley's understory beneath the new trees.
     if seed==1337:
         rng.bit_generator.state=dict(bit_generator='PCG64',has_uint32=1,uinteger=4162517771,
@@ -580,17 +770,18 @@ def build():
             keep &= (np.hypot(x-spawn[0],z-spawn[2])>1.9)&(np.hypot(x+67.5,z-87)>1.4)
         x,y,z=x[keep],y[keep],z[keep]
         for variant,subset in enumerate(np.array_split(np.arange(len(x)),3)):
-            m=rock() if kind=='stone' else log() if kind=='log' else understory(kind)
             sizes=rand(lo,hi,len(subset))
             angle=rand(0,tau,len(subset))
             stretch=rand(.77,1.23,len(subset))
-            if kind=='herb':
-                m=rosette(variant,local)
-            if kind=='litter':
+            if kind in ('shrub','herb','fern','stone','log'):
+                colony(kind,x[subset],z[subset],y[subset],sizes)
+            elif kind=='litter':
                 m=leaf_fall(local,8,.28)
                 add(kind,m,x[subset],y[subset],z[subset],angle,sizes,sizes,sizes,.08)
             else:
-                add(kind,m,x[subset],y[subset]-(.11 if kind=='stone' else .016)*sizes,z[subset],angle,sizes,sizes*stretch,sizes)
+                here=lit(kind,x[subset],z[subset])
+                add(kind,understory(kind),x[subset][here],(y[subset]-.016*sizes)[here],z[subset][here],angle[here],
+                    sizes[here],(sizes*stretch)[here],sizes[here])
     # Drift lines of small stones, reeds and damp foliage break up the bank.
     edge=np.argwhere((bank>0)&(bank<1.65))
     for kind,count,scale in [('stone',9,.34),('tuft',7,.92),('fern',2,.77),('herb',2,.72)]:
@@ -603,7 +794,8 @@ def build():
         keep &= (np.sin(x*.95+z*.42)+np.sin(z*2.3)+rng.normal(size=len(x))>-.42)
         x,y,z=x[keep],y[keep],z[keep]
         sizes=rand(.28,1.61,len(x))*scale
-        add(kind,rock() if kind=='stone' else understory(kind),x,y-(.16 if kind=='stone' else .05)*sizes,z,rand(0,tau,len(x)),sizes,sizes*.81,sizes)
+        if kind!='tuft': colony(kind,x,z,y,sizes*1.1)
+        else: add(kind,understory(kind),x,y-.05*sizes,z,rand(0,tau,len(x)),sizes,sizes*.81,sizes)
     # Woodland sorrel and new shoots grow in pockets along each light gap.
     for kind,size in [('herb',.34),('grass',.83),('fern',.47)]:
         x,z=rand(-191.,191.,(2,11800))
@@ -614,7 +806,9 @@ def build():
         live=(y>water[wj,wi]) & (np.hypot(x-spawn[0],z-spawn[2])>1.1)
         x,y,z=x[live],y[live],z[live]
         s=rand(.5,1.65,len(x))*size
-        add('shoot',understory(kind),x,y-.025*s,z,rand(0,tau,len(x)),s,s,s)
+        turn=rand(0,tau,len(x))
+        here=lit('shoot',x,z)
+        add('shoot',understory(kind),x[here],(y-.025*s)[here],z[here],turn[here],s[here],s[here],s[here])
     # Build uneven patches of river cobbles and sedges on both sides of the
     # exact shoreline. Do this last so the other vegetation keeps its seed.
     for kind,count in [('stone',5),('grass',5),('fern',1)]:
@@ -628,33 +822,42 @@ def build():
         cover=.55+.27*np.sin(x*1.75+.74*z)+.26*np.cos(z*.97+x*.56)
         keep=(rand(0,1,len(x))<cover)&(above<.48)&(above>(-.22 if kind=='stone' else .013))
         x,y,z=x[keep],ground_y[keep],z[keep]
-        if kind=='stone':
-            scale=rand(.21,.79,len(x))**2
-            add(kind,rock(),x,y-scale*.09,z,rand(0,tau,len(x)),scale,scale*.82,scale)
+        if kind=='stone': colony(kind,x,z,y,rand(.21,.79,len(x))**2)
+        elif kind=='fern': colony(kind,x,z,y,rand(.45,1.48,len(x))*.68)
         else:
-            scale=rand(.45,1.48,len(x))*(.68 if kind=='fern' else 1.1)
+            scale=rand(.45,1.48,len(x))*1.1
             add(kind,understory(kind),x,y-scale*.04,z,rand(0,tau,len(x)),scale,scale,scale)
 
-    canopy.midstorey(Model,add,seed,floor_at,bank,spawn,kd,trees,water)
-    canopy.backdrop(Model,add,seed,floor_at)
-    riverbank(add,segments,kd)
+    canopy.midstorey(Model,add,grove,seed,floor_at,bank,spawn,kd,trees,water)
+    canopy.backdrop(Model,add,grove,seed,floor_at)
+    riverbank(add,colony,segments,kd)
     river_grove.populate(add,scan,seed,spawn,trees,kd,segments,floor_at,water_at,water)
-    kibale.populate(Model,add,models,seed,spawn,trees,floor_at,out)
+    kibale.populate(Model,add,grove,models,seed,spawn,trees,surface_at,out)
+    grove.finish(models)
+    found.plant(Model,add,models,out,trees,axes,bores,seed,spawn,floor_at,water,bank,(*kibale.origin+kibale.extent/2,kibale.extent/2))
+    settle(models,add,trees,water)
+    lay_leaves(models)
     river_grove.shore_map(out,models,water_at,reach,sample_triangles)
-    # Ground contact shadows under stones, plants and wood at 18.75 cm per texel.
-    shade=np.zeros((2048,2048),np.float32)
+    river_grove.land_map(out,floor_at,kibale.macro)
+    # Ground contact shadows under stones, plants and wood at 9.4 cm per texel.
+    # A narrow part seats the stem, a wide one is the shade of its leaves.
+    side=4096
+    shade=np.zeros((side,side),np.float32)
     for kind,_,rows in models:
         kind={'rock_moss_set_01':'stone','rock_moss_set_02':'stone',
+              'shrub_01_leaves':'shrub','calathea_orbifolia_01_leaves':'herb','anthurium_botany_01_leaves':'herb',
+              'nettle_plant':'herb','periwinkle_plant':'herb','ms_taro':'herb','ms_ginger':'herb','ms_palm':'shrub',
+              'ms_leather':'fern','ms_silver':'fern','ms_rotten':'log','ms_termite':'stone',
               'rock_face_02':'stone','root_cluster_01':'shrub','fern_02':'fern',
               'dry_branches_medium_01':'litter','dead_tree_trunk_02':'log','tree_stump_01':'shrub'}.get(kind,kind)
         if kind not in ('stone','shrub','fern','herb','log','litter'): continue
         for t in ([-1.,-.55,0.,.55,1.] if kind=='log' else [0.]):
             uv=rows[:,[3,11]]+t*rows[:,[0,8]]
-            i,j=np.floor((uv+192.)*(2048/384.)).astype(int).T
+            i,j=np.floor((uv+192.)*(side/384.)).astype(int).T
             s=np.hypot(rows[:,0],rows[:,8])
-            mass=s**2*(21. if kind=='stone' else 1.55 if kind=='log' else .29 if kind=='litter' else .95)
-            np.add.at(shade,(j.clip(0,2047),i.clip(0,2047)),mass)
-    ao=.72*gaussian_filter(shade,1.)+.28*gaussian_filter(shade,2.8)
+            mass=s**2*(84. if kind=='stone' else 6.2 if kind=='log' else 1.16 if kind=='litter' else 9.)
+            np.add.at(shade,(j.clip(0,side-1),i.clip(0,side-1)),mass)
+    ao=.16*gaussian_filter(shade,1.)+.56*gaussian_filter(shade,2.)+.28*gaussian_filter(shade,5.6)
     cv2.imwrite(str(out/'Contacts.png'),np.uint8(np.clip(255*np.exp(-1.5*ao),65,255)))
     integer(len(models))
     for kind,m,rows in models:
@@ -663,9 +866,24 @@ def build():
         for i,a in enumerate(m.arrays()):array(a,'<i4' if i==3 else '<f4')
         integer(1);array(rows)
     emit(flight)
+    # The centre lines and radii of the limbs, for climbing and walking.
+    # The forks of each limb follow as limbs of their own.
+    whole=sum(shapes,[])
+    high=lambda p:p[1]-floor_at(p[0:1],p[2:3])[0]>4.
+    side=[(k,line) for k,bough in enumerate(whole) for line in bough.forks]
+    for j,(k,line) in enumerate(side): limbs+=[(tree,len(whole)+j,m) for tree,shape,m in limbs if shape==k and high(line[-1,:3]@m[:,:3].T+m[:,3])]
+    integer(len(whole)+len(side))
+    for bough in whole: array(bough.line)
+    for _,line in side: array(line)
+    array([tree for tree,_,_ in limbs],'<i4')
+    array([shape for _,shape,_ in limbs],'<i4')
+    array(np.array([m for _,_,m in limbs]).reshape(-1,12))
+    # Living branches on some of the limbs that a chimp bends into a nest.
+    nests.write(*nesting,integer,emit,array)
     raw=data.getvalue()
     with (out/'scene.bin').open('wb') as f:
         f.write(struct.pack('<I',len(raw))+zlib.compress(raw,2))
+    print(len(trees),'trees,',int(giant.sum()),'giants,',len(limbs),'limbs')
     print(len(models),'prototypes',sum(len(rows) for _,_,rows in models),'instances',len(raw),'bytes')
 if __name__=='__main__':build()
 

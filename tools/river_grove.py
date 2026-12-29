@@ -250,3 +250,24 @@ def shore_map(out, models, water_at, reach, sample):
         field[i:i+64,:,1] = level & 255
         field[i:i+64,:,0] = (np.clip(1.6 - sample(reach,x,z),0,1)*255).astype(np.uint8)
     cv2.imwrite(str(out/'Waterline.png'), field)
+
+
+def land_map(out, floor_at, macro):
+    """Ground height for every material, so that wood, stone and plants can
+    take on the soil they stand in. Same layout and height code as
+    shore_map. B is the damp and mossy pattern shared by all surfaces.
+    """
+    dim, px = 2048, 7/1.5
+    field = np.full((dim, dim, 4), 255, np.uint8)
+    # The terrain ends at 192 m. Hold its edge outside.
+    coords = ((np.arange(dim)-dim/2)/px).clip(-191.9, 191.9)
+    for i in range(0, dim, 64):
+        x,z = np.meshgrid(coords, coords[i:i+64])
+        level = np.rint((floor_at(x.ravel(),z.ravel()).reshape(x.shape)+32)*1000)
+        assert level.min()>=0 and level.max()<=65535, 'Terrain outside the height code'
+        level = level.astype(np.uint16)
+        field[i:i+64,:,2] = level >> 8
+        field[i:i+64,:,1] = level & 255
+        field[i:i+64,:,0] = np.rint(macro(x,z)*255).astype(np.uint8)
+    if not cv2.imwrite(str(out/'Land.png'), field):
+        raise IOError('Land.png')

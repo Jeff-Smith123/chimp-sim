@@ -6,7 +6,7 @@ public class Primal : ModuleRules
     {
         PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
         PublicDependencyModuleNames.AddRange(new [] { "Core", "CoreUObject", "Engine", "InputCore" });
-        PrivateDependencyModuleNames.Add("RHI");
+        PrivateDependencyModuleNames.AddRange(new [] { "RHI", "RenderCore", "Slate", "SlateCore" });
         if (Target.bBuildEditor)
             PrivateDependencyModuleNames.AddRange(new [] { "UnrealEd", "AssetRegistry", "MeshDescription", "StaticMeshDescription", "MeshConversion", "MeshBuilder", "TargetPlatform", "ImageCore", "PCG" });
     }

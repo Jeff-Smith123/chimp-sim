@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('Editor','Review','ReviewCharacters','Import','Character','Western','Studio','Portrait','Contacts','Surfaces','Package','Play')]
+    [ValidateSet('Editor','Review','ReviewCharacters','Import','Character','Western','Light','Studio','Portrait','Camera','Contacts','Surfaces','Package','Play')]
     [string]$Action = 'Editor',
     [string]$Engine = $env:UE59_ROOT
 )
@@ -22,6 +22,18 @@ if (-not $Engine) {
     $installed = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\EpicGames\Unreal Engine\5.9' -ErrorAction SilentlyContinue
     $roots = @($installed.InstalledDirectory, (Join-Path $env:ProgramFiles 'Epic Games\UE_5.9'))
     $Engine = $roots | Where-Object { $_ -and (Test-Path -LiteralPath (Join-Path $_ 'Engine\Build\Build.version')) } | Select-Object -First 1
+}
+if (-not $Engine) {
+    # An engine that was moved or added by hand is only listed for the user.
+    $builds = Get-Item -LiteralPath 'HKCU:\Software\Epic Games\Unreal Engine\Builds' -ErrorAction SilentlyContinue
+    foreach ($name in @($builds.Property)) {
+        if (-not $name) { continue }
+        $root = $builds.GetValue($name)
+        $file = Join-Path $root 'Engine\Build\Build.version'
+        if (-not (Test-Path -LiteralPath $file)) { continue }
+        $found = Get-Content -Raw -LiteralPath $file | ConvertFrom-Json
+        if ($found.MajorVersion -eq 5 -and $found.MinorVersion -eq 9) { $Engine = $root; break }
+    }
 }
 if (-not $Engine) { throw 'Set UE59_ROOT to the UE_5.9 installation directory.' }
 $version = Get-Content -Raw -LiteralPath (Join-Path $Engine 'Engine\Build\Build.version') | ConvertFrom-Json
@@ -78,8 +90,19 @@ switch ($Action) {
         if ($LASTEXITCODE -ne 0) { throw 'Western mesh validation failed' }
         & $editor $project -run=PrimalBake -WesternOnly -nullrhi -unattended -nop4 -nosplash -nosound -NoLiveCoding
     }
+    'Light' {
+        # The chimps for a few metres away. After a new sculpt, make them again
+        # with tools\chimp_light.py --dir tests\characters.
+        $western = Join-Path $PSScriptRoot 'Intermediate\Western'
+        New-Item -ItemType Directory -Force -Path $western | Out-Null
+        Copy-Item -Path (Join-Path $PSScriptRoot '..\tests\characters\*_light.bin') -Destination $western -Force
+        & $editor $project -run=PrimalBake -LightOnly -nullrhi -unattended -nop4 -nosplash -nosound -NoLiveCoding
+    }
     'Portrait' {
         & $editor $project -run=PrimalBake -PortraitOnly -nullrhi -unattended -nop4 -nosplash -nosound -NoLiveCoding
+    }
+    'Camera' {
+        & $editor $project -run=PrimalBake -CameraOnly -nullrhi -unattended -nop4 -nosplash -nosound -NoLiveCoding
     }
     'Character' {
         Push-Location (Join-Path $PSScriptRoot '..')

@@ -4,6 +4,8 @@
 /unreal/DerivedDataCache/
 /unreal/Intermediate/
 /unreal/Saved/
+# Baked from Fab models, whose licence does not allow sharing the files here.
+/unreal/Content/Primal/**/*_ms_*
 /assets/*
 .vs/
 .vscode/
@@ -23,6 +25,8 @@ node_modules/
 
 # Track the game inputs only. Keep local exports and other assets ignored.
 !/assets/chimp3.fbx
+!/assets/trees/
+!/assets/trees/*.npz
 !/assets/chimp_ALB.png
 !/assets/chimp_NRM.png
 !/assets/chimp_RGH.png

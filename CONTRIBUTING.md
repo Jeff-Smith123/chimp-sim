@@ -15,7 +15,7 @@ Use separate folders for the two versions. Choose the branch containing the issu
 
 ## Edit and test characters
 
-Clone the matching branch into its own folder. Unreal loads the adult male by default. Press P, then 1, 2 or 3 and Enter to inspect the male, female and juvenile. Use -LegacyChimp for SK_Adult or -ProceduralChimp for the built-in mesh.
+Clone the matching branch into its own folder. Unreal loads the adult male by default. Open Choose your chimp in the menu to inspect the male, female and juvenile. Use -LegacyChimp for SK_Adult or -ProceduralChimp for the built-in mesh.
 
 The Unreal assets live in unreal/Content/Primal/Character. The Blender files, rig data and source maps live in capture/out/ChimpModels. The earlier adult FBX and textures are in assets. Agree on who edits each binary before starting. Save backups outside the checkout.
 
@@ -23,11 +23,15 @@ The Unreal assets live in unreal/Content/Primal/Character. The Blender files, ri
     .\unreal\Build.ps1 ReviewCharacters
     Select-String 'PRIMAL character|PRIMAL FAIL|PRIMAL REVIEW failures' unreal/Saved/Logs/Primal.log
 
-After installing NumPy, run python tools/western_check.py --dir tests/characters --blink --flex against the committed fixtures. For a new sculpt, use Blender 5.0 and run .\unreal\Build.ps1 Western in a backed-up working copy. This regenerates character assets. Check the new exports in unreal/Intermediate/Western and update tests/characters alongside intentional mesh changes. The Studio action then creates Blender preview scenes under build/RiverStudy/Characters. For the earlier adult only, use Node 22.12+ and run npm ci, npm run check:hips and .\unreal\Build.ps1 Character.
+After installing NumPy, run python tools/western_check.py --dir tests/characters --blink --flex against the committed fixtures. For a new sculpt, use Blender 5.0 and run .\unreal\Build.ps1 Western in a backed-up working copy. This regenerates character assets. Check the new exports in unreal/Intermediate/Western and update tests/characters alongside intentional mesh changes. Then run python tools/chimp_light.py --dir tests/characters (needs meshoptimizer) and .\unreal\Build.ps1 Light, which make the lighter meshes that the other chimps wear from a few metres away. The Studio action then creates Blender preview scenes under build/RiverStudy/Characters. For the earlier adult only, use Node 22.12+ and run npm ci, npm run check:hips and .\unreal\Build.ps1 Character.
 
 ## Current baseline and next milestones
 
-The procedural gameplay review reported 22 passes and one planted contact failure. The three-character headless review reported 90 passes and three planted contact failures. Worst errors were 9.999 cm for the male, 10.769 cm for the female and 16.855 cm for the juvenile. The limit is below 6 cm. Compare the first missed hold in PrimalPose.cpp with the movement mode and body scale.
+The planted hands and feet used to slip up to 17 cm, because the body outran a held limb while slowing down. StepLimb() in PrimalGround.inl now lets such a limb step early instead.
+
+    python3 tests/motion/run.py
+
+runs the same movement and contact checks without Unreal, on Linux, macOS or WSL with a C++20 compiler and zlib, in a few seconds. It also draws plain preview films and lists sliding or jerky limbs; see the notes at the top of the file. The Unreal ReviewCharacters run still decides, and neither shows fur clipping.
 
 1. One developer can investigate the movement or contact failure while the other verifies the build and captures local before-and-after comparisons. Compare changes on the same engine and character.
 2. Agree on the first playable goal together. Test the complete route from the riverbank through walking, sprinting, climbing, swimming, returning to land and restarting. Check controls, camera, menus and switching at each character size.

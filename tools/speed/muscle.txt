@@ -1,0 +1,6 @@
+# What the chimps cost, once before and once after a Portrait bake. Compare
+# chimp_hidden of the two runs, not their frame times.
+place walk 0 0 0
+place limb
+rounds 4
+trial chimp_hidden | shown chimp 0

@@ -1,0 +1,1 @@
+kinds|-SpeedStudy=C:\chimp-sim\build\ClaudeSpeed\tools\speed\kinds.txt|1000

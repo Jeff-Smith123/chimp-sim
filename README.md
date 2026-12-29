@@ -2,7 +2,7 @@
 
 This branch uses **Unreal Engine 5.9**. For **Unreal Engine 5.3.2**, open the [ue5.3 branch](https://github.com/Jeff-Smith123/chimp-sim/tree/ue5.3) or [download the 5.3 ZIP](https://github.com/Jeff-Smith123/chimp-sim/archive/refs/heads/ue5.3.zip). Keep each version in its own folder.
 
-Chimpanzee simulator for Windows, Unreal Engine **5.9.0**. Clone the repository into a short path such as C:\Primal. The editable RiverValley level, C++ gameplay code and procedural chimp are included. The adult male, adult female, juvenile and earlier adult are included with their models and textures. No separate installation is needed. Press P, choose 1, 2 or 3, then press Enter.
+Chimpanzee simulator for Windows, Unreal Engine **5.9.0**. Clone the repository into a short path such as C:\Primal. The editable RiverValley level, C++ gameplay code and procedural chimp are included. The adult male, adult female, juvenile and earlier adult are included with their models and textures. No separate installation is needed. Use Choose your chimp on the start screen or in the pause menu.
 
 See [team setup and character editing](CONTRIBUTING.md) and the [Claude handoff](CLAUDE.md) before starting a change.
 
@@ -18,7 +18,7 @@ Install UE 5.9 and Visual Studio with Game development with C++, MSVC and the Wi
     .\unreal\Build.ps1 Editor
     .\unreal\Primal.uproject
 
-Press Play in the editor. Use WASD to move, mouse and wheel to orbit and zoom, Shift to sprint, Space to jump and P for controls. Edit gameplay under unreal/Source/Primal. Close the editor before rebuilding. Use the Play action for standalone play or Package for a Windows build.
+Press Play in the editor. Use WASD to move, mouse and wheel to orbit and zoom, Shift to sprint, Space to jump and Esc for the menu, which lists every control. Add -SkipTitle to start in play. Edit gameplay under unreal/Source/Primal. Close the editor before rebuilding. Use the Play action for standalone play or Package for a Windows build.
 
 ## Tests
 
@@ -38,6 +38,8 @@ Run the character export checks and the headless three-character gameplay review
 
     python tools/western_check.py --dir tests/characters --blink --flex
     .\unreal\Build.ps1 ReviewCharacters
+
+The menus and the display during play are in unreal/Source/Primal/PrimalMenu.cpp. Run the game with -MenuStudy to check them and save a picture of each page under unreal/Saved/Screenshots. Controller input is in PrimalInput.cpp. Run with -InputStudy to check the menus and movement with simulated key and button presses.
 
 ## Known test result
 
