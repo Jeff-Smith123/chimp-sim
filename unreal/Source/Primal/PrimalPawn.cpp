@@ -600,8 +600,8 @@ void APrimalPawn::SetupPlayerInputComponent(UInputComponent* Input)
 
 double APrimalPawn::SeenFrom(const UCameraComponent& Eye) const
 {
-    const double Zoom=FMath::Tan(FMath::DegreesToRadians(39.))/FMath::Tan(FMath::DegreesToRadians(.5*Eye.FieldOfView));
-    return (FVector::Dist(Eye.GetComponentLocation(),Pos)-60.*BodyScale)/Zoom;
+    const double Magnify=FMath::Tan(FMath::DegreesToRadians(39.))/FMath::Tan(FMath::DegreesToRadians(.5*Eye.FieldOfView));
+    return (FVector::Dist(Eye.GetComponentLocation(),Pos)-60.*BodyScale)/Magnify;
 }
 
 static TAutoConsoleVariable<int32> StrandRule(TEXT("primal.Strands"),1,
