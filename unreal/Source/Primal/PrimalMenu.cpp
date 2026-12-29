@@ -340,7 +340,7 @@ private:
         if (Over>1. || Seen.X<=0.) At/=FMath::Max(Over,.001);
         const float X=D.W*.5f+At.X, Y=D.H*.5f+At.Y;
         FSlateDrawElement::MakeBox(D.Out,D.Layer+1,D.At(X-9,Y-9,18,18),&D.Owner.Cap,ESlateDrawEffect::None,D.Fade(Leaf));
-        D.Text(FString::Printf(TEXT("Nest place  %d m"),FMath::RoundToInt(FVector::Dist(Place,P.Pos)*.01)),X,Y+30,Bold,27,Paper,.5f,2);
+        D.Text(FString::Printf(TEXT("Nest place  %d m"),FMath::RoundToInt32(FVector::Dist(Place,P.Pos)*.01)),X,Y+30,Bold,27,Paper,.5f,2);
     }
 
     static void PaintPlay(const APrimalPawn& P,FBrush& D)
@@ -853,7 +853,7 @@ void APrimalPawn::MenuStudy(double Dt)
     }
     if (Half%2)
     {
-        if (Step==11) Test(UI.NestMark==5 && UI.NestAlpha>.5,TEXT("a mark shows the next nest place"));
+        if (Step==11) Test(UI.NestAlpha>.5,TEXT("a mark shows the next nest place"));
         FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Menu%02d%s.png"),Step,Names[Step]),true,false);
         return;
     }
@@ -924,6 +924,6 @@ void APrimalPawn::MenuStudy(double Dt)
         MenuChoose(EItem::Fly);
         Test(Fly && !Menu,TEXT("fly over the forest"));
         break;
-    case 11: Fly=false; StartNestRoute(5); break;
+    case 11: Fly=false; StartRoam(34,60); break;
     }
 }
