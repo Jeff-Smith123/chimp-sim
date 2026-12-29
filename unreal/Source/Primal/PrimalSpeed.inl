@@ -26,6 +26,7 @@
 //   fur Sharp X       how solid the edges of the hair are (GuardHair() in the bake)
 //   strand Tint X     the same for the player's single hairs (StrandMaterial() in
 //                     the bake). primal.Strands=0 and =1 turn those off and on.
+//   skin Under X      how dark the skin below them is, 1 as with the cards
 // Results go to Saved/Profiling/Primal/Speed.csv for tools/speed_report.py.
 // With -SpeedPictures it saves a settled picture of every trial instead, and
 // with -SpeedMoving one in the middle of the movement.
@@ -164,12 +165,14 @@ struct FStudy
                 }
                 continue;
             }
-            if (What==TEXT("strand"))
+            if (What==TEXT("strand") || What==TEXT("skin"))
             {
-                auto* Follicles=CastChecked<APrimalPawn>(Forest->GetWorld()->GetFirstPlayerController()->GetPawn())->Follicles.Get();
-                auto* Coat=Follicles && Follicles->Ready()?Cast<UMaterialInstanceDynamic>(Follicles->Strands->GetMaterial(0)):nullptr;
+                auto* Player=CastChecked<APrimalPawn>(Forest->GetWorld()->GetFirstPlayerController()->GetPawn());
+                auto* Follicles=Player->Follicles.Get();
+                const UMeshComponent* Wearer=What==TEXT("skin")?static_cast<UMeshComponent*>(Player->Body.Get()):Follicles && Follicles->Ready()?Follicles->Strands.Get():nullptr;
+                auto* Coat=Wearer?Cast<UMaterialInstanceDynamic>(Wearer->GetMaterial(0)):nullptr;
                 float Was=0;
-                if (!Coat || !Coat->GetScalarParameterValue(FName(*Words[1]),Was)) { UE_LOG(LogTemp,Error,TEXT("PRIMAL speed: no %s in the strands"),*Words[1]); return false; }
+                if (!Coat || !Coat->GetScalarParameterValue(FName(*Words[1]),Was)) { UE_LOG(LogTemp,Error,TEXT("PRIMAL speed: no %s in the strands or skin"),*Words[1]); return false; }
                 Coat->SetScalarParameterValue(FName(*Words[1]),X);
                 Undo.Add([Coat,Name=FName(*Words[1]),Was]{ Coat->SetScalarParameterValue(Name,Was); });
                 continue;
