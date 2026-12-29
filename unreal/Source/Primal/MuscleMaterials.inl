@@ -38,8 +38,8 @@ UMaterialExpressionCustom* MuscleField(UMaterial* M,bool Shading,bool Before=fal
     Pin("P",Node<UMaterialExpressionPreSkinnedPosition>(M,-3300,Y+130));
     if (Shading) Pin("N",Node<UMaterialExpressionVertexNormalWS>(M,-3300,Y+220));
     // The body is symmetrical, so only one side and the belly can be near.
-    FString Code=FString::Printf(TEXT("const int perSide=%d, start=%d; const float groove=%.4f, firmGroove=%.4f, fade=%.4f;\n"),
-        PrimalMuscle::PerSide,Before?PrimalMuscle::Count:0,PrimalMuscle::Groove,PrimalMuscle::FirmGroove,PrimalMuscle::EdgeWidth);
+    FString Code=FString::Printf(TEXT("const int perSide=%d, start=%d; const float groove=%.4f, firmGroove=%.4f, fade=%.4f, reach2=%.4f;\n"),
+        PrimalMuscle::PerSide,Before?PrimalMuscle::Count:0,PrimalMuscle::Groove,PrimalMuscle::FirmGroove,PrimalMuscle::EdgeWidth,PrimalMuscle::Reach*PrimalMuscle::Reach);
     Code+=TEXT(R"(
         float3 move=0., tilt=0.;
         float crown=0.;
@@ -47,12 +47,15 @@ UMaterialExpressionCustom* MuscleField(UMaterial* M,bool Shading,bool Before=fal
         [loop] for (int i=0;i<=perSide;++i)
         {
             int row=start+(i<perSide ? first+i : 2*perSide);
-            float4 centre=Muscles.Load(int3(0,row,0)), axis=Muscles.Load(int3(1,row,0));
+            float4 centre=Muscles.Load(int3(0,row,0));
             float3 d=P-centre.xyz;
+            float side=(i<perSide ? abs(P.y) : 1e6)-centre.w;
+            // Most muscles are far away. Pass them by before reading more.
+            [branch] if (side<=0. || dot(d,d)>=reach2) continue;
+            float4 axis=Muscles.Load(int3(1,row,0));
             float along=dot(d,axis.xyz), len=max(1e-6,dot(axis.xyz,axis.xyz)), fat=axis.w*axis.w;
             float q=dot(d,d)*fat+along*along*(1.-fat/len);
-            float side=(i<perSide ? abs(P.y) : 1e6)-centre.w;
-            if (axis.w<=0. || q>=1. || side<=0.) continue;
+            if (axis.w<=0. || q>=1.) continue;
             float s=saturate(side/fade), mask=s*s*(3.-2.*s);
             float4 push4=Muscles.Load(int3(2,row,0));
             float3 push=push4.xyz;

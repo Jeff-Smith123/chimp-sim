@@ -21,6 +21,8 @@ inline constexpr int PerSide=16;
 inline constexpr int Count=2*PerSide+1; // left, right, belly
 inline constexpr int Columns=4;
 inline constexpr int Rows=2*Count; // this frame, then the frame before it
+// No muscle reaches further from its centre than this, in cm of the bind pose.
+inline constexpr double Reach=30.;
 // How fast a swelling runs out towards its edge. Above 1 it dips there. Keep in step
 // with the shader in MuscleMaterials.inl and the preview in tests/motion.
 inline constexpr double Groove=1.05, FirmGroove=1.;

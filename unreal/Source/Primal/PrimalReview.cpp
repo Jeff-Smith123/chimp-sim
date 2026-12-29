@@ -1,5 +1,6 @@
 #include "PrimalPawn.h"
 #include "PrimalForest.h"
+#include "PrimalTroop.h"
 #include "Camera/CameraComponent.h"
 #include "Components/PoseableMeshComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -17,6 +18,8 @@
 #include "ISubmixBufferListener.h"
 #include "Engine/World.h"
 #include "Engine/SkeletalMesh.h"
+#include "Rendering/SkeletalMeshRenderData.h"
+#include "RenderingThread.h"
 #include "EngineUtils.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/SkyLight.h"
@@ -981,6 +984,8 @@ void APrimalPawn::RunChecks()
     ResetPlayer();
 }
 
+#include "PrimalSpeed.inl"
+
 void APrimalPawn::CaptureReview()
 {
     ++Frame;
@@ -991,13 +996,17 @@ void APrimalPawn::CaptureReview()
         FApp::SetFixedDeltaTime(1./60.);
         FApp::SetUseFixedTimeStep(true);
     }
+    FString Trials;
+    FParse::Value(FCommandLine::Get(),TEXT("SpeedStudy="),Trials);
     // Load well before each picture as well, so that the temporal history
     // settles on the sharp textures. The timed route has to run unaided.
-    if (Frame%4==0 && !FParse::Param(FCommandLine::Get(),TEXT("RiverRun")) && !FParse::Param(FCommandLine::Get(),TEXT("LimbRun"))) FinishLoading();
+    if (Frame%4==0 && !FParse::Param(FCommandLine::Get(),TEXT("RiverRun")) && !FParse::Param(FCommandLine::Get(),TEXT("LimbRun")) &&
+        (Trials.IsEmpty() || FParse::Param(FCommandLine::Get(),TEXT("SpeedPictures")))) FinishLoading();
     const float SunScale=FMath::Exp2(Valley->DaylightStops);
     if (Frame==1)
         for (TActorIterator<ADirectionalLight> It(GetWorld());It;++It)
             UE_LOG(LogTemp,Display,TEXT("PRIMAL light %s shadows=%d"),*It->GetActorRotation().ToString(),int(It->GetLightComponent()->CastShadows));
+    if (!Trials.IsEmpty()) { SpeedStudy(Trials); return; }
     const bool FigReel=FParse::Param(FCommandLine::Get(),TEXT("FigReel"));
     if (FigReel || FParse::Param(FCommandLine::Get(),TEXT("TestFig")))
     {
@@ -1524,9 +1533,11 @@ void APrimalPawn::CaptureReview()
         else if (G>=0) Stick=FVector::ForwardVector*(G<20?0.:G<190?1.:G<250?0.:G<410?-1.:0.);
         if (F>=0) Advance(1./60,Stick,false,F==615);
         Camera(1./60);
+        // -BackView films the climb from behind, where the player's camera is.
+        const bool Behind=FParse::Param(FCommandLine::Get(),TEXT("BackView"));
         // Side view on the trunk, close enough at first to stay inside the
         // undergrowth, then from over the water, beside the swimmer.
-        const double Angle=G<0?FMath::DegreesToRadians(Heading+FMath::Lerp(105.,140.,FMath::SmoothStep(0.,300.,double(F)))):2.05;
+        const double Angle=G<0?FMath::DegreesToRadians(Heading+(Behind?168.:FMath::Lerp(105.,140.,FMath::SmoothStep(0.,300.,double(F))))):2.05;
         const double Away=(G<0?FMath::Lerp(290.,430.,FMath::SmoothStep(20.,120.,double(F))):390.)*BodyScale;
         if (F<=0 || G==0) Focus=Pos;
         FVector At=Focus+FVector(Away*FMath::Cos(Angle),Away*FMath::Sin(Angle),(G<0?35.:125.)*BodyScale);

@@ -102,6 +102,9 @@ public:
     UPROPERTY(VisibleAnywhere) TObjectPtr<UCameraComponent> View;
     UPROPERTY(VisibleAnywhere) TObjectPtr<URectLightComponent> CanopyLight;
     UPROPERTY(VisibleAnywhere) TObjectPtr<class UPointLightComponent> SoilLight;
+    // What Body wears: every hair, or fewer for a troop member further away.
+    UPROPERTY() TObjectPtr<class USkeletalMesh> FullMesh;
+    UPROPERTY() TObjectPtr<class USkeletalMesh> LightMesh;
     UPROPERTY() TObjectPtr<APrimalForest> Valley;
     UPROPERTY() TObjectPtr<class UMaterialInstanceDynamic> Lens;
 
@@ -135,6 +138,10 @@ private:
     TSharedPtr<struct FPrimalTroop> Troop;
     bool TroopMember=false;
     bool SelectChimp(int Choice);
+    // The same animal with fewer hairs and triangles, for one a few metres
+    // away. Does nothing if the bake has none. Same bones, so the pose carries over.
+    void DrawLight(bool Light);
+    void FindLight();
     double BodyScale=1;
     void ToggleMenu();
     void OpenInterface();
@@ -226,6 +233,7 @@ private:
     float PhotoAperture=0.f;
     void RunChecks();
     void CaptureReview();
+    void SpeedStudy(const FString& Path);
     void Release(double Speed);
     // The canopy. LimbUnderfoot is the limb underfoot, or INDEX_NONE on the soil.
     // See PrimalLimbs.inl.
@@ -368,13 +376,16 @@ private:
         FVector Point=FVector::ZeroVector, Start=FVector::ZeroVector;
         FQuat Rotation=FQuat::Identity, From=FQuat::Identity;
         double Reach=0;
+        FVector2D Vary=FVector2D::ZeroVector;
         bool Locked=false, FromEnd=false;
     };
     FHold Holds[4];
     TMap<int,FVector> FingerPads,ToePads;
     FVector SupportShift=FVector::ZeroVector;
     FVector2D ClimbTravel=FVector2D::ZeroVector, ClimbAxis=FVector2D::ZeroVector;
-    double ClimbPhase=0, ClimbPower=0, ClimbTransition=0, ClimbSign=1, StartBlend=0;
+    double ClimbPhase=0, ClimbPower=0, ClimbTransition=0, ClimbSign=1, ClimbPace=1, StartBlend=0;
+    int HoldCount=0;
+    FVector BendWay[4]={FVector::ZeroVector,FVector::ZeroVector,FVector::ZeroVector,FVector::ZeroVector};
     bool WasClimbing=false;
     FTransform PreviousEnds[4];
     bool Tired=false;

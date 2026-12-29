@@ -1,0 +1,39 @@
+Place 0: 55.8 fps, frame 17.92 ms (rounds differ by 1.76), GPU 15.66, game 2.51, render 17.92
+  screen_80                GPU saves +1.43 +-0.45 ms   frame saves +1.67 +-0.88 ms
+  rays_animal              GPU saves +0.52 +-0.54 ms   frame saves +0.74 +-1.01 ms
+  light_half               GPU saves +0.50 +-0.47 ms   frame saves +0.74 +-0.88 ms
+  shadow_rays              GPU saves +0.24 +-0.26 ms   frame saves +0.59 +-0.27 ms
+  rays_near                GPU saves +0.16 +-0.47 ms   frame saves +0.36 +-0.85 ms
+  light_step               GPU saves +0.14 +-0.44 ms   frame saves +0.58 +-0.83 ms
+  plants_hidden            GPU saves +0.12 +-0.35 ms   frame saves +0.46 +-0.73 ms
+  shadow_plain             GPU saves +0.11 +-0.56 ms   frame saves +0.40 +-1.13 ms
+  mirror_async             GPU saves +0.05 +-0.59 ms   frame saves +0.26 +-1.04 ms
+  shadow_still             GPU saves -0.06 +-0.18 ms   frame saves -0.24 +-0.37 ms
+  nanite_edge              GPU saves -0.12 +-0.51 ms   frame saves +0.04 +-1.04 ms
+  shadow_lod               GPU saves -0.46 +-0.36 ms   frame saves -0.40 +-0.58 ms
+Place 1: 55.9 fps, frame 17.88 ms (rounds differ by 0.38), GPU 15.97, game 2.41, render 17.88
+  screen_80                GPU saves +1.36 +-0.18 ms   frame saves +1.38 +-0.22 ms
+  rays_animal              GPU saves +0.37 +-0.29 ms   frame saves +0.39 +-0.60 ms
+  light_half               GPU saves +0.17 +-0.13 ms   frame saves -0.15 +-0.27 ms
+  rays_near                GPU saves +0.03 +-0.17 ms   frame saves +0.05 +-0.24 ms
+  shadow_still             GPU saves -0.01 +-0.09 ms   frame saves +0.01 +-0.14 ms
+  shadow_lod               GPU saves -0.05 +-0.17 ms   frame saves -0.02 +-0.31 ms
+  shadow_plain             GPU saves -0.06 +-0.08 ms   frame saves -0.15 +-0.18 ms
+  plants_hidden            GPU saves -0.08 +-0.38 ms   frame saves -0.06 +-0.48 ms
+  nanite_edge              GPU saves -0.15 +-0.36 ms   frame saves -0.12 +-0.62 ms
+  mirror_async             GPU saves -0.16 +-0.10 ms   frame saves -0.28 +-0.18 ms
+  light_step               GPU saves -0.24 +-0.19 ms   frame saves -0.43 +-0.31 ms
+  shadow_rays              GPU saves -0.34 +-0.24 ms   frame saves -0.47 +-0.37 ms
+Place 2: 52.0 fps, frame 19.23 ms (rounds differ by 1.17), GPU 17.18, game 2.56, render 19.19
+  screen_80                GPU saves +1.01 +-0.77 ms   frame saves +0.43 +-1.38 ms
+  rays_animal              GPU saves +0.50 +-0.39 ms   frame saves +0.44 +-0.63 ms
+  light_half               GPU saves +0.42 +-0.08 ms   frame saves +0.37 +-0.17 ms
+  shadow_rays              GPU saves +0.13 +-0.52 ms   frame saves +0.21 +-0.69 ms
+  nanite_edge              GPU saves +0.11 +-0.62 ms   frame saves -0.01 +-0.97 ms
+  plants_hidden            GPU saves +0.08 +-0.37 ms   frame saves +0.26 +-0.71 ms
+  light_step               GPU saves +0.06 +-0.43 ms   frame saves +0.10 +-0.71 ms
+  shadow_still             GPU saves +0.01 +-0.36 ms   frame saves +0.07 +-0.49 ms
+  shadow_plain             GPU saves -0.01 +-0.32 ms   frame saves +0.01 +-0.56 ms
+  rays_near                GPU saves -0.03 +-0.60 ms   frame saves -0.62 +-1.03 ms
+  mirror_async             GPU saves -0.07 +-0.38 ms   frame saves -0.14 +-0.69 ms
+  shadow_lod               GPU saves -0.17 +-0.33 ms   frame saves -0.24 +-0.45 ms

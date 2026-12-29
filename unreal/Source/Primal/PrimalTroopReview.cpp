@@ -172,7 +172,15 @@ void FPrimalTroop::Sample()
         {
             const double Ratio=Gap(I,J)/(A.BodyScale+P(J).BodyScale);
             Stats.MinRatio=FMath::Min(Stats.MinRatio,Ratio);
-            if (Ratio<29.) TooClose=true;
+            if (Ratio<29.)
+            {
+                TooClose=true;
+                // Who stands on whom, and what both are doing.
+                if (Stats.CloseFrames<60)
+                    UE_LOG(LogTemp,Display,TEXT("TROOP crowded n=%d %s state=%d peer=%d age=%.2f speed=%.0f mode=%d with %s state=%d peer=%d age=%.2f speed=%.0f mode=%d ratio=%.2f"),
+                        Stats.CloseFrames,CastList[I].Name,int(Members[I].State),Members[I].Peer,Members[I].Age,A.Speed.Size2D(),int(A.Mode),
+                        CastList[J].Name,int(Members[J].State),Members[J].Peer,Members[J].Age,P(J).Speed.Size2D(),int(P(J).Mode),Ratio);
+            }
         }
         if (A.Pos.ContainsNaN() || A.Body->BoneSpaceTransforms.Num()!=A.Pose.Num()) ++Stats.Invalid;
         for (const FTransform& Bone:A.Pose)

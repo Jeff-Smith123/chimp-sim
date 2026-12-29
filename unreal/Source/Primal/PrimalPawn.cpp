@@ -32,6 +32,8 @@
 #include "Engine/Texture2D.h"
 #include "TextureResource.h"
 #include "Misc/App.h"
+#include "Rendering/SkeletalMeshRenderData.h"
+#include "RenderingThread.h"
 #include "Kismet/KismetMaterialLibrary.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -473,6 +475,8 @@ void APrimalPawn::ApplyRendering()
     const float Bias=Set(TEXT("r.Shadow.Virtual.ResolutionLodBiasDirectional"),Cinematic?-.10f:High?.25f:.55f);
     Set(TEXT("r.Shadow.Virtual.SMRT.RayCountDirectional"),Cinematic?8:4);
     Set(TEXT("r.Shadow.Virtual.SMRT.SamplesPerRayDirectional"),Cinematic?4:High?3:2);
+    // Let the card rebuild the animals for its rays while it does other work.
+    Set(TEXT("r.RayTracing.AsyncBuild"),1);
     const float Fog=Set(TEXT("r.VolumetricFog.GridPixelSize"),Cinematic?10:High?12:16);
     // The follow camera blurs a distant forest without bright points in it, so
     // the sprites are only worth their time on Cinematic. With fewer rings or
@@ -514,6 +518,8 @@ bool APrimalPawn::SelectChimp(int Choice)
     BodyScale=Choice==2?.60:Choice==1?.92:1.;
     UE_LOG(LogTemp,Display,TEXT("PRIMAL character %s"),*Selected->GetName());
     Body->SetSkinnedAssetAndUpdate(Selected);
+    FullMesh=Selected;
+    LightMesh=nullptr;
     Body->SetCustomPrimitiveDataFloat(PrimalCoat::LightScaleIndex,Scene.CoatBounce*FMath::Exp2(Valley->DaylightStops));
     SetActorScale3D(FVector(BodyScale));
     Id.Reset();
@@ -554,6 +560,31 @@ bool APrimalPawn::SelectChimp(int Choice)
     ResetMuscles();
     DressMuscles();
     return true;
+}
+
+static void LeaveHairOutOfRays(USkeletalMesh* Mesh);
+
+void APrimalPawn::FindLight()
+{
+    const FString Path=FullMesh->GetPackage()->GetName()+TEXT("_light");
+    if (FPackageName::DoesPackageExist(Path))
+        LightMesh=LoadObject<USkeletalMesh>(nullptr,*(Path+TEXT(".")+FPackageName::GetShortName(Path)));
+    // A light mesh of an older export would twist the animal.
+    if (LightMesh && LightMesh->GetRefSkeleton().GetNum()!=FullMesh->GetRefSkeleton().GetNum()) LightMesh=nullptr;
+    if (FApp::CanEverRender()) LeaveHairOutOfRays(LightMesh);
+    UE_LOG(LogTemp,Display,TEXT("PRIMAL lighter mesh of %s: %s"),*FullMesh->GetName(),LightMesh?TEXT("yes"):TEXT("no"));
+}
+
+void APrimalPawn::DrawLight(bool Light)
+{
+    USkeletalMesh* Wanted=Light && LightMesh?LightMesh:FullMesh;
+    if (!Wanted || Body->GetSkinnedAsset()==Wanted) return;
+    // The materials with their muscles, and the wet patches, stay on the
+    // component. Only the pose has to be put back.
+    TArray<FTransform> Kept=Body->BoneSpaceTransforms;
+    Body->SetSkinnedAssetAndUpdate(Wanted);
+    if (Kept.Num()==Wanted->GetRefSkeleton().GetNum()) Body->BoneSpaceTransforms=MoveTemp(Kept);
+    Body->MarkRefreshTransformDirty();
 }
 
 void APrimalPawn::SetupPlayerInputComponent(UInputComponent* Input)
@@ -671,13 +702,16 @@ void APrimalPawn::SavePhoto()
 void APrimalPawn::Tick(float Dt)
 {
     Super::Tick(Dt);
+    if (Troop) Troop->Detail();
     if (Troop && Troop->ReviewTick(Dt)) return;
     KeepMuscles();
     if (Review)
     {
         CaptureReview();
         // -WithTroop, to film and to time the reviews with the others around.
-        if (Troop) Troop->Play(Dt);
+        // The speed study moves them itself, by the same step every frame.
+        static const bool Timing=FCString::Stristr(FCommandLine::Get(),TEXT("SpeedStudy="))!=nullptr;
+        if (Troop && !Timing) Troop->Play(Dt);
         return;
     }
     auto* PC=Cast<APlayerController>(Controller);
@@ -784,8 +818,28 @@ void APrimalPawn::ResetCoat()
         Body->SetCustomPrimitiveDataVector3(4*I,FVector::ZeroVector);
 }
 
+// The rays for soft light and dull reflections meet the body. Its long hairs are
+// thinner than those rays can show, and cost more than the rest of the animal.
+static void LeaveHairOutOfRays(USkeletalMesh* Mesh)
+{
+    auto* Data=Mesh?Mesh->GetResourceForRendering():nullptr;
+    if (!Data) return;
+    for (auto& Level:Data->LODRenderData)
+        for (auto& Part:Level.RenderSections)
+            if (Part.MaterialIndex==3 && Part.bVisibleInRayTracing)
+            {
+                FlushRenderingCommands();
+                Part.bVisibleInRayTracing=false;
+            }
+}
+
 void APrimalPawn::DressMuscles()
 {
+    if (Western() && FApp::CanEverRender())
+    {
+        LeaveHairOutOfRays(FullMesh);
+        Body->MarkRenderStateDirty();
+    }
     // An earlier animal's materials would otherwise stay on this one.
     Body->EmptyOverrideMaterials();
     if (!Western() || !FApp::CanEverRender() || FParse::Param(FCommandLine::Get(),TEXT("NoMuscles"))) return;

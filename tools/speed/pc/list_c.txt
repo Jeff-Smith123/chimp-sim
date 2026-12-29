@@ -1,0 +1,7 @@
+settings|-SpeedStudy=C:\chimp-sim\build\ClaudeSpeed\tools\speed\settings.txt|1000
+limb_passes|-LimbRoute=0 -LimbRun -csvCaptureFrames=1000 -csvGpuStats -csvCategories=VSM,DrawCall -csvStatCounts|300
+river_passes|-RiverRun -csvCaptureFrames=1000 -csvGpuStats -csvCategories=VSM,DrawCall -csvStatCounts|300
+mus1_on|-Look=1 -LimbRoute=0 -LimbRun|300
+mus1_off|-Look=1 -LimbRoute=0 -LimbRun -NoMuscles|300
+mus2_on|-Look=1 -LimbRoute=0 -LimbRun|300
+mus2_off|-Look=1 -LimbRoute=0 -LimbRun -NoMuscles|300

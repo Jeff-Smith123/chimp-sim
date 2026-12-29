@@ -21,7 +21,7 @@ void APrimalPawn::ResetPlayer()
     ClimbAxis=ClimbTravel=FVector2D::ZeroVector;
     WasClimbing=false;
     Boulder=0;
-    ClimbPhase=ClimbPower=ClimbTransition=0;
+    ClimbPhase=ClimbPower=ClimbTransition=0; HoldCount=0;
     Wading=Coil=Slide=MountLeft=Jolt=JoltSpeed=Cling=FreeArm=PushOff=Effort=0;
     SwimTransition=SwimDrive=Ashore=ShakePower=0;
     ShakeTime=ShakeLength;
@@ -189,10 +189,12 @@ void APrimalPawn::Advance(double Dt,FVector Stick,bool Run,bool Jump,bool Grab,b
         double R=T.Radius+35*BodyScale;
         const bool Fast=Run && !Tired;
         const bool Mounting=MountLeft>0;
-        // Each pull of an arm speeds the body up, and it slows in between.
+        // The body hangs almost still while the next arm reaches up. Then
+        // the pull of that arm and the push of the other leg heave it up.
         // Going down, the body drops below one planted hand until that arm is
         // straight, then is caught by the other (Hockings et al. 2007, video S1).
-        const double Pulse=1+(Stick.X<0?.62:.26)*ClimbPower*FMath::Sin(4*PI*(ClimbPhase-(Stick.X<0?.02:.13)));
+        const double Pulse=1+(Stick.X<0?.62:.72*(1-.8*FMath::Abs(Stick.Y)))*ClimbPower*FMath::Sin(4*PI*(ClimbPhase-(Stick.X<0?.02:.0)));
+        ClimbPace=Pulse;
         CoilTime+=Dt;
         Coil=FMath::SmoothStep(.10,.30,CoilTime)*(1-FMath::SmoothStep(.46,.68,CoilTime));
         const double Spring=1-.72*Coil+.55*FMath::SmoothStep(.46,.60,CoilTime)*(1-FMath::SmoothStep(.70,1.,CoilTime));

@@ -683,16 +683,24 @@ UMaterial* GuardHair(bool Western=false)
     return M;
 }
 
-USkeletalMesh* Chimp(bool Textured=false,const FString& Variant=TEXT(""),UMaterial* Coat=nullptr)
+// Light reads the mesh of tools/chimp_light.py and wears the materials that the
+// full one already has.
+USkeletalMesh* Chimp(bool Textured=false,const FString& Variant=TEXT(""),UMaterial* Coat=nullptr,bool Light=false)
 {
     const bool Western=!Variant.IsEmpty();
-    FString Archive=Western?TEXT("Intermediate/Western/")+Variant+TEXT(".bin"):FString(Textured?TEXT("Intermediate/Character/actor.bin"):TEXT("../godot/data/chimp.bin"));
-    FString Base=Western?TEXT("Character/Western/SK_")+Variant:FString(Textured?TEXT("Character/SK_Adult"):TEXT("Chimp/SK_Chimp"));
+    FString Archive=Western?TEXT("Intermediate/Western/")+Variant+(Light?TEXT("_light.bin"):TEXT(".bin")):FString(Textured?TEXT("Intermediate/Character/actor.bin"):TEXT("../godot/data/chimp.bin"));
+    FString Base=Western?TEXT("Character/Western/SK_")+Variant+(Light?TEXT("_light"):TEXT("")):FString(Textured?TEXT("Character/SK_Adult"):TEXT("Chimp/SK_Chimp"));
     FReader R(*Archive);
     USkeletalMesh* S=Asset<USkeletalMesh>(Base);
     USkeleton* Rig=Asset<USkeleton>(Base+TEXT("_Skeleton"));
-    auto* Fur=Western?WesternSurface(Variant,false):Textured?ChimpSurface():Material(TEXT("Coat"),.81f,true);
-    auto* Face=Western?WesternSurface(Variant,true):Textured?GuardHair():Material(TEXT("Skin"),.54f,true);
+    auto Worn=[&](const TCHAR* Part){
+        const FString Name=TEXT("M_")+Variant+Part;
+        auto* M=LoadObject<UMaterial>(nullptr,*(TEXT("/Game/Primal/Character/Western/")+Name+TEXT(".")+Name));
+        if (!M) UE_LOG(LogTemp,Fatal,TEXT("Import the full chimps first. Missing %s"),*Name);
+        return M;
+    };
+    auto* Fur=Light?Worn(TEXT("_fur")):Western?WesternSurface(Variant,false):Textured?ChimpSurface():Material(TEXT("Coat"),.81f,true);
+    auto* Face=Light?Worn(TEXT("_eyes")):Western?WesternSurface(Variant,true):Textured?GuardHair():Material(TEXT("Skin"),.54f,true);
     auto* Eye=Textured?nullptr:Material(TEXT("Eye"),.16f,true);
     FSkeletalMeshImportData Data;
     Data.bHasNormals=true;
@@ -1514,6 +1522,14 @@ int32 UPrimalBakeCommandlet::Main(const FString& Params)
         auto* Coat=PrimalBake::GuardHair(true);
         for (const TCHAR* Variant:{TEXT("male"),TEXT("female"),TEXT("juvenile")})
             if (!PrimalBake::Chimp(true,Variant,Coat)) return 1;
+        return 0;
+    }
+    if (FParse::Param(*Params,TEXT("LightOnly")))
+    {
+        auto* Coat=LoadObject<UMaterial>(nullptr,TEXT("/Game/Primal/Character/Western/M_Coat.M_Coat"));
+        if (!Coat) return 1;
+        for (const TCHAR* Variant:{TEXT("male"),TEXT("female"),TEXT("juvenile")})
+            if (!PrimalBake::Chimp(true,Variant,Coat,true)) return 1;
         return 0;
     }
     if (FParse::Param(*Params,TEXT("CharacterOnly")))

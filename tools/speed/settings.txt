@@ -1,0 +1,18 @@
+# Settings that shouldn't be visible, each on its own. The last two are the
+# price of what is known to show, for comparison.
+place walk 0 0 0
+place walk 900 -900 200
+place limb
+rounds 3
+trial shadow_lod    | r.Shadow.NaniteLODBias=1
+trial shadow_plain  | r.Shadow.Virtual.NonNanite.IncludeInCoarsePages=0
+trial shadow_still  | r.Shadow.Virtual.Clipmap.WPODisableDistance.LodBias=1
+trial shadow_rays   | r.Shadow.Virtual.SMRT.RayCountDirectional=3
+trial light_step    | r.Lumen.ScreenProbeGather.StochasticInterpolation=2
+trial light_half    | r.Lumen.ScreenProbeGather.IntegrateDownsampleFactor=2
+trial rays_near     | r.RayTracing.Culling.Radius=10000 | r.RayTracing.Culling.Angle=2
+trial rays_animal   | r.RayTracing.Geometry.SkeletalMeshes=0
+trial mirror_async  | r.Lumen.Reflections.AsyncCompute=1
+trial plants_hidden | r.InstanceCulling.OcclusionCull=1
+trial nanite_edge   | r.Nanite.MaxPixelsPerEdge=1.5
+trial screen_80     | r.ScreenPercentage=80

@@ -14,7 +14,7 @@ static FFlesh Displace(const float* Map,const FVector& P,const FVector& N,double
         const double Along=D|A, Half2=A|A, Fat=double(M[7])*M[7];
         const double Q=(D|D)*Fat+Along*Along*(1.-Fat/Half2);
         const double Side=(I<PerSide?std::abs(P.Y):1e6)-M[3];
-        if (Q>=1. || Side<=0) continue;
+        if (Q>=1. || Side<=0 || (D|D)>=Reach*Reach) continue;
         const double S=FMath::Clamp(Side/EdgeWidth,0.,1.), Mask=S*S*(3-2*S);
         const double E=1-Q, G=1-Q*Q, Firm=M[11];
         const double F=FMath::Lerp(E*E*(1-Groove*Q),G*G*(1-FirmGroove*Q*Q),Firm);
@@ -213,6 +213,8 @@ static int FleshCheck(APrimalPawn* P)
         {
             ++Frames;
             for (float V:P->MuscleMap) Finite&=std::isfinite(V);
+            // The shader passes by everything beyond Reach.
+            for (int M=0;M<Count;++M) { const float* T=&P->MuscleMap[M*16]; Finite&=T[7]*Reach>.999 && FVector(T[4],T[5],T[6]).Size()*Reach>.999; }
             for (int M=0;M<Count;++M)
             {
                 const FVector Push=FVector(P->MuscleMap[M*16+8],P->MuscleMap[M*16+9],P->MuscleMap[M*16+10])/P->BodyScale;

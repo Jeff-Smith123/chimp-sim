@@ -30,14 +30,15 @@ struct FScreen
     }
 };
 
+static bool OneTree=false;
 static void Draw(FScreen& S,APrimalPawn* P,const std::string& View)
 {
     const FVector Fwd=FRotator(0,P->Heading,0).Vector(),Right=FVector::UpVector^Fwd;
-    const double K=P->BodyScale; const FVector Aim=P->Pos+FVector(0,0,(52+38*P->Upright+(P->Hanging()?52:0))*K);
+    const double K=P->BodyScale; const FVector Aim=P->Pos+FVector(0,0,(52+38*P->Upright+(P->Hanging()?52:P->Climbing()?28:0))*K);
     // A fixed compass direction shows turns. The others follow the animal.
     S.Look(Aim+(View=="front"?Fwd*330+FVector(0,0,35):View=="back"?Fwd*-330+FVector(0,0,60):
         View=="under"?Right*330+Fwd*70+FVector(0,0,10):View=="play"?Fwd*-390+FVector(0,0,182):View=="fixed"?FVector(-60,340,70):View=="out"?FVector(P->Outward.X,P->Outward.Y,0).RotateAngleAxis(55,FVector::UpVector)*420+FVector(0,0,130):View=="feet"?Right*190+FVector(0,0,-20):Right*340+FVector(0,0,15))*K,
-        View=="feet"?Aim-FVector(0,0,30*K):Aim,46);
+        View=="feet"?Aim-FVector(0,0,30*K):Aim,P->Climbing()?56:46);
     // Close to the hands, from outside the animal's left.
     if (View=="hands")
     {
@@ -52,9 +53,9 @@ static void Draw(FScreen& S,APrimalPawn* P,const std::string& View)
     { const FVector Q[]={At(X,Y),At(X+1,Y),At(X+1,Y+1),At(X,Y),At(X+1,Y+1),At(X,Y+1)}; S.Tri(Q,FVector(168,160,140),true); S.Tri(Q+3,FVector(168,160,140),true); }
     for (int I:P->Nearby)
     {
-        const auto& T=P->Valley->Trees[I]; if (T.Radius>400) continue;
+        const auto& T=P->Valley->Trees[I]; if (T.Radius>400 || (OneTree && I!=P->Tree)) continue;
         // Leave out trunks between the camera and the animal.
-        if (View!="lens") { FVector D=P->Pos-S.Eye; D.Z=0; FVector G=T.Base-S.Eye; G.Z=0; const double A=(G|D)/D.Size(); if (A>-T.Radius && A<D.Size()+T.Radius && std::abs((G^D).Z)/D.Size()<T.Radius+130) continue; }
+        if (View!="lens" && !OneTree) { FVector D=P->Pos-S.Eye; D.Z=0; FVector G=T.Base-S.Eye; G.Z=0; const double A=(G|D)/D.Size(); if (A>-T.Radius && A<D.Size()+T.Radius && std::abs((G^D).Z)/D.Size()<T.Radius+130) continue; }
         const double Tall=FMath::Max(900.,P->Pos.Z-T.Base.Z+400.);
         for (int A=0;A<16;++A)
         {
@@ -125,7 +126,7 @@ static const std::map<std::string,std::vector<FBeat>>& Scenes()
         {"turn",{{20,O,0,0},{90,W,0,0},{90,D,0,0},{90,W*-1,0,0},{60,O,0,0}}},
         {"runturn",{{20,O,0,0},{90,W,1,0},{60,D,1,0},{60,W*-1,1,0},{60,O,0,0}}},
         {"jump",{{40,O,0,0},{1,O,0,1},{90,O,0,0},{70,W,1,0},{1,W,1,1},{90,W,1,0},{60,O,0,0}}},
-        {"climb",{{200,W,0,0},{120,O,0,0},{70,D,0,0},{60,W*-1,0,0},{120,O,0,0}}}, {"swim",{{40,O,0,0},{165,W*-1,0,0},{70,O,0,0},{155,W,0,0},{120,O,0,0}}},
+        {"climb",{{200,W,0,0},{120,O,0,0},{70,D,0,0},{60,W*-1,0,0},{120,O,0,0}}}, {"leap",{{200,W,0,0},{270,O,0,0},{70,D,0,0},{60,W*-1,0,0},{15,O,0,0},{1,O,0,1},{104,O,0,0}}}, {"rest",{{90,W,0,0},{240,O,0,0},{60,W,0,0}}}, {"trunk",{{200,W,0,0},{90,O,0,0},{70,D,0,0},{110,W*-1,0,0},{60,W,1,0}}}, {"swim",{{40,O,0,0},{165,W*-1,0,0},{70,O,0,0},{155,W,0,0},{120,O,0,0}}},
         {"canopy",{{1200,W,0,0}}}, {"swing",{{1200,W,0,0}}}, {"roam",{{900,W,1,0}}}, {"nest",{{1500,O,0,0}}}, {"drop",{{160,O,0,0}}}, {"haul",{{220,W,0,0},{60,O,0,0}}}, {"haulfar",{{220,W,0,0},{60,O,0,0}}}};
     return All;
 }
@@ -169,11 +170,20 @@ static void Play(APrimalPawn* P,const std::string& Scene,const std::function<voi
         return;
     }
     // From the start of the game, 215 steps ahead stands a trunk, and the river lies behind.
-    if (Scene=="climb") for (int I=0;I<215;++I) P->Advance(1./60,FVector(1,0,0),false,false);
+    if (Scene=="climb" || Scene=="leap") for (int I=0;I<215;++I) P->Advance(1./60,FVector(1,0,0),false,false);
     else if (Scene!="swim")
     {
         P->Pos=FVector(8700,6750,0); P->Pos.Z=P->Valley->HeightAt(P->Pos); for (bool& B:P->Planted) B=false;
         for (int I=0;I<30;++I) P->Advance(1./60,FVector(),false,false);
+    }
+    if ((OneTree=Scene=="trunk" || Scene=="rest"))
+    {
+        // Up the tree whose trunk is nearest to RADIUS cm.
+        const double Want=getenv("RADIUS")?atof(getenv("RADIUS")):40.; int Best=0;
+        for (int I=0;I<P->Valley->Trees.Num();++I) if (P->Valley->Trees[I].Height>900. && std::abs(P->Valley->Trees[I].Radius-Want)<std::abs(P->Valley->Trees[Best].Radius-Want)) Best=I;
+        const auto& T=P->Valley->Trees[Best]; P->Outward=FVector(1,0,0); P->Tree=Best; P->Mode=EPrimalMotion::Climb;
+        P->Pos=T.Base+P->Outward*(T.Radius+35.*P->BodyScale); P->Pos.Z+=150.; P->Heading=P->Yaw=180;
+        for (int I=0;I<20;++I) P->Advance(1./60,FVector(),false,false);
     }
     if (Scene=="drop"){ P->Pos.Z+=350; P->Mode=EPrimalMotion::Fall; }
     if (Scene.substr(0,4)=="haul")
@@ -224,6 +234,50 @@ static void Measure(APrimalPawn* P)
         });
         std::printf("%-9s %-8s slide=%6.1f worst=%5.2f@%-4d sink=%5.2f limbpop=%5.1f@%d/%d bodypop=%4.1f@%d\n",Names[P->ChimpIndex],Scene.c_str(),Slide,Worst,SlideAt,Sink,Pop,PopAt,PopLimb,Body,BodyAt);
     }
+}
+
+// How deep knees and elbows go into the bark on a climb, and the sharpest
+// change in the path of any joint relative to the animal (cm per frame squared).
+static void Bark(APrimalPawn* P)
+{
+    const FName Joints[]={"foreL","foreR","shankL","shankR","hips","thorax","head"}; const char* Sizes[]={"30","40","60","90","140"};
+    for (const char* Size:Sizes)
+    {
+        setenv("RADIUS",Size,1); double Deep[7],Sharp[7]={}; int At[7]={}; for (double& D:Deep) D=1e9; FVector Old[7],Older[7];
+        Play(P,"trunk",[&](int F)
+        {
+            for (int I=0;I<7;++I)
+            {
+                const FVector Local=P->Pose[P->Id.FindChecked(Joints[I])].GetLocation(), World=P->ActorPose.TransformPosition(Local);
+                if (P->Tree>=0) { const FVector Off=World-P->Valley->Trees[P->Tree].Base; Deep[I]=std::min(Deep[I],Off.Size2D()-P->Valley->BarkRadius(P->Tree,Off.GetSafeNormal2D(),World.Z)); }
+                const double Jerk=(Local-Old[I]*2+Older[I]).Size(); if (F>1 && Jerk>Sharp[I]) { Sharp[I]=Jerk; At[I]=F; }
+                Older[I]=Old[I]; Old[I]=Local;
+            }
+        });
+        std::printf("chimp %d trunk %s:",P->ChimpIndex,Size); for (int I=0;I<7;++I) std::printf(" %s %.1f/%.1f@%d",(const char*[]){"foreL","foreR","shankL","shankR","hips","thorax","head"}[I],Deep[I],Sharp[I],At[I]); std::printf("\n");
+    }
+}
+
+// How deep finger joints and wrists go into any trunk nearby on a leap from tree to tree.
+static void Landing(APrimalPawn* P)
+{
+    Play(P,"leap",[&](int F)
+    {
+        if (F<600) return;
+        double Deep=99; std::string Which;
+        for (auto& [Name,Bone]:P->Id)
+        {
+            const std::string N=Name; if (N.find("Toe")==N.npos && N.find("hand")==N.npos && N.find("foot")==N.npos && N.find("fore")==N.npos && N.find("shank")==N.npos && N!="head") continue;
+            const FVector World=P->ActorPose.TransformPosition(P->Pose[Bone].GetLocation());
+            for (int T:P->Nearby)
+            {
+                const FVector Off=World-P->Valley->Trees[T].Base; if (Off.Size2D()>400) continue;
+                const double Room=Off.Size2D()-P->Valley->BarkRadius(T,Off.GetSafeNormal2D(),World.Z);
+                if (Room<Deep) { Deep=Room; Which=N; }
+            }
+        }
+        if (Deep<0) std::printf("chimp %d frame %d %s %.1f cm in the bark, mode %d tree %d change %.2f\n",P->ChimpIndex,F,Which.c_str(),-Deep,int(P->Mode),P->Tree,P->ClimbTransition);
+    });
 }
 
 static int Trace(APrimalPawn* P,const std::string& Scene)
