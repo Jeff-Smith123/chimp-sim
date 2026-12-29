@@ -375,6 +375,22 @@ int main(int Argc,char** Argv)
         }
         return 0;
     }
+    if (What=="places")
+    {
+        // Walk to every nest place like the film does, and say where that does not get there.
+        auto* P=Spawn(Argc>3?atoi(Argv[3]):0); int Good=0;
+        for (int N=0;N<Forest->Nests.Num();++N)
+        {
+            const bool On=P->StartNestRoute(N); const FVector From=P->Pos; double Least=1e9; bool Seen=false;
+            for (int F=0;F<240 && On;++F)
+            {
+                P->Advance(1./60,FVector(.6,0,0),false,false); P->Camera(1./60);
+                Least=std::min(Least,FVector::Dist2D(P->Pos,Forest->Nests[N].Frame.GetLocation())); Seen|=P->NestNear()==N;
+            }
+            Good+=Seen; if (!Seen) std::printf("place %d kind %d limb %d: started %d, nearest %.0f, went %.0f, limb %d mode %d at %.0f %.0f %.0f\n",N,Forest->Nests[N].Kind,Forest->Nests[N].Limb,On,Least,(P->Pos-From).Size2D(),P->LimbUnderfoot,int(P->Mode),P->Pos.X,P->Pos.Y,P->Pos.Z);
+        }
+        std::printf("%d of %d places reached\n",Good,Forest->Nests.Num()); return 0;
+    }
     if (What=="nest")
     {
         // One nest from start to end. NEST chooses the place.

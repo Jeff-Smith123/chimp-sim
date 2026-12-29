@@ -1,6 +1,8 @@
 // Compares speed settings within one run of the game. Included by
 // PrimalReview.cpp. Two launches differ by more than most settings do, so
-// every trial is measured several times, always next to the untouched game.
+// every trial is measured several times, each time between two stretches of the
+// untouched game. Even within a run the speed drifts, for example when somebody
+// opens another program.
 //
 // -PrimalReview -SpeedStudy=C:\path\trials.txt reads one entry per line:
 //   place walk 0 0 0           forward, right (cm from the start) and heading
@@ -14,6 +16,12 @@
 //   traced KIND 0   rays for indirect light pass through it
 //   sway KIND CM    the distance at which it stops moving in the wind
 //   shown KIND 0    it isn't drawn at all, to see what it costs
+// The kind "chimp" is every chimp in the level, for the words shadow, traced
+// and shown. "troop" is all of them but the player's, who come along with
+// -WithTroop. Only for the chimps:
+//   bounds chimp X    scales the box that says where it can be seen
+//   hair shown 0      leaves out the long guard hairs
+//   hair traced 1     rays meet the guard hairs too, not only the body
 // Results go to Saved/Profiling/Primal/Speed.csv for tools/speed_report.py.
 // With -SpeedPictures it saves a settled picture of every trial instead.
 
@@ -27,7 +35,7 @@ struct FStudy
     TArray<FPlace> Places;
     TArray<FTrial> Trials;
     int Rounds=4;
-    FString Rows=TEXT("Place,Round,Trial,FrameTime,GPUTime,GameThreadTime,RenderThreadTime\n");
+    FString Rows=TEXT("Place,Round,Slot,Trial,FrameTime,GPUTime,GameThreadTime,RenderThreadTime\n");
     // Undoes the trial that is on, in reverse order.
     TArray<TFunction<void()>> Undo;
 
@@ -68,6 +76,9 @@ struct FStudy
     // setting without effect.
     bool Apply(const FTrial& Trial,AActor* Forest)
     {
+        TArray<UPoseableMeshComponent*> Chimps;
+        for (TActorIterator<APrimalPawn> It(Forest->GetWorld());It;++It)
+            if (auto* Body=It->FindComponentByClass<UPoseableMeshComponent>()) Chimps.Add(Body);
         for (const FString& Edit:Trial.Edits)
         {
             FString Key,Value;
@@ -85,22 +96,74 @@ struct FStudy
             Edit.ParseIntoArrayWS(Words);
             if (Words.Num()!=3) { UE_LOG(LogTemp,Error,TEXT("PRIMAL speed: can't read \"%s\""),*Edit); return false; }
             const FString& What=Words[0];
+            if (What==TEXT("hair"))
+            {
+                const bool On=FCString::Atof(*Words[2])>0;
+                // Two chimps can share a mesh, and with it the ray tracing switch.
+                TSet<FSkeletalMeshRenderData*> Seen;
+                // Hiding is up to each animal. Rays belong to the mesh, also to
+                // the one that an animal changes to during the trial.
+                TArray<TPair<UPoseableMeshComponent*,USkeletalMesh*>> Worn;
+                for (auto* Body:Chimps)
+                {
+                    auto* Pawn=CastChecked<APrimalPawn>(Body->GetOwner());
+                    if (Words[1]==TEXT("shown")) Worn.Emplace(Body,Cast<USkeletalMesh>(Body->GetSkinnedAsset()));
+                    else for (USkeletalMesh* M:{Pawn->FullMesh.Get(),Pawn->LightMesh.Get()}) if (M) Worn.Emplace(Body,M);
+                }
+                for (const auto& Pair:Worn)
+                {
+                    auto* Body=Pair.Key;
+                    auto* Mesh=Pair.Value;
+                    auto* Data=Mesh?Mesh->GetResourceForRendering():nullptr;
+                    // The fourth part of the imported chimps. See Chimp() in the bake.
+                    constexpr int Slot=3;
+                    int Section=INDEX_NONE;
+                    if (Data) Section=Data->LODRenderData[0].RenderSections.IndexOfByPredicate([](const auto& P){ return P.MaterialIndex==Slot; });
+                    if (Section==INDEX_NONE) { UE_LOG(LogTemp,Error,TEXT("PRIMAL speed: this chimp has no guard hair")); return false; }
+                    if (Words[1]==TEXT("shown"))
+                    {
+                        Body->ShowMaterialSection(Slot,Section,On,0);
+                        Undo.Add([Body,Section]{ Body->ShowMaterialSection(Slot,Section,true,0); });
+                    }
+                    else if (Words[1]==TEXT("traced"))
+                    {
+                        auto Trace=[Chimps,Data,Section](bool Yes)
+                        {
+                            FlushRenderingCommands();
+                            Data->LODRenderData[0].RenderSections[Section].bVisibleInRayTracing=Yes;
+                            for (auto* C:Chimps) C->MarkRenderStateDirty();
+                        };
+                        if (Seen.Contains(Data)) continue;
+                        Seen.Add(Data);
+                        const bool Was=Data->LODRenderData[0].RenderSections[Section].bVisibleInRayTracing;
+                        Trace(On);
+                        Undo.Add([Trace,Was]{ Trace(Was); });
+                    }
+                    else { UE_LOG(LogTemp,Error,TEXT("PRIMAL speed: can't read \"%s\""),*Edit); return false; }
+                }
+                continue;
+            }
             const float X=FCString::Atof(*Words[2]);
             int Found=0;
-            TArray<UInstancedStaticMeshComponent*> Parts;
-            Forest->GetComponents(Parts);
+            const bool Troop=Words[1]==TEXT("troop"), Chimp=Troop || Words[1]==TEXT("chimp");
+            TArray<UMeshComponent*> Parts;
+            if (!Chimp) Forest->GetComponents(Parts);
+            else for (auto* Body:Chimps)
+                // The player's chimp has brought the others into the world.
+                if (!Troop || Cast<APrimalPawn>(Body->GetOwner()->GetOwner())) Parts.Add(Body);
             for (auto* C:Parts)
             {
                 // Components are called after their kind and a number.
                 int Cut;
                 const FString Name=C->GetName();
-                if (!Name.FindLastChar(TEXT('_'),Cut) || Name.Left(Cut)!=Words[1]) continue;
+                if (!Chimp && (!Name.FindLastChar(TEXT('_'),Cut) || Name.Left(Cut)!=Words[1])) continue;
                 ++Found;
-                if (What==TEXT("reach"))
+                auto* Plants=Cast<UInstancedStaticMeshComponent>(C);
+                if (What==TEXT("reach") && Plants)
                 {
-                    const int Near=C->InstanceStartCullDistance, Far=C->InstanceEndCullDistance;
-                    C->SetCullDistances(FMath::RoundToInt(Near*X),FMath::RoundToInt(Far*X));
-                    Undo.Add([C,Near,Far]{ C->SetCullDistances(Near,Far); });
+                    const int Near=Plants->InstanceStartCullDistance, Far=Plants->InstanceEndCullDistance;
+                    Plants->SetCullDistances(FMath::RoundToInt(Near*X),FMath::RoundToInt(Far*X));
+                    Undo.Add([Plants,Near,Far]{ Plants->SetCullDistances(Near,Far); });
                 }
                 else if (What==TEXT("shadow"))
                 {
@@ -114,11 +177,17 @@ struct FStudy
                     C->SetVisibleInRayTracing(X>0);
                     Undo.Add([C,Was]{ C->SetVisibleInRayTracing(Was); });
                 }
-                else if (What==TEXT("sway"))
+                else if (What==TEXT("bounds") && Chimp)
                 {
-                    const int Was=C->WorldPositionOffsetDisableDistance;
-                    C->SetWorldPositionOffsetDisableDistance(FMath::RoundToInt(X));
-                    Undo.Add([C,Was]{ C->SetWorldPositionOffsetDisableDistance(Was); });
+                    const float Was=C->BoundsScale;
+                    C->SetBoundsScale(X);
+                    Undo.Add([C,Was]{ C->SetBoundsScale(Was); });
+                }
+                else if (What==TEXT("sway") && Plants)
+                {
+                    const int Was=Plants->WorldPositionOffsetDisableDistance;
+                    Plants->SetWorldPositionOffsetDisableDistance(FMath::RoundToInt(X));
+                    Undo.Add([Plants,Was]{ Plants->SetWorldPositionOffsetDisableDistance(Was); });
                 }
                 else if (What==TEXT("shown"))
                 {
@@ -157,22 +226,18 @@ void APrimalPawn::SpeedStudy(const FString& Path)
     }
     const int Rounds=Shoot?1:Study.Rounds, Span=Settle+(Shoot?30:Timed);
     const int F=(Frame-Warm-1)%Span, Turn=(Frame-Warm-1)/Span;
-    const int Count=Study.Trials.Num();
+    // The untouched game, a trial, the untouched game, the next trial, ...
+    const int Count=Shoot?Study.Trials.Num():2*Study.Trials.Num()-1;
     if (Turn>=Study.Places.Num()*Rounds*Count)
     {
         Study.Restore();
-        if (!Shoot)
-        {
-            const FString Folder=FPaths::ProjectSavedDir()/TEXT("Profiling/Primal");
-            IFileManager::Get().MakeDirectory(*Folder,true);
-            if (!FFileHelper::SaveStringToFile(Study.Rows,*(Folder/TEXT("Speed.csv")),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)) ++Failures;
-        }
         Quit();
         return;
     }
     const int Where=Turn/(Rounds*Count), Round=(Turn/Count)%Rounds;
     // Every other round runs backwards, against slow drift such as heat.
-    const int Which=Round%2?Count-1-Turn%Count:Turn%Count;
+    const int Slot=Turn%Count, Step=Round%2?Count-1-Slot:Slot;
+    const int Which=Shoot?Step:Step%2?(Step+1)/2:0;
     const auto& Place=Study.Places[Where];
     if (F==0)
     {
@@ -197,10 +262,17 @@ void APrimalPawn::SpeedStudy(const FString& Path)
             Advance(1./60,FVector::ZeroVector,false,false);
             Camera(1);
         }
+        if (Troop)
+        {
+            // The same three chimps doing the same things in every trial.
+            Troop->Random.Initialize(1);
+            Troop->Place();
+        }
     }
     const bool Going=F>=Settle && !Shoot;
     if (Place.Limb && Going) StepLimbRoute();
     else Advance(1./60,Going?FVector::ForwardVector:FVector::ZeroVector,false,false);
+    if (Troop) Troop->Play(1.f/60);
     Camera(1./60);
     if (Shoot)
     {
@@ -212,10 +284,16 @@ void APrimalPawn::SpeedStudy(const FString& Path)
     RouteSamples.Add({FPlatformTime::Seconds(),FPlatformTime::ToMilliseconds64(RHIGetGPUFrameCycles()),
         FPlatformTime::ToMilliseconds64(GGameThreadTime),FPlatformTime::ToMilliseconds64(GRenderThreadTime)});
     if (F==Span-1)
+    {
         for (int I=6;I<RouteSamples.Num();++I)
         {
             const auto& R=RouteSamples[I];
-            Study.Rows+=FString::Printf(TEXT("%d,%d,%s,%.4f,%.4f,%.4f,%.4f\n"),Where,Round,*Study.Trials[Which].Name,
+            Study.Rows+=FString::Printf(TEXT("%d,%d,%d,%s,%.4f,%.4f,%.4f,%.4f\n"),Where,Round,Slot,*Study.Trials[Which].Name,
                 (R.Tick-RouteSamples[I-1].Tick)*1000.,R.Gpu,R.Game,R.Render);
         }
+        // Written every time, so that a run that is stopped still counts.
+        const FString Folder=FPaths::ProjectSavedDir()/TEXT("Profiling/Primal");
+        IFileManager::Get().MakeDirectory(*Folder,true);
+        if (!FFileHelper::SaveStringToFile(Study.Rows,*(Folder/TEXT("Speed.csv")),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)) ++Failures;
+    }
 }

@@ -12,10 +12,14 @@
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/FileManager.h"
+#include "HAL/IConsoleManager.h"
 #include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
+
+static TAutoConsoleVariable<int32> TroopDetail(TEXT("primal.TroopDetail"),1,
+    TEXT("Meshes of the other chimps. 0: always every hair, 1: lighter ones from a few metres away, 2: always the lighter ones"));
 
 namespace PrimalSocial
 {
@@ -130,6 +134,7 @@ bool FPrimalTroop::Spawn()
         New->CanopyLight->SetVisibility(false);
         New->SoilLight->SetVisibility(false);
         if (!New->SelectChimp(CastList[I].Mesh)) return false;
+        New->FindLight();
         if (FApp::CanEverRender())
         {
             // Runtime-only prop. No map, skeleton, or baked materials are edited.
@@ -226,6 +231,25 @@ bool FPrimalTroop::Grounded(int I) const
     const auto& A=P(I);
     return (A.Mode==EPrimalMotion::Idle || A.Mode==EPrimalMotion::Walk || A.Mode==EPrimalMotion::Sprint)
         && A.LimbUnderfoot==INDEX_NONE && Forest.River(A.Pos)<A.Pos.Z+4.;
+}
+
+void FPrimalTroop::Detail()
+{
+    if (!Ready()) return;
+    // Compared side by side at 3.5 m through the lens of the game. A longer
+    // lens, as in photo mode, brings the animal closer.
+    constexpr double Far=330., Near=280.;
+    const double Zoom=FMath::Tan(FMath::DegreesToRadians(39.))/FMath::Tan(FMath::DegreesToRadians(.5*Host.View->FieldOfView));
+    const FVector Eye=Host.View->GetComponentLocation();
+    const int Rule=TroopDetail.GetValueOnGameThread();
+    for (int I=1;I<Count;++I)
+    {
+        auto& A=P(I);
+        const bool Now=A.LightMesh && A.Body->GetSkinnedAsset()==A.LightMesh.Get();
+        // Two limits, so that an animal on the line doesn't switch to and fro.
+        const double Away=(FVector::Dist(Eye,A.Pos)-60.*A.BodyScale)/Zoom;
+        A.DrawLight(Rule==1?Away>(Now?Near:Far):Rule>1);
+    }
 }
 
 void FPrimalTroop::Play(float Dt)

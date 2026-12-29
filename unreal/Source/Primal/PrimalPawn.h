@@ -102,6 +102,9 @@ public:
     UPROPERTY(VisibleAnywhere) TObjectPtr<UCameraComponent> View;
     UPROPERTY(VisibleAnywhere) TObjectPtr<URectLightComponent> CanopyLight;
     UPROPERTY(VisibleAnywhere) TObjectPtr<class UPointLightComponent> SoilLight;
+    // What Body wears: every hair, or fewer for a troop member further away.
+    UPROPERTY() TObjectPtr<class USkeletalMesh> FullMesh;
+    UPROPERTY() TObjectPtr<class USkeletalMesh> LightMesh;
     UPROPERTY() TObjectPtr<APrimalForest> Valley;
     UPROPERTY() TObjectPtr<class UMaterialInstanceDynamic> Lens;
 
@@ -135,6 +138,10 @@ private:
     TSharedPtr<struct FPrimalTroop> Troop;
     bool TroopMember=false;
     bool SelectChimp(int Choice);
+    // The same animal with fewer hairs and triangles, for one a few metres
+    // away. Does nothing if the bake has none. Same bones, so the pose carries over.
+    void DrawLight(bool Light);
+    void FindLight();
     double BodyScale=1;
     void ToggleMenu();
     void OpenInterface();
