@@ -6,6 +6,7 @@
 
 class USkeletalMesh;
 class USplineMeshComponent;
+class UInstancedStaticMeshComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
 class UMaterialParameterCollection;
@@ -129,6 +130,8 @@ public:
     static double Bent(double Share) { return FMath::SmoothStep(.28,.86,Share); }
     // Shows a nest as it is now. Without an engine there is nothing to show.
     void ShowNest(int32 Nest);
+    // Draws all untouched nests of a kind in one go instead of one by one.
+    void BatchNests(bool Together);
     // The nearest place on the middle of a limb, seen from above.
     struct FPerch
     {
@@ -165,6 +168,10 @@ public:
 private:
     UPROPERTY(Transient) TArray<TObjectPtr<USplineMeshComponent>> Bends;
     UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> Linings;
+    void ShowGrown(int32 Nest,bool Show);
+    UPROPERTY(Transient) TArray<TObjectPtr<UInstancedStaticMeshComponent>> NestBatches;
+    // The instance of each nest while they are drawn together, else empty.
+    TArray<int32> NestInBatch;
     // Where the parts of a nest start in the two lists above, and what they show.
     TMap<int32,FIntPoint> NestParts;
     TMap<int32,double> NestShown;

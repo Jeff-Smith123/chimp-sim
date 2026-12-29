@@ -1,4 +1,5 @@
 #include "PrimalForest.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Components/SplineMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -50,7 +51,7 @@ void APrimalForest::ShowNest(int32 Nest)
     }
     const FIntPoint First=NestParts.FindChecked(Nest);
     const bool Touched=Done>0.;
-    if (Site.Grown) Site.Grown->SetVisibility(!Touched);
+    ShowGrown(Nest,!Touched);
     for (int I=0;I<NestBranches;++I)
     {
         const double Now=Bent(Done-I);
@@ -84,4 +85,60 @@ void APrimalForest::ShowNest(int32 Nest)
         C->SetWorldTransform(At);
     }
     Shown=Done;
+}
+
+void APrimalForest::ShowGrown(int32 Nest,bool Show)
+{
+    auto* One=Nests[Nest].Grown.Get();
+    if (!One) return;
+    if (NestInBatch.IsEmpty()) { One->SetVisibility(Show); return; }
+    int32& Id=NestInBatch[Nest];
+    if (Show==(Id!=INDEX_NONE)) return;
+    auto* Batch=NestBatches[Nests[Nest].Kind].Get();
+    if (Show) Id=Batch->AddInstanceById(Nests[Nest].Frame).Id;
+    else
+    {
+        Batch->RemoveInstanceById(FPrimitiveInstanceId{Id});
+        Id=INDEX_NONE;
+    }
+}
+
+void APrimalForest::BatchNests(bool Together)
+{
+    if (Nests.IsEmpty() || Together==!NestInBatch.IsEmpty()) return;
+    if (!Together)
+    {
+        for (int32 I=0;I<Nests.Num();++I)
+            if (auto* One=Nests[I].Grown.Get())
+            {
+                One->SetVisibility(NestInBatch[I]!=INDEX_NONE);
+                One->RegisterComponent();
+            }
+        for (auto& Batch:NestBatches) if (Batch) Batch->DestroyComponent();
+        NestBatches.Reset();
+        NestInBatch.Reset();
+        return;
+    }
+    NestBatches.SetNumZeroed(NestKinds.Num());
+    NestInBatch.Init(INDEX_NONE,Nests.Num());
+    for (int32 I=0;I<Nests.Num();++I)
+    {
+        auto* One=Nests[I].Grown.Get();
+        if (!One) continue;
+        auto& Batch=NestBatches[Nests[I].Kind];
+        if (!Batch)
+        {
+            // The same settings as the single ones have in the level.
+            Batch=NewObject<UInstancedStaticMeshComponent>(this);
+            Batch->SetMobility(EComponentMobility::Static);
+            Batch->SetupAttachment(GetRootComponent());
+            Batch->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            Batch->SetStaticMesh(One->GetStaticMesh());
+            Batch->SetCullDistances(0,9000);
+        }
+        const bool Shown=One->GetVisibleFlag();
+        One->UnregisterComponent();
+        if (Shown) ShowGrown(I,true);
+    }
+    for (auto& Batch:NestBatches) if (Batch) Batch->RegisterComponent();
 }
