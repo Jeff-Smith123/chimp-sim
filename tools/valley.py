@@ -1,9 +1,9 @@
 """Build instanced valley geometry from the playable height grid and Poly Haven maps."""
 from pathlib import Path
 if __package__:
-    from . import boughs, canopy, nests, river_grove, kibale
+    from . import boughs, canopy, floor_plants, nests, river_grove, kibale
 else:
-    import boughs, canopy, nests, river_grove, kibale
+    import boughs, canopy, floor_plants, nests, river_grove, kibale
     import trees as scanned, found
 import struct, zlib, io, json
 import numpy as np
@@ -859,6 +859,10 @@ def build():
             np.add.at(shade,(j.clip(0,side-1),i.clip(0,side-1)),mass)
     ao=.16*gaussian_filter(shade,1.)+.56*gaussian_filter(shade,2.)+.28*gaussian_filter(shade,5.6)
     cv2.imwrite(str(out/'Contacts.png'),np.uint8(np.clip(255*np.exp(-1.5*ao),65,255)))
+    wanted={kind:[] for row in floor_plants.plan for kind,_,_ in row}
+    for kind,m,_ in models:
+        if kind in wanted: wanted[kind].append(m.arrays())
+    floor_plants.sheet(out,wanted)
     integer(len(models))
     for kind,m,rows in models:
         if not np.isfinite(rows).all():raise ValueError(f'Invalid {kind} transform')

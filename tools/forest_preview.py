@@ -28,6 +28,10 @@ reach = {'tuft': 24, 'grass': 24, 'shoot': 24, 'litter': 15, 'duff': 15, 'figfal
          'ms_butterfly': 45, 'cc0_pieris': 26, 'cc0_frog': 18, 'cc0_spider': 18, 'cc0_web': 22, 'dry_branches_medium_01': 22}
 
 
+# The picture given with --floor.
+painted = []
+
+
 class Archive:
     def __init__(self, path):
         self.stream = io.BytesIO(zlib.decompress(path.read_bytes()[4:]))
@@ -109,14 +113,16 @@ class Shader:
             else: node.inputs[index].default_value = value
         return node.outputs[2]
 
-    def finish(self, surface):
-        """Air between the camera and everything it sees."""
+    def finish(self, surface, solid=None):
+        """Air between the camera and everything it sees, but not where a leaf
+        is cut out: there the air would count once for every leaf."""
         far, colour = self.fog
         distance = self.node('CameraData').outputs['View Distance']
         thick = self.math('SUBTRACT', 1., self.math('EXPONENT', self.math('MULTIPLY', distance, -1./far)))
         seen = self.math('MULTIPLY', thick, self.node('LightPath').outputs['Is Camera Ray'])
         air = self.node('Emission', {'Color': (*colour, 1), 'Strength': 1.})
         both = self.node('MixShader', {0: seen, 1: surface, 2: air.outputs[0]})
+        if solid is not None: both = self.node('MixShader', {0: solid, 1: self.node('BsdfTransparent').outputs[0], 2: both.outputs[0]})
         self.node('OutputMaterial', {0: both.outputs[0]})
         return self.material
 
@@ -135,9 +141,7 @@ def surface(kind, fog):
         face = s.node('BsdfPrincipled', {'Base Color': colour, 'Roughness': .5, 'Specular IOR Level': .35})
         through = s.node('BsdfTranslucent', {'Color': s.mix(1., colour, (1.5, 1.7, .55, 1), 'MULTIPLY')})
         leaf = s.node('MixShader', {0: .08 if dry else .36, 1: face.outputs[0], 2: through.outputs[0]})
-        hole = s.node('BsdfTransparent')
-        cut = s.math('GREATER_THAN', picture.outputs[1], .38)
-        return s.finish(s.node('MixShader', {0: cut, 1: hole.outputs[0], 2: leaf.outputs[0]}).outputs[0])
+        return s.finish(leaf.outputs[0], s.math('GREATER_THAN', picture.outputs[1], .38))
     if kind in ('figleaf', 'figfall'):
         picture = s.node('TexImage', image=image('Lamina.png'))
         hue = (.055, .115, .022, 1) if kind == 'figleaf' else (.19, .105, .05, 1)
@@ -146,6 +150,11 @@ def surface(kind, fog):
         return s.finish(s.node('BsdfPrincipled', {'Base Color': colour, 'Roughness': .5}).outputs[0])
     if kind in ('ground', 'ridge'):
         where = s.node('NewGeometry').outputs['Position']
+        if kind == 'ground' and painted:
+            # The paint of the floor, drawn from this very place.
+            seen = s.node('TexCoord').outputs['Window']
+            colour = s.node('TexImage', {0: seen}, image=bpy.data.images.load(str(painted[0]), check_existing=True)).outputs[0]
+            return s.finish(s.node('BsdfPrincipled', {'Base Color': colour, 'Roughness': .85, 'Specular IOR Level': .1}).outputs[0])
         near = s.node('VectorMath', {0: where, 1: (.42, .42, .42)}, operation='MULTIPLY').outputs[0]
         floor = s.node('TexImage', {0: near}, image=bpy.data.images.load(
             str(root/'assets/forest/forest_leaves_03_Diffuse.jpg'), check_existing=True))
@@ -245,7 +254,9 @@ def main():
     parser.add_argument('--exposure', type=float, default=.7)
     parser.add_argument('--absolute', action='store_true')
     parser.add_argument('--bare', action='store_true', help='leave out all leaves')
+    parser.add_argument('--floor', type=Path, help='from floor_preview.py --flat, same place and size')
     args = parser.parse_args()
+    if args.floor: painted.append(args.floor.resolve())
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
     archive = Archive(baked/'scene.bin')

@@ -177,6 +177,7 @@ void AddContactFields(UMaterialParameterCollection* Fields)
     Save(Fields);
 }
 
+#include "FloorHerbs.inl"
 #include "ValleyMaterials.inl"
 #include "Airborne.inl"
 #include "Critters.inl"

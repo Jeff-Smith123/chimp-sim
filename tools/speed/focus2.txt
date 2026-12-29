@@ -1,0 +1,8 @@
+# Settings that not every version of the engine has. The run stops at the first
+# one that is missing.
+place walk 0 0 0
+place limb
+rounds 3
+trial together     | r.DOF.Scatter.BackgroundCompositing=1 | r.DOF.Gather.PostfilterMethod=1 | r.DOF.TemporalAAQuality=1
+trial edges        | r.DOF.TAA.CoCBilateralFilterStrength=1
+trial edges_all    | r.DOF.TAA.CoCBilateralFilterStrength=1 | r.DOF.Scatter.BackgroundCompositing=1 | r.DOF.Gather.PostfilterMethod=1 | r.DOF.TemporalAAQuality=1
