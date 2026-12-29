@@ -60,7 +60,7 @@ struct FPrimalInterface
 
     EPrimalHint Hint=EPrimalHint::Count, NextHint=EPrimalHint::Count;
     int Seen[int(EPrimalHint::Count)]={};
-    double HintAge=0, HintSettle=0, HintAlpha=0, StaminaAlpha=0;
+    double HintAge=0, HintSettle=0, HintAlpha=0, StaminaAlpha=0, TroopAlpha=0;
     bool PhotoPanel=true;
     double Saved=0;
     int StudyFrame=0;

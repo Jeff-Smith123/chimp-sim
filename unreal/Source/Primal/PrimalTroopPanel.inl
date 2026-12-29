@@ -1,3 +1,35 @@
+// What LB and the D-pad do, laid out like the D-pad, while LB is held. It shows
+// with the help switched off too, since holding LB asks for it.
+static void PaintTroopPad(const FPrimalTroop& T,FBrush& D)
+{
+    D.A=T.Host.UI.TroopAlpha;
+    if (D.A<=.01) return;
+    const auto* PC=Cast<APlayerController>(T.Host.GetController());
+    const bool Near=T.Focus>0 && T.Settled(0);
+    const struct { FKey Key; const TCHAR* Arrow; const TCHAR* Label; float X,Y; bool On; } Arms[]={
+        {EKeys::Gamepad_DPad_Up,TEXT("\x25B2"),TEXT("Call"),0,-1,T.Seconds>=T.NextCall},
+        {EKeys::Gamepad_DPad_Right,TEXT("\x25B6"),TEXT("Groom"),1,0,Near},
+        {EKeys::Gamepad_DPad_Down,TEXT("\x25BC"),TEXT("Share fig"),0,1,Near && T.Fruit>0},
+        {EKeys::Gamepad_DPad_Left,TEXT("\x25C0"),TEXT("Threaten"),-1,0,Near}};
+    // Above the stamina bar, on the side of the controller that has the D-pad.
+    const float X=310, Y=D.H-330, Size=66;
+    auto Plate=[&](float Column,float Row,FLinearColor Fill)
+    {
+        FSlateDrawElement::MakeBox(D.Out,D.Layer+1,D.At(X+(Column-.5f)*Size,Y+(Row-.5f)*Size,Size,Size),
+            &D.Owner.Cap,ESlateDrawEffect::None,D.Fade(Fill));
+    };
+    Plate(0,0,Ink(7,11,8,.82f));
+    D.Text(TEXT("LB"),X,Y,Bold,26,Leaf,.5f);
+    for (const auto& Arm:Arms)
+    {
+        const bool Pressed=PC && PC->IsInputKeyDown(Arm.Key);
+        const FLinearColor Words=Arm.On?White:Ink(196,204,190,.68f);
+        Plate(Arm.X,Arm.Y,Pressed?Leaf:Ink(7,11,8,.72f));
+        D.Text(Arm.Arrow,X+Arm.X*Size,Y+Arm.Y*Size,Medium,48,Pressed?Ink(7,11,8):Words,.5f);
+        D.Text(Arm.Label,X+Arm.X*(1.5f*Size+18),Y+Arm.Y*(1.5f*Size+25),Bold,32,Words,.5f-.5f*Arm.X,2);
+    }
+}
+
 // Shared Alegreya type, keycaps and screen units from SPrimalInterface.
 static void PaintTroop(const FPrimalTroop& T,FBrush& D)
 {
@@ -6,6 +38,7 @@ static void PaintTroop(const FPrimalTroop& T,FBrush& D)
     const bool Pad=T.Host.Gamepad.Active;
     const bool Hints=T.Host.UI.Help!=EPrimalHelp::Off;
     const bool Notes=T.Panel;
+    PaintTroopPad(T,D);
     D.A=1;
     if (Notes)
     {
@@ -41,9 +74,9 @@ static void PaintTroop(const FPrimalTroop& T,FBrush& D)
     if (Notes || (Hints && (T.Seconds<12. || T.Host.UI.Help==EPrimalHelp::Always)))
     {
         const TArray<FKeyHint> Keyboard={{{TEXT("B")},Notes?TEXT("Close"):TEXT("Troop")},{{TEXT("C")},TEXT("Call")},
-            {{TEXT("G")},TEXT("Groom")},{{TEXT("R")},TEXT("Share fig")},{{TEXT("V")},TEXT("Display")}};
+            {{TEXT("G")},TEXT("Groom")},{{TEXT("R")},TEXT("Share fig")},{{TEXT("V")},TEXT("Threaten")}};
         const TArray<FKeyHint> Buttons={{{TEXT("R3")},Notes?TEXT("Close"):TEXT("Troop")},{{TEXT("LB"),TEXT("Up")},TEXT("Call")},
-            {{TEXT("LB"),TEXT("Right")},TEXT("Groom")},{{TEXT("LB"),TEXT("Down")},TEXT("Share fig")},{{TEXT("LB"),TEXT("Left")},TEXT("Display")}};
+            {{TEXT("LB"),TEXT("Right")},TEXT("Groom")},{{TEXT("LB"),TEXT("Down")},TEXT("Share fig")},{{TEXT("LB"),TEXT("Left")},TEXT("Threaten")}};
         D.Hints(Pad?Buttons:Keyboard,D.W-62,78,1,2);
     }
     if (!Hints && !Notes) return;

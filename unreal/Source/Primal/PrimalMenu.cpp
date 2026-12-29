@@ -278,7 +278,7 @@ private:
                 {TEXT("In a tree"),{{{TEXT("Left stick")},TEXT("Walk into a trunk, then climb")},{{TEXT("RT")},TEXT("Climb faster")},{{TEXT("A")},TEXT("Leap where you point")}}}
             },{
                 {TEXT("Any time"),{{{TEXT("Y")},TEXT("Change the look")},{{TEXT("View")},TEXT("Photo mode")},{{TEXT("D-pad \x2190")},TEXT("Fly over the forest")},
-                    {{TEXT("Menu")},TEXT("Menu")}}},
+                    {{TEXT("LB")},TEXT("Hold to call, groom, share or threaten")},{{TEXT("Menu")},TEXT("Menu")}}},
                 {TEXT("On a limb"),{{{TEXT("A")},TEXT("Leap where you point")},{{TEXT("X")},TEXT("Hang below, or climb up again")},{{TEXT("Left stick")},TEXT("Swing hand over hand")},
                     {{TEXT("RT")},TEXT("Swing faster")},{{TEXT("A")},TEXT("Let go, hold it to catch the next limb")},{{TEXT("B")},TEXT("Build a nest where young branches grow")}}}
             },{
@@ -794,6 +794,8 @@ void APrimalPawn::TickInterface(APlayerController* PC,double Dt)
     const double Ease=1-FMath::Exp(-5*Dt);
     UI.HintAlpha+=((Hint?1:0)-UI.HintAlpha)*Ease;
     UI.StaminaAlpha+=((Stamina?1:0)-UI.StaminaAlpha)*Ease;
+    const bool Ask=Troop && !Fly && Western() && PC->IsInputKeyDown(EKeys::Gamepad_LeftShoulder);
+    UI.TroopAlpha+=((Ask?1:0)-UI.TroopAlpha)*(1-FMath::Exp(-18*Dt));
 }
 
 // -MenuStudy visits every page, checks the menu logic, saves a picture of each

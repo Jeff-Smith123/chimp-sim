@@ -122,9 +122,14 @@ void FPrimalTroop::TestInput()
             Fruit,StartZoom,Host.Zoom,Focus,Focus>=0?Gap(0,Focus):0.,*Toast);
         Check(Fruit==1 && Host.Zoom==StartZoom,TEXT("LB + down shares without zooming"));
     }
+    if (Frame==724) Check(Host.UI.TroopAlpha<.01,TEXT("nothing shows before LB"));
+    if (Frame==732 || Frame==745)
+        FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("TroopPad%d.png"),Frame),true,false);
+    if (Frame==745) Check(Host.UI.TroopAlpha>.9,TEXT("holding LB shows its actions"));
+    if (Frame==795) Check(Host.UI.TroopAlpha<.1,TEXT("they go when LB is let go"));
     Hit(EKeys::Gamepad_DPad_Left,749);
     if (Frame==765) Check(!Host.Fly && Members[0].State==EAct::Challenge,TEXT("LB + left displays without entering flythrough"));
-    if (Frame==785)
+    if (Frame==800)
     {
         UE_LOG(LogTemp,Display,TEXT("TROOP INPUT failures=%d"),Failures);
         FPlatformMisc::RequestExitWithStatus(false,Failures?1:0);
