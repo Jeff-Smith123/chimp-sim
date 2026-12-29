@@ -100,7 +100,10 @@ def save_maps(out,asset,image):
         # in a park, so their grey moves to the damp brown of our trunks.
         color=half(image(''))[:,:,:3].astype(np.float32)
         lit=color[color.sum(2)>30]
-        color=(color-lit.mean(0))*.62+np.float32([62,80,92])
+        # Little of the scan's own tint stays, which is blue in the shade.
+        color-=lit.mean(0)
+        grey=color.mean(2,keepdims=True)
+        color=grey*.62+(color-grey)*.15+np.float32([62,80,92])
         cv2.imwrite(str(out/(asset+'_diff.png')),color.clip(0,255).astype(np.uint8))
         cv2.imwrite(str(out/(asset+'_orm.png')),np.full((64,64,3),(0,222,255),np.uint8))
         cv2.imwrite(str(out/(asset+'_nor_dx.png')),normal)
@@ -209,10 +212,10 @@ def dress(Model,add,models,trunks,axes,bores,rng,spawn,floor_at,water,plot):
     near=big[np.argsort(away[big])][:5]
     chosen=np.unique(np.r_[near,rng.permutation(big)[:70]])
     for asset,some in zip(('bayfig_2','bayfig_3','bayfig_6'),np.array_split(rng.permutation(chosen),3)):
-        mesh=stump(Model,asset,.055)
+        mesh=stump(Model,asset,.10)
         s=np.array([bores[i](y[i]+1.6*radius[i]) for i in some])
         feet=np.array([axes[i](y[i]+radius[i]) for i in some])
-        add(asset,mesh,feet[:,0],ring[some].mean(1)-.06-.25*np.ptp(ring[some],axis=1),feet[:,2],r(0,tau,len(some)),s,s,s)
+        add(asset,mesh,feet[:,0],ring[some].mean(1)-.05-.05*s-.25*np.ptp(ring[some],axis=1),feet[:,2],r(0,tau,len(some)),s,s,s)
     for index,(kind,mesh,rows) in enumerate(models):
         if kind=='root': models[index]=(kind,mesh,rows[np.hypot(rows[:,3,None]-x[chosen],rows[:,11,None]-z[chosen]).min(1)>.05])
     slim=np.flatnonzero((radius>.24)&(radius<.42)&(away>6)&~inside&flat)
@@ -227,18 +230,21 @@ def dress(Model,add,models,trunks,axes,bores,rng,spawn,floor_at,water,plot):
         d=np.array([bores[i](h) for i,h in zip(tree,height)])+out
         return c[:,0]+d*np.sin(angle),height,c[:,2]+d*np.cos(angle)
     # Leaves as curved sheets around the trunk, wider and higher than one scan.
-    old=np.flatnonzero((radius>.62)&~inside)
-    old=np.unique(np.r_[old[np.argsort(away[old])][:4],rng.permutation(old)[:130]])
+    # They start above the roots, which would cut them into loose pieces.
+    lift=radius*3.2
+    lift[chosen]=radius[chosen]*1.75
+    old=np.setdiff1d(np.flatnonzero((radius>.62)&~inside),chosen)
+    old=np.unique(np.r_[chosen,old[np.argsort(away[old])][:4],rng.permutation(old)[:56]])
     for variant in range(3):
         tree=np.repeat(old,12)[variant::3]
         up=r(0,1,len(tree))**1.4*7.
         angle=np.repeat(r(0,tau,len(old)),12)[variant::3]+rng.normal(0,.8,len(tree))
-        a,b,c=on_bark(tree,y[tree]+.35+up,angle,.035+.02*variant)
+        a,b,c=on_bark(tree,y[tree]+lift[tree]+.3+up,angle,.035+.02*variant)
         s=np.array([bores[i](h) for i,h in zip(tree,b)])/.85
         add('ms_climber',sheet(Model,variant),a,b,c,angle,s,s*r(.9,1.3,len(s)),s)
     # Several shelves above each other, as they grow out of one weak spot.
     tree=np.repeat(rng.permutation(np.flatnonzero((radius>.5)&~inside))[:110],4)
-    foot=np.repeat(r(.35,2.2,len(tree)//4),4)
+    foot=np.repeat(r(.1,1.8,len(tree)//4),4)+lift[tree]
     angle=np.repeat(r(0,tau,len(tree)//4),4)+rng.normal(0,.22,len(tree))
     a,b,c=on_bark(tree,y[tree]+foot+np.tile([0,.21,.40,.66],len(tree)//4),angle,-.045)
     s=r(.42,1.05,len(tree))
