@@ -28,7 +28,7 @@ void APrimalPawn::ResetPlayer()
     WasSwimming=ShakeDue=false;
     Fly=Tired=false;
     LimbUnderfoot=LeftLimb=INDEX_NONE;
-    HaulLeft=Orbit=LookYaw=Lowered=PassRoll=0;
+    HaulLeft=Orbit=OrbitUp=LookYaw=Lowered=PassRoll=0;
     PassTree=INDEX_NONE;
     HangTurn=FlingLeft=HangBlend=HangShift=HangTwist=HangDuck=HangReach=0;
     CatchGoal=LetGoOf=LeapFrom=LeapGoal=INDEX_NONE;

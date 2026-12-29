@@ -439,6 +439,23 @@ int main(int Argc,char** Argv)
                     Within|=G.Size2D()<Trunk.Radius+4;
                     const double S=FMath::Clamp(-(G.X*U.X+G.Y*U.Y)/U.SizeSquared2D(),0.,1.); Behind|=FVector(G.X+S*U.X,G.Y+S*U.Y,0).Size()<Trunk.Radius;
                 }
+                // Thick wood cut open by the near plane, and wood right across the chest.
+                bool Cut=false, Hidden=false; const double Near=P->NearCut;
+                const FVector Eye=P->View->At, Ahead=(P->Focus-Eye).GetSafeNormal(), Aside=(FVector::UpVector^Ahead).GetSafeNormal(), Up=Ahead^Aside, Chest=P->Pos+FVector(0,0,70*P->BodyScale)-Eye;
+                for (int32 K:P->Overhead) for (int J=0;J+1<P->Valley->Lines[K].Num();++J)
+                {
+                    const auto& A=P->Valley->Lines[K][J]; const auto& B=P->Valley->Lines[K][J+1]; const FVector C0(A.X,A.Y,A.Z), U=FVector(B.X,B.Y,B.Z)-C0; const int Steps=1+int(U.Size()/6.);
+                    for (int M=0;M<=Steps;++M)
+                    {
+                        const double S=double(M)/Steps, R=FMath::Lerp(double(A.W),double(B.W),S); if (R<10) continue;
+                        const FVector C=C0+U*S-Eye; const double D=(C|Ahead)-Near, Far=(C|Chest)/Chest.SizeSquared();
+                        Cut|=FVector(FMath::Max(0.,FMath::Abs(C|Aside)-.78*Near),FMath::Max(0.,FMath::Abs(C|Up)-.44*Near),0).SizeSquared()<R*R-D*D;
+                        Hidden|=Far>0 && Far*Chest.Size()<Chest.Size()-60*P->BodyScale-R && (C-Chest*Far).Size()<.8*R;
+                    }
+                }
+                static int Cuts=0, Dark=0, Rush=0; Cuts+=Cut; Dark+=Hidden; Rush+=F>1 && Before-Boom>12;
+                if (Cut && getenv("DETAIL")) std::printf("  %d: frame %d cuts wood open, boom %.0f, near %.0f\n",N,F,Boom,Near);
+                if (N==59 && F==1199) std::printf("lens: wood cut open %d frames, chest behind a limb %d, closes up fast %d\n",Cuts,Dark,Rush);
                 Lens[1]+=Within; Lens[3]+=Behind; if (Within && getenv("DETAIL")) std::printf("  %d: frame %d in a trunk, boom %.0f, swerve %.0f, pass %.2f\n",N,F,Boom,P->Orbit,P->HaulLeft);
                 { const int M=P->HaulLeft>0?9:P->MountLeft>0?10:P->Mode==EPrimalMotion::Climb&&(P->OnwardLimb>=0||P->OnwardLeap)?11:int(P->Mode); ++Use[M]; Got[M]+=((P->Pos-Q)|W)*.01; }
                 if (On==0 && Last!=0) { std::snprintf(T,200," [%.1fs %s from %s v%.0f",F/60.,P->Leaping?P->CatchGoal>=0?"hands":P->LeapTree>=0?"trunk":P->LeapGoal==L?"hop":"limb":"FREE",WasMode==5?"climb":WasMode==8?"hang":"limb",V); Log+=T; }

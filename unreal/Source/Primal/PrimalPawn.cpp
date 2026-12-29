@@ -1003,7 +1003,7 @@ void APrimalPawn::CalcCamera(float Dt,FMinimalViewInfo& Out)
 {
     Super::CalcCamera(Dt,Out);
     if (!Overhead.IsEmpty() && !Menu && !Photo && !Fly)
-        Out.PerspectiveNearClipPlane=float(FMath::Clamp(.3*Boom,10.,90.));
+        Out.PerspectiveNearClipPlane=float(NearCut);
 }
 
 void APrimalHUD::DrawHUD()

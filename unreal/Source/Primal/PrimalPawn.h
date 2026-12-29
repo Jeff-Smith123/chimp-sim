@@ -374,13 +374,19 @@ private:
     bool Leaping=false, CarryOut=false;
     TArray<int32> Around;
     // The follow camera, see PrimalView.inl. Orbit is how far it has stepped
-    // round something behind the chimp, in degrees.
+    // round something behind the chimp and OrbitUp how far over it, in degrees.
     FVector FollowPoint(double Dt);
     FVector FollowTarget(double Look,double Clearance) const;
+    double FollowSlope(double Up) const;
     void StepAround(double Dt,double Turned);
     double OpenView(FVector From,FVector Back,double Full,double Margin,bool& Solid) const;
-    double Orbit=0, LookYaw=0, Lowered=0;
+    double Orbit=0, OrbitUp=0, LookYaw=0, Lowered=0;
     TArray<int32> Overhead;
+    // The lens keeps out of thick wood. LensShift is how far that has moved it, and
+    // nothing nearer than NearCut is drawn.
+    FVector KeepClear(FVector At,double Dt);
+    FVector LensShift=FVector::ZeroVector;
+    double NearCut=10;
     // The soil without its rocks or else the limb, how far rocks raise the
     // body, and what the body stands on.
     double Bare(FVector P) const;
