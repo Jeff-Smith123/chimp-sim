@@ -210,6 +210,7 @@ void UPrimalSound::EndPlay(const EEndPlayReason::Type Reason)
 {
     for (auto* C:{Day.Get(),Insects.Get(),Wind.Get(),Rain.Get(),Under.Get()}) if (C) C->Stop();
     for (auto& C:Streams) if (C) C->Stop();
+    if (Fall) Fall->Stop();
     Queue.Empty();
     Super::EndPlay(Reason);
 }
@@ -250,6 +251,16 @@ void UPrimalSound::Water(double Dt)
             if (C) C->bAutoDestroy=false;
             Streams.Add(C);
         }
+    if (const FVector Foot=Host->Valley->Falls;!Foot.IsZero())
+    {
+        // The fall is deeper than the river and carries much further.
+        if (!Fall)
+        {
+            Fall=Play(Waves.FindRef(TEXT("River2")),Foot,.011,.72f,River);
+            if (Fall) Fall->bAutoDestroy=false;
+        }
+        if (Fall) Fall->SetVolumeMultiplier(FMath::Max(.001,2.6*(1-.9*Submerged)*FMath::Min(1.,Now*.4)));
+    }
     if (Now>=NextBank && Banks.Num())
     {
         NextBank=Now+.3;

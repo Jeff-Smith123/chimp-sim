@@ -88,6 +88,10 @@ UPrimalBakeCommandlet::UPrimalBakeCommandlet()
 #include "Engine/ExponentialHeightFog.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerStart.h"
+#include "Landscape.h"
+#include "LandscapeInfo.h"
+#include "LandscapeLayerInfoObject.h"
+#include "LandscapeNaniteComponent.h"
 
 namespace PrimalBake
 {
@@ -189,6 +193,7 @@ void AddContactFields(UMaterialParameterCollection* Fields)
 
 #include "FloorHerbs.inl"
 #include "ValleyMaterials.inl"
+#include "Terrain.inl"
 #include "Airborne.inl"
 #include "Critters.inl"
 #include "CameraMaterials.inl"
@@ -1180,7 +1185,10 @@ void Populate(UWorld* World)
     Field.ParameterName=TEXT("Chimp");
     Field.DefaultValue=FLinearColor(0,0,-100000,0);
     AddContactFields(Forest->Interaction);
-    auto* Ground=ValleyMaterial(TEXT("ForestFloor"),Forest->Interaction);
+    // -MeshGround draws the soil with the meshes that stood here before the landscape.
+    const bool Meshes=FParse::Param(FCommandLine::Get(),TEXT("MeshGround"));
+    auto* Ground=ValleyMaterial(Meshes?TEXT("ForestFloor"):TEXT("Terrain"),Forest->Interaction);
+    auto* Falls=FallMaterial();
     auto* Foliage=ValleyMaterial(TEXT("Greenery"),Forest->Interaction);
     auto* Undergrowth=ValleyMaterial(TEXT("Undergrowth"),Forest->Interaction);
     auto* Limbs=ValleyMaterial(TEXT("Branches"),Forest->Interaction);
@@ -1212,12 +1220,19 @@ void Populate(UWorld* World)
     for (int I=0;I<65;++I)
     {
         bool Wet=I==64;
+        if (!Wet && !Meshes)
+        {
+            for (int K=0;K<3;++K) R.Read<float>();
+            R.Read<int32>();
+            continue;
+        }
         FString Label=Wet?TEXT("River"):FString::Printf(TEXT("Ground%02d"),I);
         auto* C=NewObject<UStaticMeshComponent>(Forest,*Label,RF_Transactional);
         C->SetCastShadow(!Wet);
         Attach(C,Mesh(R,Label,Wet?Water:Ground,false,Wet,!Wet,nullptr,Wet?&Forest->WaterSurface:nullptr));
     }
     Forest->IndexTrees();
+    if (!Meshes) Terrain(World,Forest,Ground);
     int Count=R.Int(), Total=0;
     for (int I=0;I<Count;++I)
     {
@@ -1237,6 +1252,8 @@ void Populate(UWorld* World)
         else if (Kind==TEXT("shoot") || Kind==TEXT("tuft") || Kind==TEXT("grass")) Surface=Undergrowth;
         UMaterial* Scan=Scans.FindRef(Kind);
         if (Scan) Surface=Scan;
+        const bool Fall=Kind==TEXT("falls");
+        if (Fall) Surface=Falls;
         const bool PlantScan=IsLeafScan(Kind);
         const bool Woody=IsTree(Kind), GroveLeaf=IsGroveLeaf(Kind);
         const bool Critter=IsCritter(Kind), Winged=Kind==TEXT("ms_butterfly") || Kind==TEXT("cc0_pieris"), Web=Kind==TEXT("cc0_web");
@@ -1247,7 +1264,7 @@ void Populate(UWorld* World)
         C->InstancingRandomSeed=Forest->Seed+I*7919;
         bool Tall=Kind==TEXT("trunk") || Kind==TEXT("limb");
         bool Fine=Surface==Undergrowth || Surface==Litter;
-        C->SetCastShadow(!Fine && !Ridge && !Web);
+        C->SetCastShadow(!Fine && !Ridge && !Web && !Fall);
         const bool Blade=Kind==TEXT("figleaf");
         C->bAffectDistanceFieldLighting=Solid && !Critter && !Blade && !GroveLeaf && !(Woody && Kind.EndsWith(TEXT("_branch"))) && Kind!=TEXT("figfall") &&
             Kind!=TEXT("figform") && Kind!=TEXT("figtwig");
@@ -1267,7 +1284,7 @@ void Populate(UWorld* World)
         if (Kind==TEXT("liana")) Range=16000;
         if (const float Far=PlantReach(Kind)) Range=FMath::RoundToInt(Far);
         if (Sapling || Kind==TEXT("palm")) Range=6200;
-        if (Ridge) Range=0;
+        if (Ridge || Fall) Range=0;
         if (Kind.StartsWith(TEXT("fig"))) Range=Kind==TEXT("figwood")?9800:5300;
         C->SetCullDistances(Range*3/4,Range);
         TArray<FTransform> Instances;
@@ -1414,6 +1431,7 @@ void Populate(UWorld* World)
     PlantSaplings(Forest,Scans.FindChecked(TEXT("figtwig")),Scans.FindChecked(TEXT("figleaf")));
     Airborne(Forest);
     MistBanks(Forest);
+    Spray(Forest);
     // The bank gets roughly 102 klux incident sunlight above the canopy.
     // Meter the editor viewport as well as the player's actual camera.
     auto* Meter=World->SpawnActor<APostProcessVolume>();
@@ -1541,7 +1559,7 @@ int32 UPrimalBakeCommandlet::Main(const FString& Params)
         auto* Fields=LoadObject<UMaterialParameterCollection>(nullptr,TEXT("/Game/Primal/Materials/MPC_Forest.MPC_Forest"));
         if (!Fields) return 1;
         PrimalBake::AddContactFields(Fields);
-        for (const TCHAR* Key:{TEXT("ForestFloor"),TEXT("River"),TEXT("Bark"),TEXT("Branches"),
+        for (const TCHAR* Key:{TEXT("Terrain"),TEXT("River"),TEXT("Bark"),TEXT("Branches"),
                                TEXT("Greenery"),TEXT("Undergrowth"),TEXT("Stone"),TEXT("Litter")})
             PrimalBake::ValleyMaterial(Key,Fields);
         for (const TCHAR* Key:PrimalBake::ScanNames)
@@ -1556,6 +1574,8 @@ int32 UPrimalBakeCommandlet::Main(const FString& Params)
         PrimalBake::AirMaterial(false);
         PrimalBake::AirMaterial(true);
         PrimalBake::MistMaterial();
+        PrimalBake::FallMaterial();
+        PrimalBake::Spray(nullptr);
         PrimalBake::SwayMaterial();
         PrimalBake::LensMaterial();
         PrimalBake::RainStreaks();
@@ -1573,7 +1593,7 @@ int32 UPrimalBakeCommandlet::Main(const FString& Params)
         auto* Fields=LoadObject<UMaterialParameterCollection>(nullptr,TEXT("/Game/Primal/Materials/MPC_Forest.MPC_Forest"));
         if (!Fields) return 1;
         PrimalBake::AddContactFields(Fields);
-        PrimalBake::ValleyMaterial(TEXT("ForestFloor"),Fields);
+        PrimalBake::ValleyMaterial(TEXT("Terrain"),Fields);
         return 0;
     }
     if (FParse::Param(*Params,TEXT("PortraitOnly")))

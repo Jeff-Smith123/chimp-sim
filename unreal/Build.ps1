@@ -67,7 +67,8 @@ switch ($Action) {
     'Import' {
         & python (Join-Path $PSScriptRoot '..\tools\valley.py')
         if ($LASTEXITCODE -ne 0) { throw 'Forest assembly failed' }
-        & $editor $project -run=PrimalBake -nullrhi -AllowCommandletRendering -unattended -nop4 -nosplash -nosound -NoLiveCoding
+        # The landscape is put together on the graphics card, so no -nullrhi here.
+        & $editor $project -run=PrimalBake -AllowCommandletRendering -unattended -nop4 -nosplash -nosound -NoLiveCoding
     }
     'Contacts' {
         if (-not (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'Intermediate\Valley\Contacts.png'))) {

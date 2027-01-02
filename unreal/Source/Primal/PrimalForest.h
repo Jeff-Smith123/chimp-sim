@@ -88,6 +88,8 @@ public:
     APrimalForest();
     UPROPERTY(VisibleAnywhere) int32 Seed;
     UPROPERTY(VisibleAnywhere) FVector Spawn;
+    // The foot of the waterfall. Zero on maps without one.
+    UPROPERTY(VisibleAnywhere) FVector Falls=FVector::ZeroVector;
     // Old maps used low light intensities. New bakes work in daylight
     // units with matching camera exposure and corneal radiance.
     UPROPERTY(VisibleAnywhere) float DaylightStops=0.f;

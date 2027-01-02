@@ -61,6 +61,9 @@ bool IsGroveLeaf(const FString& Name)
     return false;
 }
 
+// Where the water of the fall meets the pool, from `lip` and `over` in tools/land.py.
+const FVector FallFoot(-4030,4910,-930);
+
 // How far off a low plant is drawn, in cm, by the name of its mesh or its
 // material. Its material fades it out over the last third of that, so that
 // nothing pops up out of the soil ahead of the player.
@@ -95,7 +98,7 @@ UTexture2D* ValleyTexture(FString Name,bool Normal=false)
     static TMap<FString,TWeakObjectPtr<UTexture2D>> Imported;
     if (auto* Existing=Imported.FindRef(Key).Get()) return Existing;
     FString File=FPaths::ProjectDir()/(Atlas?FString(TEXT("Intermediate/Valley/"))+Name+TEXT(".png"):TEXT("../assets/forest/")+Name+Suffix+TEXT(".jpg"));
-    if (Name==TEXT("Ripples") || Name==TEXT("Contacts") || Name.EndsWith(TEXT("Normals")) || Name.EndsWith(TEXT("_orm")))
+    if (Name==TEXT("Ripples") || Name==TEXT("Contacts") || Name==TEXT("Relief") || Name==TEXT("Veil") || Name.EndsWith(TEXT("Normals")) || Name.EndsWith(TEXT("_orm")))
         File=FPaths::ProjectDir()/TEXT("Intermediate/Valley")/(Name+TEXT(".png"));
     if (LeafScan)
         File=FPaths::ProjectDir()/TEXT("Intermediate/Valley")/(Name+(Normal?TEXT("_nor_dx.png"):TEXT("_leaf.png")));
@@ -109,10 +112,12 @@ UTexture2D* ValleyTexture(FString Name,bool Normal=false)
     if (!FImageUtils::LoadImage(*File,Image)) UE_LOG(LogTemp,Fatal,TEXT("Missing %s"),*File);
     auto* T=Asset<UTexture2D>(Key);
     T->Source.Init(Image);
-    T->SRGB=!Normal && !Shore && !Trail && !Veins && Name!=TEXT("Contacts") && !Name.EndsWith(TEXT("_orm"));
+    T->SRGB=!Normal && !Shore && !Trail && !Veins && Name!=TEXT("Contacts") && Name!=TEXT("Relief") && Name!=TEXT("Veil") && !Name.EndsWith(TEXT("_orm"));
     if (Trail) { T->AddressX=TA_Clamp; T->AddressY=TA_Clamp; }
     T->CompressionSettings=Normal?TC_Normalmap:TC_Default;
     T->CompressionNoAlpha=!Atlas && !BarkMap;
+    // Block compression would mix the heights of four unrelated scans.
+    if (Name==TEXT("Relief")) { T->CompressionSettings=TC_VectorDisplacementmap; T->CompressionNoAlpha=false; }
     if (Shore)
     {
         // An exact RG byte pair is needed for millimetre water and soil heights.
@@ -145,7 +150,8 @@ UTexture2D* ValleyTexture(FString Name,bool Normal=false)
 // of the camera like the leaves do. Large wood stays solid and cheap to draw.
 UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields,bool Young=false)
 {
-    const bool Ground=Name==TEXT("ForestFloor"), Water=Name==TEXT("River");
+    // The soil as a landscape with painted layers, or as meshes with colours.
+    const bool Terrain=Name==TEXT("Terrain"), Ground=Terrain || Name==TEXT("ForestFloor"), Water=Name==TEXT("River");
     const bool Branches=Name==TEXT("Branches");
     const bool Buttress=Name==TEXT("figwood");
     const bool Twig=Name==TEXT("figtwig");
@@ -177,8 +183,8 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields,bool
         M->GetExpressionCollection().AddExpression(E);
         return E;
     };
-    auto* UV=Node<UMaterialExpressionTextureCoordinate>(M,-1800,0);
-    auto* Tint=Node<UMaterialExpressionVertexColor>(M,-1800,180);
+    UMaterialExpression* UV=Node<UMaterialExpressionTextureCoordinate>(M,-1800,0);
+    UMaterialExpression* Tint=Node<UMaterialExpressionVertexColor>(M,-1800,180);
     auto* Variation=!Ground && !Water?EngineInput(TEXT("/Script/Engine.MaterialExpressionPerInstanceRandom"),-1800,-230):nullptr;
     auto* Point=Node<UMaterialExpressionWorldPosition>(M,-1800,360);
     Point->WorldPositionShaderOffset=WPT_ExcludeAllShaderOffsets;
@@ -211,6 +217,26 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields,bool
         I.InputName=Key;
         I.Input.Connect(Output,E);
     };
+    UMaterialExpression *Crag=nullptr, *Trod=nullptr;
+    if (Terrain)
+    {
+        auto Layer=[&](const TCHAR* Key){
+            auto* E=EngineInput(TEXT("/Script/Landscape.MaterialExpressionLandscapeLayerSample"),-2200,Y);
+            Y+=140;
+            FindFProperty<FNameProperty>(E->GetClass(),TEXT("ParameterName"))->SetPropertyValue_InContainer(E,FName(Key));
+            return E;
+        };
+        // The same inputs that the meshes carry in their vertices.
+        auto* Metres=Code(-2000,0,TEXT("return Point.xy*.01;"),CMOT_Float2);
+        Input(Metres,"Point",Point);
+        UV=Metres;
+        auto* Share=Code(-2000,180,TEXT("return float3(Gravel,Soil,1.);"));
+        Input(Share,"Gravel",Layer(TEXT("Gravel")));
+        Input(Share,"Soil",Layer(TEXT("Soil")));
+        Tint=Share;
+        Crag=Layer(TEXT("Rock"));
+        Trod=Layer(TEXT("Trail"));
+    }
     int TY=-800;
     auto Map=[&](FString AssetName,UMaterialExpression* Coord,bool Normal=false){
         auto* S=Node<UMaterialExpressionTextureSample>(M,-850,TY);
@@ -218,6 +244,8 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields,bool
         S->Texture=ValleyTexture(AssetName,Normal);
         S->SamplerType=Normal?SAMPLERTYPE_Normal:!S->Texture->SRGB?SAMPLERTYPE_LinearColor:SAMPLERTYPE_Color;
         S->Coordinates.Connect(0,Coord);
+        // A landscape brings samplers of its own for the painted layers.
+        if (Terrain) S->SamplerSource=SSM_Wrap_WorldGroupSettings;
         return S;
     };
     auto Coords=[&](const TCHAR* HLSL){
@@ -233,6 +261,7 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields,bool
     D->Roughness.UseConstant=true;
     D->Roughness.Constant=.78f;
     UMaterialExpressionTextureSample* Shore=nullptr;
+    UMaterialExpressionTextureSample* Floor=nullptr;
     UMaterialExpressionCustom* Wet=nullptr;
     UMaterialExpressionCustom* Pool=nullptr;
     // Undergrowth painted on the floor for a camera high above it.
@@ -246,6 +275,7 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields,bool
         auto* BankUV=Code(-1400,-960,TEXT("return (float2(-Point.y,Point.x)*(7./150.)+1024.5)/2048.;"),CMOT_Float2);
         Input(BankUV,"Point",Point);
         Shore=Map(TEXT("Waterline"),BankUV);
+        if (Terrain) Shore->SamplerSource=SSM_Clamp_WorldGroupSettings;
         if (!Water)
         {
             Wet=Code(-660,1620,
@@ -311,6 +341,7 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields,bool
         Input(Color,"Mud",Mud);
         auto* Contacts=Map(TEXT("Contacts"),Coords(TEXT("return float2(-UV.y,UV.x)/384.+.5;")));
         Input(Color,"Contacts",Contacts);
+        Floor=Contacts;
         auto* Curl=Coords(TEXT("return float2(UV.x*.466-UV.y*.23,UV.y*.466+UV.x*.23);"));
         auto* Dry=Map(TEXT("dry_decay_leaves"),Curl);
         auto* Litter=Map(TEXT("forest_leaves_03"),B);
@@ -331,7 +362,15 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields,bool
         auto* Trail=Map(TEXT("FigFloor"),Plot);
         // Shared, because the floor has as many samplers as are allowed.
         Trail->SamplerSource=SSM_Clamp_WorldGroupSettings;
-        Input(Pool,"Path",Trail);
+        UMaterialExpression* Way=Trail;
+        if (Terrain)
+        {
+            auto* Both=Code(-700,TY,TEXT("return float3(max(Fig.r,.88*Trod),Fig.g,Fig.b);"));
+            Input(Both,"Fig",Trail);
+            Input(Both,"Trod",Trod);
+            Way=Both;
+        }
+        Input(Pool,"Path",Way);
         Input(Color,"Pool",Pool);
         // Single fallen leaves, painted on the floor one by one from the same
         // scans as the loose ones. Four turned grids hold at most one leaf in
@@ -370,7 +409,7 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields,bool
         Input(Leaf,"Scan",Scans);
         Input(Leaf,"Contacts",Contacts);
         Input(Leaf,"Mixes",Factor);
-        Input(Leaf,"Path",Trail);
+        Input(Leaf,"Path",Way);
         Input(Color,"Leaf",Leaf);
         auto* Tops=Node<UMaterialExpressionTextureObject>(M,-1300,2850);
         Tops->Texture=ValleyTexture(TEXT("Herbs"));
@@ -381,11 +420,11 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields,bool
         Input(Herbs,"Sheet",Tops);
         Input(Herbs,"Contacts",Contacts);
         Input(Herbs,"Mixes",Factor);
-        Input(Herbs,"Path",Trail);
+        Input(Herbs,"Path",Way);
         Input(Herbs,"Pool",Pool);
         auto* Track=Coords(TEXT("return UV*.47;"));
         auto* Soil=Map(TEXT("red_dirt_mud_01"),Track);
-        Input(Color,"Path",Trail);
+        Input(Color,"Path",Way);
         Input(Color,"Clay",Soil);
         // Crumbs of soil a few millimetres across, for low camera angles.
         auto* Close=Coords(TEXT("return float2(UV.x*2.31-UV.y*.77,UV.y*2.31+UV.x*.77);"));
@@ -415,7 +454,7 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields,bool
             TEXT("return normalize(lerp(n,float3(Pool.xy,1.),Pool.z));"));
         Input(Normal,"Pool",Pool);
         Input(Normal,"Leaf",Leaf);
-        Input(Normal,"Path",Trail);
+        Input(Normal,"Path",Way);
         Input(Normal,"Fine",Map(TEXT("red_dirt_mud_01"),Close,true));
         Input(Normal,"Clay",Map(TEXT("red_dirt_mud_01"),Track,true));
         Input(Normal,"Deposit",Deposit);
@@ -429,7 +468,7 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields,bool
         auto* R=Code(-330,100,TEXT("float dry=lerp(.60,.51+.16*W.x+.15*saturate(Soil.r*4.)-.10*W.y,Leaf.a);float mud=smoothstep(.08,.42,Path.g+.35*Path.r-.7*Soil.r);return lerp(lerp(lerp(dry,.66,Path.r),.26+.18*Soil.r,max(Wet,mud*.62)),.055,Pool.z);"),CMOT_Float1);
         Input(R,"Pool",Pool);
         Input(R,"Leaf",Leaf);
-        Input(R,"Path",Trail);
+        Input(R,"Path",Way);
         Input(R,"Wet",Wet);
         Input(R,"W",Factor);
         Input(R,"Soil",Mud);
@@ -465,6 +504,89 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields,bool
         Input(C,*(FString(Key)+TEXT("Z")),P.Z,Output);
     };
     const TCHAR* Weights=TEXT("float3 w=abs(N);w*=w;w*=w;w/=w.x+w.y+w.z;");
+    UMaterialExpression* Albedo=Color;
+    if (Terrain)
+    {
+        // Rock where the landscape is too steep for soil, along the three
+        // world axes. Only pixels of that layer pay for it.
+        auto Object=[&](const TCHAR* Key,bool Normal){
+            auto* T=Node<UMaterialExpressionTextureObject>(M,-1300,TY);
+            TY+=330;
+            T->Texture=ValleyTexture(Key,Normal);
+            T->SamplerType=Normal?SAMPLERTYPE_Normal:!T->Texture->SRGB?SAMPLERTYPE_LinearColor:SAMPLERTYPE_Color;
+            return T;
+        };
+        auto* N=Node<UMaterialExpressionVertexNormalWS>(M,-1800,4400);
+        auto* StepX=Node<UMaterialExpressionDDX>(M,-1700,4550);
+        auto* StepY=Node<UMaterialExpressionDDY>(M,-1700,4650);
+        StepX->Value.Connect(0,Point);
+        StepY->Value.Connect(0,Point);
+        auto Place=[&](UMaterialExpressionCustom* C){
+            Input(C,"Point",Point);
+            Input(C,"N",N);
+            Input(C,"StepX",StepX);
+            Input(C,"StepY",StepY);
+        };
+        const FString Axes=FString(Weights)+TEXT("float3 q=Point.xyz/270.,x=StepX.xyz/270.,y=StepY.xyz/270.;")
+            TEXT("SamplerState smp=GetMaterialSharedSampler(RockSampler,View.MaterialTextureBilinearWrapedSampler);");
+        // Colour, and how much of the pixel is rock. Soil stays in the cracks.
+        auto* Face=Code(-700,4400,*(TEXT("float4 o=0.;[branch] if(Crag>.02){")+Axes+
+            TEXT("float3 c=w.x*Texture2DSampleGrad(Rock,smp,q.yz*float2(1,-1),x.yz*float2(1,-1),y.yz*float2(1,-1)).rgb")
+            TEXT("+w.y*Texture2DSampleGrad(Rock,smp,q.xz*float2(1,-1)+.37,x.xz*float2(1,-1),y.xz*float2(1,-1)).rgb")
+            TEXT("+w.z*Texture2DSampleGrad(Rock,smp,q.xy+.74,x.xy,y.xy).rgb;")
+            // Beds and damp streaks that are larger than the scan.
+            TEXT("float3 p=Point.xyz*.01;float bed=sin(p.z*3.3+1.1*sin(p.x*.31)+.8*sin(p.y*.37));float run=sin(p.x*1.9+1.3*sin(p.y*1.3))*sin(p.y*2.3+.4*p.z);")
+            TEXT("c*=.80*(1.+.10*bed+.16*run*(1.-N.z));")
+            TEXT("o=float4(c,smoothstep(.30,.58,Crag+.55*(c.g-.12)+.06*run));}return o;")),CMOT_Float4);
+        Place(Face);
+        Input(Face,"Crag",Crag);
+        Input(Face,"Rock",Object(TEXT("mossy_rock"),false));
+        auto* Both=Code(-250,-500,TEXT("return lerp(Soil,Face.rgb*Contacts.r*lerp(1.,.50,Wet),Face.a);"));
+        Input(Both,"Soil",Color);
+        Input(Both,"Face",Face);
+        Input(Both,"Contacts",Floor);
+        Input(Both,"Wet",Wet);
+        Albedo=Both;
+        auto* Bump=Code(-180,420,*(TEXT("float3 n=Soil;[branch] if(Face.a>.01){")+Axes+
+            TEXT("float2 a=UnpackNormalMap(Texture2DSampleGrad(Rock,smp,q.yz*float2(1,-1),x.yz*float2(1,-1),y.yz*float2(1,-1))).xy;")
+            TEXT("float2 b=UnpackNormalMap(Texture2DSampleGrad(Rock,smp,q.xz*float2(1,-1)+.37,x.xz*float2(1,-1),y.xz*float2(1,-1))).xy;")
+            TEXT("float2 c=UnpackNormalMap(Texture2DSampleGrad(Rock,smp,q.xy+.74,x.xy,y.xy)).xy;")
+            TEXT("float3 r=mul(Parameters.TangentToWorld,N+1.5*(w.x*float3(0,a.x,-a.y)+w.y*float3(b.x,0,-b.y)+w.z*float3(c,0)));")
+            TEXT("n=lerp(n,normalize(r),Face.a);}return normalize(n);")));
+        Place(Bump);
+        Input(Bump,"Face",Face);
+        Input(Bump,"Soil",D->Normal.Expression);
+        Input(Bump,"Rock",Object(TEXT("mossy_rock"),true));
+        D->Normal.Connect(0,Bump);
+        auto* Gloss=Code(-180,100,TEXT("return lerp(Soil,lerp(.80,.22,Wet),Face.a);"),CMOT_Float1);
+        Input(Gloss,"Soil",D->Roughness.Expression);
+        Input(Gloss,"Face",Face);
+        Input(Gloss,"Wet",Wet);
+        D->Roughness.Connect(0,Gloss);
+        // Real relief close to the camera: leaves, clods, river stones and the
+        // steps of the rock, in cm around the height that the ape walks on.
+        auto* Rise=Code(-180,800,
+            TEXT("float2 u=Point.xy*.01;float mip=clamp(log2(max(length(Point.xyz-Eye.xyz)*.0045,1.)),0.,9.);")
+            TEXT("SamplerState smp=GetMaterialSharedSampler(BumpsSampler,View.MaterialTextureBilinearWrapedSampler);")
+            TEXT("float leaf=Texture2DSampleLevel(Bumps,smp,float2(u.x*.47+u.y*.19,u.y*.47-u.x*.19),mip).r;")
+            TEXT("float clay=Texture2DSampleLevel(Bumps,smp,u*.47,mip).g;float stone=Texture2DSampleLevel(Bumps,smp,u*.59,mip).b;")
+            TEXT("float soil=max(Tint.g,Trod);float h=lerp(lerp((leaf-.55)*2.6,(clay-.5)*1.7,soil),(stone-.55)*5.5,Tint.r);")
+            TEXT("[branch] if(Crag>.25){float3 w=abs(N);w*=w;w*=w;w/=w.x+w.y+w.z;float3 q=Point.xyz/270.;")
+            TEXT("float r=w.x*Texture2DSampleLevel(Bumps,smp,q.yz*float2(1,-1),mip).a+w.y*Texture2DSampleLevel(Bumps,smp,q.xz*float2(1,-1)+.37,mip).a+w.z*Texture2DSampleLevel(Bumps,smp,q.xy+.74,mip).a;")
+            TEXT("h=lerp(h,(r-.5)*17.,smoothstep(.30,.58,Crag));}")
+            TEXT("return saturate(h/20.+.5);"),CMOT_Float1);
+        Input(Rise,"Point",Point);
+        Input(Rise,"Eye",Node<UMaterialExpressionCameraPositionWS>(M,-1300,4900));
+        Input(Rise,"Bumps",Object(TEXT("Relief"),false));
+        Input(Rise,"Tint",Tint);
+        Input(Rise,"Trod",Trod);
+        Input(Rise,"Crag",Crag);
+        Input(Rise,"N",N);
+        D->Displacement.Connect(0,Rise);
+        M->bEnableTessellation=true;
+        M->DisplacementScaling.Magnitude=20.f;
+        M->DisplacementScaling.Center=.5f;
+    }
     if (Rock)
     {
         Input(Color,"Base",Map(TEXT("mossy_rock"),UV));
@@ -829,7 +951,11 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields,bool
         auto* Foam=Code(-650,-320,
             TEXT("float gap=max(0.,Bed-Z);float rim=1.-smoothstep(0.,10.+16.*Eddy,gap);")
             TEXT("float noise=abs(B.x-C.y*.51)+.28*abs(C.x);float flecks=smoothstep(.24,.68,noise);")
-            TEXT("return saturate(flecks*((.13+.62*Eddy)*rim+.047*Eddy+Waves.z*.93));"),CMOT_Float1);
+            // Below the waterfall the pool is white and breaks up further out.
+            TEXT("float boil=saturate(1.12-length(Point.xy-Foot.xy)/640.);boil*=boil;float froth=smoothstep(.10,.55,noise+.9*boil-.25);")
+            TEXT("return saturate(flecks*((.13+.62*Eddy)*rim+.047*Eddy+Waves.z*.93)+boil*froth*.95);"),CMOT_Float1);
+        Input(Foam,"Point",Point);
+        Input(Foam,"Foot",Code(-900,-400,*FString::Printf(TEXT("return float3(%.1f,%.1f,%.1f);"),FallFoot.X,FallFoot.Y,FallFoot.Z)));
         Input(Foam,"Bed",EngineInput(TEXT("/Script/Engine.MaterialExpressionSceneDepthWithoutWater"),-1340,1180));
         Input(Foam,"Z",Node<UMaterialExpressionPixelDepth>(M,-1340,1360));
         Input(Foam,"B",A);
@@ -1001,7 +1127,7 @@ UMaterial* ValleyMaterial(FString Name,UMaterialParameterCollection* Fields,bool
         if (Loose) Shared+=TEXT("c*=float3(.70,.65,.57);");
         Shared+=Cover?TEXT("return c*Cover.b;"):TEXT("return c;");
         auto* Seat=Code(-150,-330,*Shared);
-        Input(Seat,"Albedo",Color);
+        Input(Seat,"Albedo",Albedo);
         Input(Seat,"Land",Land);
         if (Cover) Input(Seat,"Cover",Cover);
         if (Rain) Input(Seat,"Rain",Rain);

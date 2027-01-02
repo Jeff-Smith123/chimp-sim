@@ -636,9 +636,8 @@ def build():
     shades=np.stack([*norm.transpose(2,0,1),np.clip(1.-bank*.63,0,1),np.clip((.92-norm[:,:,1])*3,0,1)])
     for p,f in tiles():
         x,z=np.rint(p[:,[0,2]]/.5+384).astype(int).T
-        d,idx=kd.query(p[:,[0,2]])
-        ao=np.clip(.43+(d-trees[idx,3])*.24,.4,1.)
-        colors=np.stack([np.clip(1.-sample_triangles(bank,p[:,0],p[:,2])*.63,0,1),np.clip((.92-fine[z,x,1])*3,0,1),ao,np.ones_like(d)],1)
+        ao=np.ones(len(p))
+        colors=np.stack([np.clip(1.-sample_triangles(bank,p[:,0],p[:,2])*.63,0,1),np.clip((.92-fine[z,x,1])*3,0,1),ao,ao],1)
         p,n,colors,f=plot_ground(*tile_edges(p,fine[z,x],colors,f),shades,kd)
         array(p);array(n);array(colors);array(f,'<i4')
     # Consolidate coincident river corners and smooth their lighting across
@@ -858,6 +857,12 @@ def build():
     lay_leaves(models)
     river_grove.shore_map(out,models,water_at,reach,sample_triangles)
     river_grove.land_map(out,wide_at,kibale.macro)
+    inside=np.maximum(abs(terrain['x']),abs(terrain['z']))<=192
+    gravel=np.clip(1.-np.maximum(0,terrain['channel'])*.42,0,1)
+    gravel[inside]=np.clip(1.-sample_triangles(bank,terrain['x'][inside],terrain['z'][inside])*.63,0,1)
+    land.paint(terrain,out,gravel)
+    land.reliefs(out,root/'assets/forest')
+    land.spray(out)
     # Ground contact shadows under stones, plants and wood at 9.4 cm per texel.
     # A narrow part seats the stem, a wide one is the shade of its leaves.
     side=4096
@@ -877,7 +882,11 @@ def build():
             mass=s**2*(84. if kind=='stone' else 6.2 if kind=='log' else 1.16 if kind=='litter' else 9.)
             np.add.at(shade,(j.clip(0,side-1),i.clip(0,side-1)),mass)
     ao=.16*gaussian_filter(shade,1.)+.56*gaussian_filter(shade,2.)+.28*gaussian_filter(shade,5.6)
-    cv2.imwrite(str(out/'Contacts.png'),np.uint8(np.clip(255*np.exp(-1.5*ao),65,255)))
+    # Trees shade the soil around them for some metres.
+    x,z=np.meshgrid(*2*[(np.arange(1024)+.5)*.375-192])
+    d,idx=kd.query(np.stack([x.ravel(),z.ravel()],1))
+    dim=cv2.resize(np.clip(.43+(d-trees[idx,3])*.24,.4,1.).reshape(x.shape),(side,side))
+    cv2.imwrite(str(out/'Contacts.png'),np.uint8(np.clip(255*np.exp(-1.5*ao),65,255)*dim))
     wanted={kind:[] for row in floor_plants.plan for kind,_,_ in row}
     for kind,m,_ in models:
         if kind in wanted: wanted[kind].append(m.arrays())

@@ -458,8 +458,10 @@ def rocks(land, scan, add):
 def veils(Model, land):
     """The water of the fall, as sheets that part on their way down.
 
-    V runs with the water, in metres fallen. The red of a vertex is how far down
-    it is, alpha how much water there is, so the edges fray.
+    V is the time in seconds since the water left the lip, so a pattern that
+    runs along V at the speed of the clock falls as water does and draws out on
+    its way. The red of a vertex is how far down it is, alpha how much water
+    there is, so the edges fray.
     """
     rng = np.random.default_rng(seed+9)
     r = rng.uniform
@@ -483,7 +485,7 @@ def veils(Model, land):
         for _ in range(2):
             at_, kick = r(.35,.8),r(0,.55)
             ahead = ahead+kick*smooth(0,.25,fall-at_)
-        drop = np.r_[0,np.hypot(np.diff(ahead),np.diff(y)).cumsum()]
+        age = seconds+np.minimum(0,ahead)/speed
         cols = 7
         u = np.linspace(-.5,.5,cols)
         spread = width*(1+.22*fall+.16*np.sin(3*fall+offset))
@@ -497,7 +499,7 @@ def veils(Model, land):
         normal = np.cross(dv,du); normal /= np.maximum(1e-9,np.linalg.norm(normal,axis=2))[:,:,None]
         out = np.r_[over[0],.4,over[1]]
         normal = np.where((normal@out)[:,:,None]<0,-normal,normal)
-        uv = np.stack([place/1.7+offset,np.broadcast_to(drop[:,None]/3.4,place.shape)],-1)
+        uv = np.stack([place/1.7+offset,np.broadcast_to(age[:,None],place.shape)],-1)
         c = np.ones(place.shape+(4,))
         c[:,:,0] = fall[:,None]
         c[:,:,1] = r()
@@ -524,3 +526,66 @@ def clear(models, land, keep_out=('fern_02','nettle_plant','periwinkle_plant','s
         models[k] = (kind,mesh,rows[stay])
     models[:] = [m for m in models if len(m[2])]
     print('Cleared from rock and paths:',gone)
+
+
+layers = ('Litter','Gravel','Soil','Rock','Trail')
+
+
+def paint(land, out, gravel):
+    """The heights and the painted layers for Unreal's landscape, see Terrain.inl.
+
+    Unreal's X is our Z and its Y our minus X, which also puts the diagonals of
+    its squares where `sample` has them. Each layer covers part of what the ones
+    before it in `over` left, and leaf litter takes the rest.
+    """
+    gz, gx = np.gradient(gaussian_filter(land['ground'],1.5),step)
+    steep = np.hypot(gx,gz)
+    rock = np.maximum(smooth(.35,.75,land['hard'])*smooth(.55,1.05,steep),smooth(1.1,1.7,steep))
+    # The water has washed the rock bare around the fall.
+    fall = np.hypot(land['x']-lip[0]-2*over[0],land['z']-lip[1]-2*over[1])
+    rock = np.maximum(rock,.9*smooth(11,6,fall)*smooth(2.5,.5,land['channel']))*(1-land['home'])
+    up = 1/np.sqrt(1+steep**2)
+    soil = np.maximum(np.clip((.92-up)*3,0,1),.55*land['wet'])
+    left, weight = np.ones_like(rock), {}
+    for name, share in (('Rock',rock),('Trail',land['trod']),('Gravel',gravel),('Soil',soil)):
+        weight[name] = np.rint(255*left*np.clip(share,0,1))
+        left = left-weight[name]/255
+    weight['Litter'] = 255-sum(weight.values())
+    assert weight['Litter'].min()>=0
+    code = np.rint((land['ground']*100-1500)/25*128)+32768
+    assert 0<=code.min() and code.max()<=65535
+    turn = lambda a: np.ascontiguousarray(a.T[::-1])
+    with (out/'Landscape.bin').open('wb') as f:
+        f.write(turn(code).astype('<u2').tobytes())
+        for name in layers: f.write(turn(weight[name]).astype('u1').tobytes())
+
+
+def reliefs(out, maps):
+    """Heights of the ground scans, worked out from their normal maps, for the
+    displacement of the landscape: leaves, clay and river stones, and rock."""
+    import cv2
+    side = 1024
+    fx, fy = np.meshgrid(np.fft.fftfreq(side),np.fft.fftfreq(side))
+    sheet = []
+    for name in ('forest_leaves_03','red_dirt_mud_01','river_small_rocks','mossy_rock'):
+        n = cv2.resize(cv2.imread(str(maps/f'{name}_nor_dx.jpg')),(side,side),interpolation=cv2.INTER_AREA)[:,:,::-1]/127.5-1
+        sx, sy = (-n[:,:,k]/np.maximum(.2,n[:,:,2]) for k in (0,1))
+        wave = (2*np.pi)**2*(fx**2+fy**2); wave[0,0] = 1
+        h = np.fft.fft2(sx)*-2j*np.pi*fx+np.fft.fft2(sy)*-2j*np.pi*fy
+        # Waves wider than a third of the scan are errors of the scan.
+        h = np.fft.ifft2(h/wave*(np.hypot(fx,fy)*side>2.5)).real
+        lo, hi = np.percentile(h,(.5,99.5))
+        sheet.append(np.uint8(np.clip((h-lo)/(hi-lo),0,1)*255))
+    cv2.imwrite(str(out/'Relief.png'),np.stack([sheet[2],sheet[1],sheet[0],sheet[3]],2))
+
+
+def spray(out):
+    """Strands, clumps and drops of falling water. Repeats both ways."""
+    import cv2
+    rng = np.random.default_rng(seed+15)
+    sheet = []
+    for wide, long in ((3.2,40),(9,14),(1.3,3.)):
+        field = sum(g*(lambda w:w/w.std())(gaussian_filter(rng.normal(size=(512,512)),(long*k,wide*k),mode='wrap')) for k,g in ((1,1.),(2.3,.7)))
+        rank = field.ravel().argsort().argsort().reshape(field.shape)/field.size
+        sheet.append(np.uint8(rank*255))
+    cv2.imwrite(str(out/'Veil.png'),np.stack(sheet[::-1],2))

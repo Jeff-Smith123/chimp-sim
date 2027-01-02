@@ -70,6 +70,7 @@ private:
     UPROPERTY() TObjectPtr<UAudioComponent> Rain;
     UPROPERTY() TObjectPtr<UAudioComponent> Under;
     UPROPERTY() TArray<TObjectPtr<UAudioComponent>> Streams;
+    UPROPERTY() TObjectPtr<UAudioComponent> Fall;
     TMap<FName,int> Counts, Last;
     TArray<FVector> Banks;
     FVector StreamAt[2]={FVector::ZeroVector,FVector::ZeroVector};
