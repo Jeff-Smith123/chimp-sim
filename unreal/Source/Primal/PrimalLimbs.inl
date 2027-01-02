@@ -193,7 +193,9 @@ void APrimalPawn::TakeFork(FVector Way)
     {
         if (I==LimbUnderfoot || (LimbGoal!=INDEX_NONE && I!=LimbGoal)) continue;
         const auto To=Valley->OnLimb(I,Pos);
-        if (To.Radius<5. || To.Aside>To.Radius*.9+4. || FMath::Abs(To.Top-On.Top)>24.*BodyScale) continue;
+        // A fork starts inside the limb that carries it, so at its foot a young
+        // chimp climbs up on thicker wood than it would step onto elsewhere.
+        if (To.Radius<5. || To.Aside>To.Radius*.9+4. || FMath::Abs(To.Top-On.Top)>24.*BodyScale+(On.Travel<To.Radius?To.Radius:0.)) continue;
         // A fork is a side way, taken when the stick means it. The way back
         // onto the limb that leads on to the next tree is easy.
         const double Share=I==LimbGoal?2.:Leads(To)-(Kept<0.?0.:Valley->Rooted(I,Valley->Limbs[I].Tree)?.06:.34);

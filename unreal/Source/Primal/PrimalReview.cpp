@@ -603,7 +603,8 @@ void APrimalPawn::RunNestChecks()
     // It leaves when the player walks on, and an unfinished branch springs back.
     Valley->NestDone[0]=0;
     Approach(0,-1.);
-    for (int F=0;F<60*8;++F) Advance(1./60,FVector::ZeroVector,false,false);
+    // Into the first half of a branch. One that is nearly done gets finished.
+    for (int F=0;F<60*8 || (F<60*10 && FMath::Frac(Valley->NestDone[0])>.5);++F) Advance(1./60,FVector::ZeroVector,false,false);
     const double Halfway=Valley->NestDone[0];
     const FVector Seat=Pos;
     for (int F=0;F<70;++F) Advance(1./60,FVector::ForwardVector,false,false);

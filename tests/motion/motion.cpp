@@ -432,6 +432,11 @@ int main(int Argc,char** Argv)
                 const FVector Q=P->Pos; const double V=P->Speed.Size2D(); const int L=P->LimbUnderfoot;
                 static double Boom=0; const double Before=Boom;
                 On=P->RoamStep(Way,F);
+                // Running on the spot: on which limb, and against which trunk.
+                if (getenv("STUCK") && F%120==119 && On==1 && !P->Climbing() && P->Speed.Size2D()>100. && (P->Pos-Q).Size2D()<.2)
+                    for (const auto& Trunk:P->Valley->Trees)
+                        if (const FVector G=(P->Pos-Trunk.Base)*FVector(1,1,0);G.Size()<Trunk.Radius+92)
+                            std::printf("  %d: stuck at %.1f s on limb %d, tree %d of its own %d, gap %.0f to the bark, pushes %.2f into it, speed %.2f, cooldown %.2f, recovery %.2f, pass %.2f, %.0f above its foot of %.0f\n",N,F/60.,P->LimbUnderfoot,int(&Trunk-&P->Valley->Trees[0]),P->LimbUnderfoot>=0?P->Valley->Limbs[P->LimbUnderfoot].Tree:-1,G.Size()-Trunk.Radius,-(FRotator(0,P->Yaw,0).Vector()|G)/G.Size(),-(P->Speed|G)/G.Size()/P->Speed.Size2D(),P->Cooldown,P->Recovery,P->HaulLeft,P->Pos.Z-Trunk.Base.Z,Trunk.Height);
                 // The lens inside a trunk, close to the fur or behind a trunk.
                 Boom=P->Boom; ++Lens[0]; Lens[2]+=Boom<150*P->BodyScale; if (F>1) Jolt=std::max(Jolt,std::abs(Boom-Before));
                 bool Within=false, Behind=false;

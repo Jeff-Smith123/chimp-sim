@@ -25,6 +25,7 @@ node_modules/
 
 # Track the game inputs only. Keep local exports and other assets ignored.
 !/assets/chimp3.fbx
+!/godot/data/washed.npz
 !/assets/trees/
 !/assets/trees/*.npz
 !/assets/chimp_ALB.png

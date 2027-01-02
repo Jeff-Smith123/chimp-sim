@@ -91,7 +91,9 @@ UPrimalBakeCommandlet::UPrimalBakeCommandlet()
 #include "Landscape.h"
 #include "LandscapeInfo.h"
 #include "LandscapeLayerInfoObject.h"
+#include "LandscapeEditTypes.h"
 #include "LandscapeNaniteComponent.h"
+#include "LandscapeSubsystem.h"
 
 namespace PrimalBake
 {

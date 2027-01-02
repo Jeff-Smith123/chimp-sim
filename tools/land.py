@@ -12,12 +12,15 @@ east, Y up, Z south. The land has a point every half metre over 504 m: an
 Unreal landscape of 8 x 8 components with 2 x 2 sections of 63 quads. The
 middle 384 m are playable and the rim carries the view.
 """
+from pathlib import Path
 import numpy as np
-from numba import njit
+try: from numba import njit
+except ImportError: njit = None
 from scipy.interpolate import PchipInterpolator, make_interp_spline
 from scipy.ndimage import distance_transform_edt, gaussian_filter, label, map_coordinates, zoom
 from scipy.spatial import cKDTree
 
+washed = Path(__file__).resolve().parents[1]/'godot/data/washed.npz'
 step, count = .5, 1009            # of the landscape
 half = step*(count-1)/2           # 252 m
 inner = 120                       # the playable square starts at this point
@@ -86,7 +89,6 @@ def smooth(a, b, x):
     return t*t*(3-2*t)
 
 
-@njit(cache=True)
 def rain(h, hard, drops, start, steps=90):
     """Let single drops run down the slopes and carry soil along.
 
@@ -204,7 +206,12 @@ def relief(height, levels):
     soil = ground.copy()
     drops = 260000
     start = rng.uniform(4,count-5,(drops,2))
-    worn = rain(soil, hard, drops, start)
+    # Compiled, this takes seconds, and hours without. What the rain took away
+    # is kept, so that only a change of the land itself needs numba.
+    if njit:
+        gone = njit(rain)(soil, hard, drops, start)-ground
+        np.savez_compressed(washed, gone=np.rint(gone*1000).clip(-32000,32000).astype('<i2'))
+    worn = ground+np.load(washed)['gone']/1000
     worn = np.clip(worn, ground-3.2, ground+1.4)
     ground = np.where(hard>.6, ground, gaussian_filter(worn,.9))
     # Ledges on the faces: harder beds stand out.

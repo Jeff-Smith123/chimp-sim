@@ -30,12 +30,13 @@ static ALandscape* Terrain(UWorld* World,APrimalForest* Forest,UMaterial* Surfac
     Land->SetActorLabel(TEXT("Valley landscape"));
     Land->SetActorScale3D(FVector(50,50,25));
     Land->LandscapeMaterial=Surface;
-    Land->bEnableNanite=true;
+    FindFProperty<FBoolProperty>(Land->GetClass(),TEXT("bEnableNanite"))->SetPropertyValue_InContainer(Land,true);
     Land->Import(FGuid::NewGuid(),0,0,Side-1,Side-1,Sections,Section,Heights,nullptr,Paint,ELandscapeImportAlphamapType::Additive,TArrayView<const FLandscapeLayer>());
     Land->GetLandscapeInfo()->UpdateLayerInfoMap(Land);
     Land->ForceUpdateLayersContent();
     FAssetCompilingManager::Get().FinishAllCompilation();
-    Land->UpdateNaniteRepresentation(nullptr);
+    // The only way that waits until the mesh is done.
+    World->GetSubsystem<ULandscapeSubsystem>()->BuildNanite(UE::Landscape::EBuildFlags::ForceRebuild);
     FAssetCompilingManager::Get().FinishAllCompilation();
     // What is drawn has to be what the ape walks on.
     double Worst=0;

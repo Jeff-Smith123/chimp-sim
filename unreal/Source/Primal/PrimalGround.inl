@@ -257,6 +257,9 @@ APrimalPawn::FStep APrimalPawn::StepLimb(int I,double Dt,const FStride& Gait,FVe
         // limb over its target for a moment until it can take the weight.
         if (Swing[I]<.999) Late[I]=0.;
         else if ((Overreach[I]>.8 || (Pace<200. && FMath::Abs(To-StepTo[I])>1.)) && Late[I]<.2 && !Seated) { Late[I]+=Dt; Swing[I]=.998; }
+        // Still far away, as on the way out of a pool between boulders: step
+        // again from where the limb is, instead of stretching it.
+        else if (Overreach[I]>4. && !Seated) { Late[I]=0.; Swing[I]=.3; LiftFrom[I]=Shown[I]; }
         if (Swing[I]>=.999 || Dt<=0.)
         {
             Swing[I]=1.;
