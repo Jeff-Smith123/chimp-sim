@@ -19,8 +19,8 @@ namespace
 
 using EAct=PrimalSocial::EAction;
 
-// Kept out of the mix, so that several calls at once don't distort.
-constexpr double Headroom=.7;
+// Measured with -Hear: the forest at about -25 dB, the loudest calls at -5.
+constexpr double Level=1.4;
 constexpr double SoundSpeed=34300; // cm in a second
 
 struct FBird
@@ -179,7 +179,7 @@ void UPrimalSound::TickComponent(float Dt,ELevelTick Type,FActorComponentTickFun
     Ear=Host->View->GetComponentLocation();
     Submerged+=((Ear.Z<Host->Valley->River(Ear)?1.:0.)-Submerged)*(1-FMath::Exp(-Dt*9.));
     const bool Paused=Host->Menu && Host->UI.Root!=EPrimalPage::Title;
-    Loud+=(Headroom*.01*Host->UI.Volume*(Paused?.4:1)-Loud)*(1-FMath::Exp(-Dt*(Now<4?.9:5.)));
+    Loud+=(Level*.01*Host->UI.Volume*(Paused?.4:1)-Loud)*(1-FMath::Exp(-Dt*(Now<4?.9:5.)));
     Device->SetTransientPrimaryVolume(Loud);
     Forest(Dt);
     Water(Dt);
@@ -372,8 +372,10 @@ void UPrimalSound::Watch(APrimalPawn& A,int I,double Dt)
         }
         S.Down[L]=Down;
         const bool Held=(A.Climbing() || A.Hanging() && L<2) && A.Holds[L].Locked;
-        if (Same && Held && !S.Held[L] && A.Mode==Was)
+        // Single holds stand out. All four of a fast climber would rattle.
+        if (Same && Held && !S.Held[L] && A.Mode==Was && Now>S.NextGrab)
         {
+            S.NextGrab=Now+Dice.FRandRange(.2f,.34f);
             Foley(TEXT("Grab"),A.Holds[L].Point,(A.Hanging()?.75:L<2?.6:.42)*Weight);
             if (A.Hanging()) Foley(TEXT("Brush"),A.Holds[L].Point,.42*Weight);
             else if (Dice.FRand()<.12) Foley(TEXT("Brush"),A.Holds[L].Point,.3*Weight);

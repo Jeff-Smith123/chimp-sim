@@ -888,7 +888,7 @@ void APrimalPawn::MenuStudy(double Dt)
         for (int I=0;I<4;++I) MenuChange(EItem::Limit,1);
         Test(LookIndex==Look && PlayLimit==Limit,TEXT("settings cycle"));
         MenuRows(Rows);
-        bool Fits=Rows.Num()==10;
+        bool Fits=Rows.Num()==11;
         for (int I=1;I<Rows.Num();++I) Fits&=Rows[I].Box.Min.Y>=Rows[I-1].Box.Max.Y && Rows[I].Box.Max.Y<950;
         Test(Fits,TEXT("settings rows fit"));
         break;

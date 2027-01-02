@@ -1485,7 +1485,7 @@ int32 Sounds()
         Maker->bAutoCreateCue=false;
         Maker->SuppressImportDialogs();
         const uint8* Start=Bytes.GetData();
-        auto* Wave=Cast<USoundWave>(static_cast<UFactory*>(Maker)->FactoryCreateBinary(USoundWave::StaticClass(),P,*Name,
+        auto* Wave=Cast<USoundWave>(Maker->FactoryCreateBinary(USoundWave::StaticClass(),P,*Name,
             RF_Public|RF_Standalone,nullptr,TEXT("wav"),Start,Start+Bytes.Num(),GWarn));
         if (!Wave) { UE_LOG(LogTemp,Error,TEXT("PRIMAL sound failed %s"),*Name); return 1; }
         // The backgrounds go round. They keep their place while they can't be heard.

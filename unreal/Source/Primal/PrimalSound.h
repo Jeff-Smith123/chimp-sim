@@ -36,7 +36,7 @@ private:
     {
         bool Known=false, Down[4]={}, Held[4]={};
         int Mode=0, Holds=0, NestStep=INDEX_NONE, Stroke=0, State=-1;
-        double Fall=0, LastStep=0, NextLeaves=0, Voice=0, NextMurmur=0, NextScream=0, Shake=0;
+        double Fall=0, LastStep=0, NextGrab=0, NextLeaves=0, Voice=0, NextMurmur=0, NextScream=0, Shake=0;
         FVector Place=FVector::ZeroVector;
         // The call it is giving, and when that began.
         TWeakObjectPtr<UAudioComponent> Song;
