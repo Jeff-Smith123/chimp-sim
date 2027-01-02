@@ -3,6 +3,7 @@
 #include "PrimalCoat.h"
 #include "PrimalForest.h"
 #include "PrimalHair.h"
+#include "PrimalSound.h"
 #include "Components/PoseableMeshComponent.h"
 #include "Components/RectLightComponent.h"
 #include "Components/InputComponent.h"
@@ -300,6 +301,7 @@ void APrimalPawn::BeginPlay()
     if (!Review && FParse::Param(Args,TEXT("FigStart"))) FigPortrait();
     else if (!Review && !FParse::Param(Args,TEXT("SkipTitle"))) ShowTitle();
     Troop=FPrimalTroop::Start(*this);
+    UPrimalSound::Start(*this);
     UE_LOG(LogTemp,Display,TEXT("PRIMAL READY seed=%d bones=%d trunks=%d"),Valley->Seed,Pose.Num(),Valley->Trees.Num());
 }
 

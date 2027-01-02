@@ -441,7 +441,7 @@ void APrimalPawn::MenuRows(TArray<FPrimalRow>& Rows) const
         break;
     }
     case EPage::Settings:
-        Y=256;
+        Y=238;
         Add(EItem::Look,TEXT("Look"),FPrimalLook::Name(LookIndex));
         if (!GIsEditor)
         {
@@ -451,7 +451,8 @@ void APrimalPawn::MenuRows(TArray<FPrimalRow>& Rows) const
             Add(EItem::Screen,TEXT("Full screen"),Port && Port->IsFullScreenViewport()?TEXT("On"):TEXT("Off"));
         }
         Add(EItem::Blur,TEXT("Motion blur"),UI.MotionBlur?TEXT("On"):TEXT("Off"));
-        Y+=30;
+        Add(EItem::Volume,TEXT("Sound"),UI.Volume?FString::Printf(TEXT("%d%%"),UI.Volume):TEXT("Off"));
+        Y+=14;
         {
             const TCHAR* Names[]={TEXT("Always"),TEXT("When needed"),TEXT("Off")};
             Add(EItem::Help,TEXT("On-screen help"),Names[int(UI.Help)]);
@@ -482,6 +483,7 @@ FString APrimalPawn::MenuNote(EPrimalItem Item) const
     case EItem::Limit: return TEXT("A lower limit keeps the PC cooler and quieter.");
     case EItem::Screen: return TEXT("F11 does the same at any time.");
     case EItem::Blur: return TEXT("Softens fast movement, in looks that use it.");
+    case EItem::Volume: return TEXT("How loud the forest and the chimps are.");
     case EItem::Help: return UI.Help==EPrimalHelp::Off?TEXT("Nothing on screen but the forest."):
         UI.Help==EPrimalHelp::Always?TEXT("The keys you can use stay on screen."):TEXT("The keys appear when something is new, then fade.");
     case EItem::Mouse: return TEXT("How fast the mouse turns the view.");
@@ -505,6 +507,7 @@ void APrimalPawn::LoadSettings()
     PlayLimit=Read(TEXT("FrameLimit"),0,1000,PlayLimit);
     UI.Help=EPrimalHelp(Read(TEXT("Help"),0,int(EPrimalHelp::Count)-1,int(UI.Help)));
     UI.MouseSpeed=Read(TEXT("MouseSpeed"),20,300,UI.MouseSpeed);
+    UI.Volume=Read(TEXT("Volume"),0,100,UI.Volume);
     UI.StickSpeed=Read(TEXT("StickSpeed"),20,300,UI.StickSpeed);
     // New names: the old InvertMouse covered both devices and was switched on
     // to make up for the direction the stick had then.
@@ -517,7 +520,7 @@ void APrimalPawn::SaveSettings() const
 {
     if (Review || UI.StudyFrame>0) return;
     const TPair<const TCHAR*,int> Values[]={{TEXT("Look"),LookIndex},{TEXT("Graphics"),int(Graphics)},{TEXT("FrameLimit"),PlayLimit},
-        {TEXT("Help"),int(UI.Help)},{TEXT("MouseSpeed"),UI.MouseSpeed},{TEXT("StickSpeed"),UI.StickSpeed},{TEXT("InvertMouseLook"),int(UI.InvertMouse)},{TEXT("InvertStickLook"),int(UI.InvertStick)},{TEXT("MotionBlur"),int(UI.MotionBlur)}};
+        {TEXT("Help"),int(UI.Help)},{TEXT("MouseSpeed"),UI.MouseSpeed},{TEXT("StickSpeed"),UI.StickSpeed},{TEXT("InvertMouseLook"),int(UI.InvertMouse)},{TEXT("InvertStickLook"),int(UI.InvertStick)},{TEXT("MotionBlur"),int(UI.MotionBlur)},{TEXT("Volume"),UI.Volume}};
     for (const auto& Each:Values) GConfig->SetInt(TEXT("Primal.Settings"),Each.Key,Each.Value,GGameUserSettingsIni);
     GConfig->Flush(false,GGameUserSettingsIni);
 }
@@ -646,6 +649,7 @@ void APrimalPawn::MenuChange(EPrimalItem Item,int Step)
         if (auto* PC=Cast<APlayerController>(Controller)) PC->ConsoleCommand(TEXT("fullscreen"));
         break;
     case EItem::Blur: UI.MotionBlur=!UI.MotionBlur; ApplyLook(); break;
+    case EItem::Volume: UI.Volume=FMath::Clamp(UI.Volume+10*Step,0,100); break;
     case EItem::Help: UI.Help=EPrimalHelp(Cycle(int(UI.Help),int(EPrimalHelp::Count))); break;
     case EItem::Mouse: UI.MouseSpeed=FMath::Clamp(UI.MouseSpeed+10*Step,20,300); break;
     case EItem::Stick: UI.StickSpeed=FMath::Clamp(UI.StickSpeed+10*Step,20,300); break;

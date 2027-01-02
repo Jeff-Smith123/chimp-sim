@@ -340,7 +340,7 @@ void FPrimalTroop::Gesture(int I)
     S.Attention+=((Looking?1.:Eating?Fetch:0.)-S.Attention)*Ease;
     S.Yaw+=(Look-S.Yaw)*Ease;
     const double Chew=(U>.52 || (Number>0 && U<.26)?1.:0.)*(.5+.5*FMath::Sin(M.Age*13.));
-    const double Signal=M.Voice>0.?.5+.5*FMath::Sin(M.Voice*19.):0.;
+    const double Signal=M.Song>=0.?M.Song:M.Voice>0.?.5+.5*FMath::Sin(M.Voice*19.):0.;
     S.Mouth+=((Eating?.17*Chew:.41*Signal)-S.Mouth)*Ease;
     double Nod=Still && Eating?Fetch*(1.-ToMouth)*(Up?-.12:.50)+.10*ToMouth*Fetch+.03*Chew:Groom?.30+.09*FMath::Sin(.7*M.Age):M.State==EAct::Receive?.20+.12*FMath::Sin(.31*M.Age):Display?-.19:0.;
     if (M.State==EAct::Yield) Nod=.34;

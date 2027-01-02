@@ -9,7 +9,7 @@ enum class EPrimalItem : uint8
     None,
     Play, Resume, Chimp, Fly, Photo, Settings, Controls, Restart, Leave, Quit, Back,
     Male, Female, Juvenile,
-    Look, Graphics, Limit, Screen, Blur, Help, Mouse, Invert, Stick, InvertStick
+    Look, Graphics, Limit, Screen, Blur, Help, Mouse, Invert, Stick, InvertStick, Volume
 };
 
 // How much is drawn while playing. Off is the immersive mode of the design.
@@ -55,7 +55,7 @@ struct FPrimalInterface
     double Black=0;
 
     EPrimalHelp Help=EPrimalHelp::Needed;
-    int MouseSpeed=100, StickSpeed=100;
+    int MouseSpeed=100, StickSpeed=100, Volume=100;
     bool InvertMouse=false, InvertStick=false, MotionBlur=true;
 
     EPrimalHint Hint=EPrimalHint::Count, NextHint=EPrimalHint::Count;

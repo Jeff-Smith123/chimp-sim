@@ -68,7 +68,7 @@ namespace PrimalSocial
         int Peer=INDEX_NONE, Tree=INDEX_NONE;
         FVector Goal=FVector::ZeroVector, Start=FVector::ZeroVector;
         double Age=0, Limit=0, Hunger=0, Fatigue=0, Company=0, ClimbHeight=0;
-        double Cooldown=0, Voice=0, Reply=0, LastDistance=0, Blocked=0;
+        double Cooldown=0, Voice=0, Reply=0, Song=-1 /* how open the mouth is in a call that is heard, 0 to 1 */, LastDistance=0, Blocked=0;
         double Face=0, Side=1, LastTag=0, ContactTime=0;
         bool Descending=false, Giving=false;
         bool Lies=false;  // rests on its back this time
@@ -108,6 +108,7 @@ struct FPrimalTroop
     void Detail();
     friend class SPrimalInterface;
     friend class APrimalPawn; // the speed study restarts the troop
+    friend class UPrimalSound; // gives them their voices
     bool ReviewTick(float& Dt);
     float Aperture(float Original) const;
 

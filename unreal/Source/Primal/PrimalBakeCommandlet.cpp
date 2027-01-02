@@ -10,6 +10,9 @@ UPrimalBakeCommandlet::UPrimalBakeCommandlet()
 #include "PrimalForest.h"
 #include "PrimalCoat.h"
 #include "PrimalMuscleShapes.h"
+#include "Factories/SoundFactory.h"
+#include "HAL/FileManager.h"
+#include "Sound/SoundWave.h"
 #include "GroomAsset.h"
 #include "GroomBindingAsset.h"
 #include "HairAttributes.h"
@@ -1465,6 +1468,40 @@ void Populate(UWorld* World)
     UE_LOG(LogTemp,Display,TEXT("Primal: %d plants and %d climbable trees"),Total,Forest->Trees.Num());
 }
 
+// The recordings that tools/sounds.py has cut, as /Game/Primal/Sound/*.
+int32 Sounds()
+{
+    const FString Folder=FPaths::ProjectIntermediateDir()/TEXT("Sounds");
+    TArray<FString> Files;
+    IFileManager::Get().FindFiles(Files,*(Folder/TEXT("*.wav")),true,false);
+    for (const FString& File:Files)
+    {
+        TArray<uint8> Bytes;
+        if (!FFileHelper::LoadFileToArray(Bytes,*(Folder/File))) return 1;
+        const FString Name=FPaths::GetBaseFilename(File);
+        auto* P=CreatePackage(*(TEXT("/Game/Primal/Sound/")+Name));
+        P->FullyLoad();
+        auto* Maker=NewObject<USoundFactory>();
+        Maker->bAutoCreateCue=false;
+        Maker->SuppressImportDialogs();
+        const uint8* Start=Bytes.GetData();
+        auto* Wave=Cast<USoundWave>(static_cast<UFactory*>(Maker)->FactoryCreateBinary(USoundWave::StaticClass(),P,*Name,
+            RF_Public|RF_Standalone,nullptr,TEXT("wav"),Start,Start+Bytes.Num(),GWarn));
+        if (!Wave) { UE_LOG(LogTemp,Error,TEXT("PRIMAL sound failed %s"),*Name); return 1; }
+        // The backgrounds go round. They keep their place while they can't be heard.
+        for (const TCHAR* Bed:{TEXT("Day"),TEXT("Insects"),TEXT("Wind"),TEXT("Rain"),TEXT("River1"),TEXT("River2"),TEXT("Under")})
+            if (Name==Bed)
+            {
+                Wave->bLooping=true;
+                Wave->VirtualizationMode=EVirtualizationMode::PlayWhenSilent;
+            }
+        Wave->PostEditChange();
+        Save(Wave);
+    }
+    UE_LOG(LogTemp,Display,TEXT("PRIMAL sounds baked=%d"),Files.Num());
+    return Files.Num()?0:1;
+}
+
 // Update boundary geometry without touching the level or rebuilding every
 // tree and material. For edits to the height grid use the full import.
 int32 RebuildGround()
@@ -1571,6 +1608,7 @@ int32 UPrimalBakeCommandlet::Main(const FString& Params)
             if (!PrimalBake::Strands(Variant,Look)) return 1;
         return 0;
     }
+    if (FParse::Param(*Params,TEXT("SoundsOnly"))) return PrimalBake::Sounds();
     if (FParse::Param(*Params,TEXT("CharacterOnly")))
         return PrimalBake::Chimp(true) ? 0 : 1;
     auto* World=UEditorLoadingAndSavingUtils::NewBlankMap(false);

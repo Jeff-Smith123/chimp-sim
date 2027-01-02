@@ -31,7 +31,7 @@ to PrimalTroop.cpp, PrimalTroop.h, the panel and the review at 18:43.
 
 ## Missing or open
 
-- Calls are silent. The sounds were never saved.
+- Calls are heard since January 2027, see PrimalSound.h and tools/sounds.py.
 - No fights: a threat ends in backing off or a friend stepping in.
 - The preview film (`-TroopReel`) was never made.
 
