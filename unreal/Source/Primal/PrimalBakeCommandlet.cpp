@@ -9,7 +9,14 @@ UPrimalBakeCommandlet::UPrimalBakeCommandlet()
 #if WITH_EDITOR
 #include "PrimalForest.h"
 #include "PrimalCoat.h"
-#include "PrimalMuscle.h"
+#include "PrimalMuscleShapes.h"
+#include "GroomAsset.h"
+#include "GroomBindingAsset.h"
+#include "HairAttributes.h"
+#include "HairDescription.h"
+#include "AssetCompilingManager.h"
+#include "Animation/MorphTarget.h"
+#include "Materials/MaterialExpressionHairAttributes.h"
 #include "PCGComponent.h"
 #include "PCGGraph.h"
 #include "PCGNode.h"
@@ -693,6 +700,43 @@ UMaterial* GuardHair(bool Western=false)
     return M;
 }
 
+// The skeleton at the head of a chimp's file. Returns the joints at rest, in cm.
+TArray<FVector3f> ReadBones(FReader& R,FSkeletalMeshImportData& Data)
+{
+    TArray<FVector3f> Bind;
+    const int Bones=R.Int();
+    for (int I=0;I<Bones;++I)
+    {
+        SkeletalMeshImportData::FBone Bone{};
+        Bone.Name=R.Label();
+        Bone.ParentIndex=R.Int()-1;
+        auto P=R.Read<float>();
+        Bind.Add(FVector3f(ReadVec(P.GetData())*100));
+        FVector3f Local=Bind[I];
+        if (Bone.ParentIndex>=0)
+        {
+            Local-=Bind[Bone.ParentIndex];
+            Data.RefBonesBinary[Bone.ParentIndex].NumChildren++;
+        }
+        Bone.BonePos.Transform=FTransform3f(Local);
+        Data.RefBonesBinary.Add(Bone);
+    }
+    return Bind;
+}
+
+void BuildMesh(USkeletalMesh* S,const FSkeletalMeshImportData& Data)
+{
+    FMeshDescription Description;
+    if (!Data.GetMeshDescription(S,&S->GetLODInfo(0)->BuildSettings,Description) ||
+        !S->CreateMeshDescription(0,MoveTemp(Description)) || !S->CommitMeshDescription(0))
+        UE_LOG(LogTemp,Fatal,TEXT("Could not commit skeletal mesh data for %s"),*S->GetName());
+    FSkeletalMeshBuildParameters Build(S,GetTargetPlatformManagerRef().GetRunningTargetPlatform(),0,false);
+    if (!S->GetResourceForRendering()) S->AllocateResourceForRendering();
+    if (!IMeshBuilderModule::GetForRunningPlatform().BuildSkeletalMesh(*S->GetResourceForRendering(),Build))
+        UE_LOG(LogTemp,Fatal,TEXT("Unable to build Primal chimp"));
+    S->CalculateInvRefMatrices();
+}
+
 // Light reads the mesh of tools/chimp_light.py and wears the materials that the
 // full one already has.
 USkeletalMesh* Chimp(bool Textured=false,const FString& Variant=TEXT(""),UMaterial* Coat=nullptr,bool Light=false)
@@ -717,24 +761,8 @@ USkeletalMesh* Chimp(bool Textured=false,const FString& Variant=TEXT(""),UMateri
     Data.bHasTangents=true;
     Data.bHasVertexColors=true;
     Data.NumTexCoords=Western?4:1;
-    TArray<FVector3f> Bind;
-    int Bones=R.Int();
-    for (int I=0;I<Bones;++I)
-    {
-        SkeletalMeshImportData::FBone Bone{};
-        Bone.Name=R.Label();
-        Bone.ParentIndex=R.Int()-1;
-        auto P=R.Read<float>();
-        Bind.Add(FVector3f(ReadVec(P.GetData())*100));
-        FVector3f Local=Bind[I];
-        if (Bone.ParentIndex>=0)
-        {
-            Local-=Bind[Bone.ParentIndex];
-            Data.RefBonesBinary[Bone.ParentIndex].NumChildren++;
-        }
-        Bone.BonePos.Transform=FTransform3f(Local);
-        Data.RefBonesBinary.Add(Bone);
-    }
+    const TArray<FVector3f> Bind=ReadBones(R,Data);
+    const int Bones=Bind.Num();
     TArray<FVector3f> Samples;
     if (Western)
         for (const auto& Site:PrimalCoat::Sites)
@@ -894,15 +922,7 @@ USkeletalMesh* Chimp(bool Textured=false,const FString& Variant=TEXT(""),UMateri
     LOD.BuildSettings.bUseFullPrecisionUVs=true;
     LOD.BuildSettings.bUseHighPrecisionSkinWeights=Western;
     LOD.BuildSettings.bRemoveDegenerates=false;
-    FMeshDescription Description;
-    if (!Data.GetMeshDescription(S,&LOD.BuildSettings,Description) ||
-        !S->CreateMeshDescription(0,MoveTemp(Description)) || !S->CommitMeshDescription(0))
-        UE_LOG(LogTemp,Fatal,TEXT("Could not commit skeletal mesh data for %s"),*S->GetName());
-    FSkeletalMeshBuildParameters Build(S,GetTargetPlatformManagerRef().GetRunningTargetPlatform(),0,false);
-    if (!S->GetResourceForRendering()) S->AllocateResourceForRendering();
-    if (!IMeshBuilderModule::GetForRunningPlatform().BuildSkeletalMesh(*S->GetResourceForRendering(),Build))
-        UE_LOG(LogTemp,Fatal,TEXT("Unable to build Primal chimp"));
-    S->CalculateInvRefMatrices();
+    BuildMesh(S,Data);
     S->SetSkeleton(Rig);
     Rig->MergeAllBonesToBoneTree(S);
     Rig->SetPreviewMesh(S);
@@ -912,6 +932,8 @@ USkeletalMesh* Chimp(bool Textured=false,const FString& Variant=TEXT(""),UMateri
     UE_LOG(LogTemp,Display,TEXT("Primal: %d bones, %d triangles"),Bones,Data.Faces.Num());
     return S;
 }
+
+#include "StrandBake.inl"
 
 // Cook the PVE modelled stem without editor graph, wind presets or asset
 // links. Keep the graph and its linked export intact for further authoring.
@@ -1540,6 +1562,13 @@ int32 UPrimalBakeCommandlet::Main(const FString& Params)
         if (!Coat) return 1;
         for (const TCHAR* Variant:{TEXT("male"),TEXT("female"),TEXT("juvenile")})
             if (!PrimalBake::Chimp(true,Variant,Coat,true)) return 1;
+        return 0;
+    }
+    if (FParse::Param(*Params,TEXT("StrandsOnly")))
+    {
+        auto* Look=PrimalBake::StrandMaterial();
+        for (const TCHAR* Variant:{TEXT("male"),TEXT("female"),TEXT("juvenile")})
+            if (!PrimalBake::Strands(Variant,Look)) return 1;
         return 0;
     }
     if (FParse::Param(*Params,TEXT("CharacterOnly")))

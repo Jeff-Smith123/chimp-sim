@@ -2,6 +2,7 @@
 #include "PrimalTroop.h"
 #include "PrimalCoat.h"
 #include "PrimalForest.h"
+#include "PrimalHair.h"
 #include "Components/PoseableMeshComponent.h"
 #include "Components/RectLightComponent.h"
 #include "Components/InputComponent.h"
@@ -597,6 +598,33 @@ void APrimalPawn::SetupPlayerInputComponent(UInputComponent* Input)
     Input->BindKey(EKeys::P,IE_Pressed,this,&APrimalPawn::ToggleMenu);
 }
 
+static TAutoConsoleVariable<int32> StrandRule(TEXT("primal.Strands"),1,
+    TEXT("Single hairs on the player's chimp in place of the hair cards. 0 to compare with the cards."));
+
+void APrimalPawn::ShowCards(bool On)
+{
+    // The fourth part of the imported chimps. See Chimp() in the bake.
+    constexpr int Slot=3;
+    const auto* Mesh=Cast<USkeletalMesh>(Body->GetSkinnedAsset());
+    const auto* Data=Mesh?Mesh->GetResourceForRendering():nullptr;
+    const int Section=Data?Data->LODRenderData[0].RenderSections.IndexOfByPredicate([](const auto& P){ return P.MaterialIndex==Slot; }):INDEX_NONE;
+    if (Section!=INDEX_NONE) Body->ShowMaterialSection(Slot,Section,On,0);
+    // Darker skin between the single hairs. From .35 up the knees and the
+    // withers still show a pale edge.
+    if (auto* Skin=Cast<UMaterialInstanceDynamic>(Body->GetMaterial(0))) Skin->SetScalarParameterValue(TEXT("Under"),On?1.f:.2f);
+}
+
+void APrimalPawn::ShowStrands()
+{
+    if (!Follicles || !Follicles->Ready()) return;
+    const bool On=StrandRule.GetValueOnGameThread()!=0;
+    if (!On && StrandFrames==0) return;
+    if (On!=(StrandFrames>0)) Follicles->Show(On);
+    StrandFrames=On?StrandFrames+1:0;
+    // The cards stay until the hairs have reached the graphics card.
+    if (StrandFrames==12 || !On) ShowCards(!On);
+}
+
 void APrimalPawn::FigPortrait()
 {
     if (Photo) TogglePhoto();
@@ -707,6 +735,7 @@ void APrimalPawn::Tick(float Dt)
     Super::Tick(Dt);
     if (Troop) Troop->Detail();
     if (Troop && Troop->ReviewTick(Dt)) return;
+    ShowStrands();
     KeepMuscles();
     if (Review)
     {
@@ -844,6 +873,13 @@ void APrimalPawn::DressMuscles()
     {
         LeaveHairOut(FullMesh);
         Body->MarkRenderStateDirty();
+        if (!TroopMember)
+        {
+            StrandFrames=0;
+            ShowCards(true);
+            if (!Follicles) Follicles=NewObject<UPrimalFollicles>(this,TEXT("Follicles"));
+            Follicles->Grow(Body);
+        }
     }
     // An earlier animal's materials would otherwise stay on this one.
     Body->EmptyOverrideMaterials();
@@ -882,6 +918,15 @@ void APrimalPawn::ShowMuscles()
     FMemory::Memcpy(Upload->Map,MuscleMap,sizeof(MuscleMap));
     MuscleTexture->UpdateTextureRegions(0,1,&Upload->Region,PrimalMuscle::Columns*4*sizeof(float),4*sizeof(float),
         reinterpret_cast<uint8*>(Upload->Map),[Upload](uint8*,const FUpdateTextureRegion2D*){ delete Upload; });
+    if (StrandFrames==0) return;
+    Follicles->Follow(MuscleMap,Pose,GetActorQuat(),BodyScale);
+    TArray<FLinearColor,TInlineAllocator<PrimalCoat::Count>> Wet;
+    for (int I=0;I<Moisture.Num();++I)
+    {
+        const FVector At=GetActorTransform().TransformPosition(Pose[CoatBones[I]].TransformPosition(PrimalCoat::Sites[I].Offset));
+        Wet.Emplace(At.X,At.Y,At.Z,Moisture[I]);
+    }
+    Follicles->Soak(Wet);
 }
 
 void APrimalPawn::UpdateCoat(double Dt)

@@ -205,6 +205,7 @@ USkeletalMesh* LoadChimp(const std::string& Name)
 
 #include "Film.inl"
 #include "Flesh.inl"
+#include "Strands.inl"
 
 int main(int Argc,char** Argv)
 {
@@ -220,6 +221,7 @@ int main(int Argc,char** Argv)
     if (What=="film") return Film(Spawn(atoi(Argv[3])),Argv[4],Argv[5]);
     if (What=="flesh") return Flesh(Spawn(atoi(Argv[3])),Argv[4],Argv[5]);
     if (What=="muscles"){ int Bad=0; for (int I=0;I<3;++I) Bad+=FleshCheck(Spawn(I)); std::printf("%d failed\n",Bad); return Bad!=0; }
+    if (What=="strands"){ int Bad=0; for (int I=0;I<3;++I) Bad+=StrandCheck(Spawn(I)); std::printf("%d failed\n",Bad); return Bad!=0; }
     if (What=="measure"){ for (int I=0;I<3;++I) Measure(Spawn(I)); return 0; }
     if (What=="landing"){ for (int I=0;I<3;++I) Landing(Spawn(I)); return 0; }
     if (What=="bark"){ for (int I=0;I<3;++I) Bark(Spawn(I)); return 0; }

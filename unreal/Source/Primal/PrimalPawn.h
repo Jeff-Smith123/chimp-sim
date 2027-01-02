@@ -105,6 +105,8 @@ public:
     // What Body wears: every hair, or fewer for a troop member further away.
     UPROPERTY() TObjectPtr<class USkeletalMesh> FullMesh;
     UPROPERTY() TObjectPtr<class USkeletalMesh> LightMesh;
+    // The single hairs of the player's chimp.
+    UPROPERTY() TObjectPtr<class UPrimalFollicles> Follicles;
     UPROPERTY() TObjectPtr<APrimalForest> Valley;
     UPROPERTY() TObjectPtr<class UMaterialInstanceDynamic> Lens;
 
@@ -142,6 +144,11 @@ private:
     // away. Does nothing if the bake has none. Same bones, so the pose carries over.
     void DrawLight(bool Light);
     void FindLight();
+    // Single hairs in place of the cards, only for the player's chimp. See
+    // PrimalHair.h.
+    void ShowStrands();
+    void ShowCards(bool On);
+    int StrandFrames=0;
     double BodyScale=1;
     void ToggleMenu();
     void OpenInterface();

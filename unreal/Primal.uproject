@@ -9,6 +9,7 @@
   "Plugins": [
     { "Name": "AndroidFileServer", "Enabled": false },
     { "Name": "PCG", "Enabled": true },
+    { "Name": "HairStrands", "Enabled": true },
     { "Name": "ProceduralVegetationEditor", "Enabled": true, "TargetAllowList": ["Editor"] }
   ]
 }
