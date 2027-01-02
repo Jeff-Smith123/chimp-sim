@@ -847,6 +847,11 @@ def build():
     riverbank(add,colony,segments,kd)
     river_grove.populate(add,scan,seed,spawn,trees,kd,segments,floor_at,water_at,water)
     land.rocks(terrain,scan,add)
+    def dry(x,z):
+        i,j=np.clip((np.array([x,z])/1.5+128).astype(int),0,255)
+        y=floor_at(x,z)
+        return np.where(y>water[j,i]+.03,y,-1000.)
+    land.greens(terrain,colony,dry)
     one=np.ones(1)
     add('falls',land.veils(Model,terrain),0*one,0*one,0*one,0*one,one,one,one)
     kibale.populate(Model,add,grove,models,seed,spawn,trees,surface_at,out)

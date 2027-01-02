@@ -462,6 +462,27 @@ def rocks(land, scan, add):
     print('Rocks on the bluff, the knobs and the rivers:',faces)
 
 
+def greens(land, colony, dry):
+    """Ferns and herbs where the new land is damp or steep: in the spray of the
+    fall, under the bluff and on slopes that would show too much bare soil."""
+    rng = np.random.default_rng(seed+57)
+    steep = np.hypot(*np.gradient(gaussian_filter(land['ground'],1.5),step))
+    fall = np.hypot(land['x']-lip[0]-3*over[0],land['z']-lip[1]-3*over[1])
+    spray = smooth(21,10,fall)
+    foot = smooth(9,2,land['cliff'])*(land['cliff']>0)*land['strength']
+    bank = smooth(3.5,.8,land['channel'])*smooth(.35,.8,steep)
+    slope = smooth(.38,.62,steep)*(1-.6*smooth(1.,1.4,steep))
+    clumps = gaussian_filter(rng.normal(size=steep.shape),5); clumps = smooth(-.3,.9,clumps/clumps.std())
+    share = np.maximum.reduce([spray,.75*foot,.7*bank,.55*slope])*(.25+.75*clumps)
+    share *= (1-land['home'])*(1-smooth(.1,.4,land['trod']))*(land['channel']>.25)
+    for kind, tries, lo, hi in (('fern',150000,.55,1.55),('herb',75000,.5,1.35),('shrub',22000,.7,1.6)):
+        x, z = rng.uniform(-191,191,(2,tries))
+        some = rng.random(tries)<at(share,x,z)*.55
+        x, z = x[some],z[some]
+        y = dry(x,z)
+        colony(kind,x[y>-999],z[y>-999],y[y>-999],rng.uniform(lo,hi,(y>-999).sum())**1.3)
+
+
 def veils(Model, land):
     """The water of the fall, as sheets that part on their way down.
 
