@@ -184,9 +184,11 @@ UMaterial* StrandMaterial()
         return C;
     };
     // Wet fur is darker and shines in streaks.
+    // The streaks come from the lower roughness. More Shine than this turned
+    // the wet back silver, lighter than the dry one.
     D->BaseColor.Connect(0,Damp(0,TEXT("return Dry*(1.-.54*Damp);"),Dye,CMOT_Float3));
     D->Roughness.Connect(0,Damp(130,TEXT("return lerp(Dry,.3,Damp);"),Knob(TEXT("Rough"),.6f,130),CMOT_Float1));
-    D->Specular.Connect(0,Damp(260,TEXT("return lerp(Dry,.3,Damp);"),Knob(TEXT("Shine"),.1f,260),CMOT_Float1));
+    D->Specular.Connect(0,Damp(260,TEXT("return lerp(Dry,.08,Damp);"),Knob(TEXT("Shine"),.1f,260),CMOT_Float1));
     // For hair this pin is the light that shines through from behind. It made
     // cheeks and beard white.
     D->ClearCoat.Connect(0,Knob(TEXT("Through"),0.f,390));

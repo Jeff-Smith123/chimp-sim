@@ -194,6 +194,13 @@ UMaterial* WesternSurface(const FString& Variant,bool Eyes)
         In(Hand,"Chart",Detail);
         In(Hand,"Mask",Grip);
         In(Hand,"Region",Mask);
+        auto* Cover=Code(1750,TEXT("Skin that hair covers"),TEXT(R"(
+            float furred=(1.-Region.r)*(1.-Hand)*(1.-saturate(Ear*1.6));
+            return max(.98*furred,.9*smoothstep(.07,.96,Region.g));
+        )"),CMOT_Float1);
+        In(Cover,"Region",Mask);
+        In(Cover,"Hand",Hand);
+        In(Cover,"Ear",Mask,4);
         auto* Color=Code(-570,TEXT("Melanin, bare skin and short coat"),TEXT(R"(
             float exposed=smoothstep(.016,.117,Base.r);
             // The atlas is reddish under the sparse chest coat. Read it as dark
@@ -205,10 +212,8 @@ UMaterial* WesternSurface(const FString& Variant,bool Eyes)
             under=lerp(under,min(under,float3(.019,.016,.014)),smoothstep(.07,.96,Region.g)*.87);
             // Between the hairs of the trunk and limbs lies dense, short
             // underfur as dark as the coat, not the painted skin.
-            float furred=(1.-Region.r)*(1.-Hand)*(1.-saturate(Ear*1.6));
-            float cover=max(.98*furred,.9*smoothstep(.07,.96,Region.g));
-            under=lerp(under,min(under,float3(.0112,.0097,.0089)*(.5+.9*Grain.r)),cover);
-            under*=lerp(1.,Under,cover);
+            under=lerp(under,min(under,float3(.0112,.0097,.0089)*(.5+.9*Grain.r)),Cover);
+            under*=lerp(1.,Under,Cover);
             float3 dermis=lerp(float3(.083,.074,.071),float3(.183,.124,.092),Pattern.g);
             dermis*=.26+1.41*Pattern.r*Pattern.r;
             float3 variation=clamp(pow(max(.001,Base)/float3(.158,.098,.073),.36),.13,1.28);
@@ -237,11 +242,13 @@ UMaterial* WesternSurface(const FString& Variant,bool Eyes)
         auto* Muscle=MuscleLight(M);
         In(Color,"Muscle",Muscle);
         // Single hairs are finer than the cards and show more of the skin
-        // between them. The game lowers this on the chimp that wears them.
+        // between them, and the sky in its sheen. The game lowers this on the
+        // chimp that wears them.
         auto* Under=Node<UMaterialExpressionScalarParameter>(M,-1020,-760);
         Under->ParameterName=TEXT("Under");
         Under->DefaultValue=1.f;
         In(Color,"Under",Under);
+        In(Color,"Cover",Cover);
         // The hands and feet of a grown chimpanzee are nearly as dark as its
         // face. The young one keeps its pale skin and pink ears.
         const bool Young=Variant==TEXT("juvenile");
@@ -255,7 +262,6 @@ UMaterial* WesternSurface(const FString& Variant,bool Eyes)
         In(Color,"Digits",Pad);
         In(Color,"Damp",Wet);
         In(Color,"Grain",Grain);
-        In(Color,"Ear",Mask,4);
         D->BaseColor.Connect(0,Color);
         auto* Roughness=Code(-232,TEXT("Lips, nose and coat roughness"),TEXT(R"(
             float body=clamp(.16+.64*Grain.r,.39,.76);
@@ -292,10 +298,12 @@ UMaterial* WesternSurface(const FString& Variant,bool Eyes)
         In(Fine,"Hand",Hand);
         In(Fine,"Creases",Lines);
         D->Normal.Connect(0,Fine);
-        auto* Sheen=Code(330,TEXT("Low sheen beneath the coat"),TEXT("return lerp(.05,.27,saturate(Region.r*(1.-Region.g)+Hand*.1+Ear));"),CMOT_Float1);
+        auto* Sheen=Code(330,TEXT("Low sheen beneath the coat"),TEXT("return lerp(.05,.27,saturate(Region.r*(1.-Region.g)+Hand*.1+Ear))*lerp(1.,Under,Cover);"),CMOT_Float1);
         In(Sheen,"Region",Mask);
         In(Sheen,"Hand",Hand);
         In(Sheen,"Ear",Mask,4);
+        In(Sheen,"Under",Under);
+        In(Sheen,"Cover",Cover);
         D->Specular.UseConstant=false;
         D->Specular.Connect(0,Sheen);
         auto* Contact=Code(570,TEXT("Fold occlusion"),TEXT("return Region.b*(.44+.56*Cavity.r);"),CMOT_Float1);

@@ -609,8 +609,9 @@ void APrimalPawn::ShowCards(bool On)
     const auto* Data=Mesh?Mesh->GetResourceForRendering():nullptr;
     const int Section=Data?Data->LODRenderData[0].RenderSections.IndexOfByPredicate([](const auto& P){ return P.MaterialIndex==Slot; }):INDEX_NONE;
     if (Section!=INDEX_NONE) Body->ShowMaterialSection(Slot,Section,On,0);
-    // Darker skin between the single hairs.
-    if (auto* Skin=Cast<UMaterialInstanceDynamic>(Body->GetMaterial(0))) Skin->SetScalarParameterValue(TEXT("Under"),On?1.f:.35f);
+    // Darker skin between the single hairs. From .35 up the knees and the
+    // withers still show a pale edge.
+    if (auto* Skin=Cast<UMaterialInstanceDynamic>(Body->GetMaterial(0))) Skin->SetScalarParameterValue(TEXT("Under"),On?1.f:.2f);
 }
 
 void APrimalPawn::ShowStrands()
