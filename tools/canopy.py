@@ -349,20 +349,23 @@ def backdrop(Model,add,grove,seed,ground):
     """The same scanned trees and gently rolling ridges past the boundary."""
     rnd=np.random.default_rng(seed+999)
     r=rnd.uniform
+    def far(x,z,d):
+        # How far the land climbs past the end of the landscape.
+        h=np.clip((d-251)/200,0.,1.)*(36+12*np.sin(.024*x+.015*z)+
+          14*np.cos(.031*z-.019*x)+np.sin(x*.14+z*.17)*3)+(d-251)*.055
+        return h-np.maximum(0,1.-(d-251)/21)*1.2
     for asset,count,lo,hi in [('jacaranda_tree',2900,.95,1.55),('tree_small_02',1300,3.,5.)]:
         x,z=r(-401,401,(2,count))
         d=np.maximum(abs(x),abs(z))
         keep=(d>198)&(d<397)
         x,z,d=x[keep],z[keep],d[keep]
-        y=ground(x,z)-1.5+np.minimum(1.,(d-196)/80.)*(6+11*np.sin(x*.026)*np.cos(z*.031))
+        y=ground(x,z)-.5+far(x,z,d)*(d>251)
         grove.tree(asset,x,y,z,r(0,tau,len(x)),r(lo,hi,len(x)),stretch=r(.9,1.2,len(x)))
     # Layer ridges in the mist. No geometry intrudes into playable space.
-    a,d=np.meshgrid(np.linspace(0,tau,257),np.linspace(191.5,895,66))
+    a,d=np.meshgrid(np.linspace(0,tau,257),np.linspace(250.5,955,66))
     x=np.sin(a)*d/np.maximum(abs(np.sin(a)),abs(np.cos(a)))
     z=np.cos(a)*d/np.maximum(abs(np.sin(a)),abs(np.cos(a)))
-    h=np.clip((d-192)/236,0.,1.)*(36+12*np.sin(.024*x+.015*z)+
-      14*np.cos(.031*z-.019*x)+np.sin(x*.14+z*.17)*3)+(d-192)*.055
-    h+=ground(x,z)-np.maximum(0,1.-(d-192)/21)*2.6
+    h=ground(x,z)+far(x,z,d)
     p=np.stack([x,h,z],2)
     normal=normalize(np.cross(np.gradient(p,axis=0),np.gradient(p,axis=1)))
     if normal[0,0,1]<0:normal=-normal

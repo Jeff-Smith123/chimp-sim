@@ -247,7 +247,7 @@ void APrimalPawn::BeginPlay()
     Super::BeginPlay();
     if (TroopMember) { SetActorTickEnabled(false); return; }
     for (TActorIterator<APrimalForest> It(GetWorld());It;++It) { Valley=*It; break; }
-    if (!Valley || !Valley->Chimp || Valley->Heights.Num()!=257*257 || Valley->Water.Num()!=256*256 || Valley->Flight.Num()<4)
+    if (!Valley || !Valley->Chimp || (Valley->Heights.Num()!=257*257 && Valley->Heights.Num()!=769*769) || Valley->Water.Num()!=256*256 || Valley->Flight.Num()<4)
     {
         UE_LOG(LogTemp,Error,TEXT("Primal requires the imported RiverValley level."));
         SetActorTickEnabled(false);

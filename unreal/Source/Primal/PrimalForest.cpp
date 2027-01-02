@@ -8,15 +8,18 @@ APrimalForest::APrimalForest()
 }
 
 // Source grid is +Z forward, +Y up, in metres. All game-space values are UE centimetres.
+// The soil has a point every half metre, the water one every metre and a half.
 static double HeightOnGrid(FVector P,const TArray<float>& Heights)
 {
-    double U = FMath::Clamp(128-P.Y/150,0.,255.99999);
-    double V = FMath::Clamp(128+P.X/150,0.,255.99999);
-    int32 I = int(U)+257*int(V);
+    const int N=Heights.Num()==257*257?256:768;
+    const double Cell=38400./N;
+    double U = FMath::Clamp(N/2-P.Y/Cell,0.,N-.00001);
+    double V = FMath::Clamp(N/2+P.X/Cell,0.,N-.00001);
+    const int32 Row=N+1, I = int(U)+Row*int(V);
     U -= int(U);
     V -= int(V);
-    if (U+V<=1) return Heights[I]*(1-U-V) + Heights[I+1]*U + Heights[I+257]*V;
-    return Heights[I+258]*(U+V-1) + Heights[I+1]*(1-V) + Heights[I+257]*(1-U);
+    if (U+V<=1) return Heights[I]*(1-U-V) + Heights[I+1]*U + Heights[I+Row]*V;
+    return Heights[I+Row+1]*(U+V-1) + Heights[I+1]*(1-V) + Heights[I+Row]*(1-U);
 }
 
 double APrimalForest::HeightAt(FVector P) const

@@ -1,9 +1,9 @@
 """Build instanced valley geometry from the playable height grid and Poly Haven maps."""
 from pathlib import Path
 if __package__:
-    from . import boughs, canopy, floor_plants, nests, river_grove, kibale
+    from . import boughs, canopy, floor_plants, land, nests, river_grove, kibale
 else:
-    import boughs, canopy, floor_plants, nests, river_grove, kibale
+    import boughs, canopy, floor_plants, land, nests, river_grove, kibale
     import trees as scanned, found
 import struct, zlib, io, json
 import numpy as np
@@ -34,6 +34,10 @@ flight=block()
 assert not stream.read()
 # The archive has a trunk every five metres. Keep those that make an open
 # canopy, and always the two at the starting bank that the checks climb.
+# The archive has the seed, the starting point, the kinds of trees and the soil
+# of two places. The land itself comes from land.py.
+terrain,soil,water,river,trees,flight=land.shape(height,trees,river,flight,(1616,1617))
+height=soil[::3,::3].copy()
 every_tree=trees
 kept,giant=boughs.thin(every_tree,spawn[[0,2]],(1616,1617))
 trees=every_tree[kept]
@@ -142,15 +146,14 @@ tau=2*np.pi
 up=np.array([0.,1.,0.])
 def rad(a):return np.array([np.sin(a),0.,np.cos(a)])
 rand=rng.uniform
-def sample_triangles(grid,x,z):
-    u,v=np.clip((np.array([x,z])+192)/1.5,0,255.99999)
-    i,j=u.astype(int),v.astype(int)
-    u,v=u-i,v-j
-    return np.where(u+v<=1,grid[j,i]*(1-u-v)+grid[j,i+1]*u+grid[j+1,i]*v,
-                    grid[j+1,i+1]*(u+v-1)+grid[j,i+1]*(1-v)+grid[j+1,i]*(1-u))
+sample_triangles=land.sample
 
 def floor_at(x,z):
-    return sample_triangles(height,x,z)
+    return sample_triangles(soil,x,z)
+
+def wide_at(x,z):
+    """The landscape, also past the edge of the playable square."""
+    return sample_triangles(terrain['ground'],x,z,edge=land.half)
 
 def surface_at(x,z):
     """The rendered ground. Differs from floor_at only in the study plot."""
@@ -197,6 +200,16 @@ def plot_ground(p,n,c,f,shades,near):
     base=len(p)
     return (np.vstack([p,flat(fine),flat(fine)[ring]-[0,.135,0]]),np.vstack([n,flat(normal),flat(normal)[ring]]),
             np.vstack([c,flat(tint),flat(tint)[ring]]),np.vstack([f,cells+base,skirt+base]))
+
+def tiles():
+    """The playable square in 64 sheets of 48 m, a point every half metre."""
+    line=np.linspace(-192,192,769)
+    a=(np.arange(96)[:,None]*97+np.arange(96)).ravel()
+    f=np.vstack([np.stack([a,a+1,a+97],1),np.stack([a+1,a+98,a+97],1)])
+    for j in range(0,768,96):
+        for i in range(0,768,96):
+            x,z=np.meshgrid(line[i:i+97],line[j:j+97])
+            yield np.stack([x,soil[j:j+97,i:i+97],z],-1).reshape(-1,3),f
 
 def tile_edges(p,n,c,f):
     """Seal the gaps between independently simplified 48 m tiles.
@@ -613,18 +626,20 @@ def build():
         data.write(buf)
     def array(a,dt='<f4'):emit(np.asarray(a,dtype=dt).tobytes())
     integer(seed)
-    for values in [spawn,height,water,trees]:array(values)
+    for values in [spawn,soil,water,trees]:array(values)
     dz,dx=np.gradient(gaussian_filter(height,.52),1.5)
     norm=unit(np.stack([-dx,np.ones_like(dx),-dz],2))
+    dz,dx=np.gradient(gaussian_filter(soil,.8),.5)
+    fine=unit(np.stack([-dx,np.ones_like(dx),-dz],2))
     bank=distance_transform_edt(np.pad(water< -100,((0,1),(0,1)),mode='edge'))
     kd=cKDTree(trees[:,[0,2]])
     shades=np.stack([*norm.transpose(2,0,1),np.clip(1.-bank*.63,0,1),np.clip((.92-norm[:,:,1])*3,0,1)])
-    for p,_,_,f in ground:
-        x,z=np.rint(p[:,[0,2]]/1.5+128).astype(int).T
+    for p,f in tiles():
+        x,z=np.rint(p[:,[0,2]]/.5+384).astype(int).T
         d,idx=kd.query(p[:,[0,2]])
         ao=np.clip(.43+(d-trees[idx,3])*.24,.4,1.)
-        colors=np.stack([np.clip(1.-bank[z,x]*.63,0,1),np.clip((.92-norm[z,x,1])*3,0,1),ao,np.ones_like(d)],1)
-        p,n,colors,f=plot_ground(*tile_edges(p,norm[z,x],colors,f),shades,kd)
+        colors=np.stack([np.clip(1.-sample_triangles(bank,p[:,0],p[:,2])*.63,0,1),np.clip((.92-fine[z,x,1])*3,0,1),ao,np.ones_like(d)],1)
+        p,n,colors,f=plot_ground(*tile_edges(p,fine[z,x],colors,f),shades,kd)
         array(p);array(n);array(colors);array(f,'<i4')
     # Consolidate coincident river corners and smooth their lighting across
     # cells while keeping the water levels used by the swimmer unchanged.
@@ -829,16 +844,20 @@ def build():
             add(kind,understory(kind),x,y-scale*.04,z,rand(0,tau,len(x)),scale,scale,scale)
 
     canopy.midstorey(Model,add,grove,seed,floor_at,bank,spawn,kd,trees,water)
-    canopy.backdrop(Model,add,grove,seed,floor_at)
+    canopy.backdrop(Model,add,grove,seed,wide_at)
     riverbank(add,colony,segments,kd)
     river_grove.populate(add,scan,seed,spawn,trees,kd,segments,floor_at,water_at,water)
+    land.rocks(terrain,scan,add)
+    one=np.ones(1)
+    add('falls',land.veils(Model,terrain),0*one,0*one,0*one,0*one,one,one,one)
     kibale.populate(Model,add,grove,models,seed,spawn,trees,surface_at,out)
     grove.finish(models)
     found.plant(Model,add,models,out,trees,axes,bores,seed,spawn,floor_at,water,bank,(*kibale.origin+kibale.extent/2,kibale.extent/2))
+    land.clear(models,terrain)
     settle(models,add,trees,water)
     lay_leaves(models)
     river_grove.shore_map(out,models,water_at,reach,sample_triangles)
-    river_grove.land_map(out,floor_at,kibale.macro)
+    river_grove.land_map(out,wide_at,kibale.macro)
     # Ground contact shadows under stones, plants and wood at 9.4 cm per texel.
     # A narrow part seats the stem, a wide one is the shade of its leaves.
     side=4096

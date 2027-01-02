@@ -159,7 +159,16 @@ def surface(kind, fog):
         floor = s.node('TexImage', {0: near}, image=bpy.data.images.load(
             str(root/'assets/forest/forest_leaves_03_Diffuse.jpg'), check_existing=True))
         colour = s.mix(1., floor.outputs[0], (.55, .5, .42, 1) if kind == 'ground' else (.10, .17, .07, 1), 'MULTIPLY')
+        if kind == 'ground':
+            upward = s.node('SeparateXYZ', {0: flat}).outputs[2]
+            rock = s.node('MapRange', {0: upward, 1: .78, 2: .62}, clamp=True).outputs[0]
+            colour = s.mix(rock, colour, (.10, .095, .07, 1))
         return s.finish(s.node('BsdfPrincipled', {'Base Color': colour, 'Roughness': .85}).outputs[0])
+    if kind == 'falls':
+        noise = s.node('TexNoise', {'Vector': s.node('VectorMath', {0: s.node('UVMap').outputs[0], 1: (9., .9, 1.)}, operation='MULTIPLY').outputs[0], 'Scale': 1.6, 'Detail': 7.})
+        solid = s.math('MULTIPLY', s.math('SUBTRACT', s.math('ADD', noise.outputs[0], tint.outputs[1]), .78), 3.4, clamp=True)
+        white = s.node('BsdfPrincipled', {'Base Color': (.82, .88, .90, 1), 'Roughness': .35}).outputs[0]
+        return s.finish(white, solid)
     if kind == 'river':
         return s.finish(s.node('BsdfPrincipled', {'Base Color': (.035, .035, .02, 1), 'Roughness': .06}).outputs[0])
     if (baked/(kind+'_diff.png')).exists() or (baked/(kind+'_orm.png')).exists():
@@ -263,13 +272,16 @@ def main():
     limb = on_limb(baked, int(args.at[4:]), float(args.look)) if args.at.startswith('limb') else None
     archive.number()
     archive.blob()
-    heights = archive.array(257)
+    heights = archive.array(1)[:, 0]
+    heights = heights.reshape(2*[int(round(len(heights)**.5))])
     archive.blob(), archive.blob()
     if limb: (x, up, z), (yaw, pitch) = limb
     else:
         x, up, z = map(float, args.at.split(','))
         yaw, pitch = np.radians(list(map(float, args.look.split(','))))
-    if not args.absolute and not limb: up += heights[int(round(z/1.5+128)), int(round(x/1.5+128))]
+    if not args.absolute and not limb: 
+        cell = 384/(len(heights)-1)
+        up += heights[int(round((z+192)/cell)), int(round((x+192)/cell))]
     eye = np.array([x, up, z])
     fog = (args.fog, (.74, .82, .74))
     materials = {}

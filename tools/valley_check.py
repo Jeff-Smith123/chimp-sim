@@ -181,10 +181,10 @@ def read_bake(path, validate_plot=False):
         return p, n, c, f
 
     assert number() == valley.seed
-    for expected in (valley.spawn, valley.height, valley.water, valley.trees):
+    for expected in (valley.spawn, valley.soil, valley.water, valley.trees):
         assert blob() == expected.tobytes(), 'Gameplay record changed'
     sheets = []
-    for expected, _, _, _ in valley.ground:
+    for expected, _ in valley.tiles():
         p, n, _, f = mesh()
         assert np.array_equal(p[:len(expected)], expected), 'Terrain changed'
         a,b,d = p[f].transpose(1,0,2)

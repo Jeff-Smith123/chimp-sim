@@ -259,12 +259,13 @@ def land_map(out, floor_at, macro):
     """
     dim, px = 2048, 7/1.5
     field = np.full((dim, dim, 4), 255, np.uint8)
-    # The terrain ends at 192 m. Hold its edge outside.
-    coords = ((np.arange(dim)-dim/2)/px).clip(-191.9, 191.9)
+    coords = (np.arange(dim)-dim/2)/px
     for i in range(0, dim, 64):
         x,z = np.meshgrid(coords, coords[i:i+64])
         level = np.rint((floor_at(x.ravel(),z.ravel()).reshape(x.shape)+32)*1000)
-        assert level.min()>=0 and level.max()<=65535, 'Terrain outside the height code'
+        seen = np.maximum(abs(x),abs(z))<193
+        if seen.any(): assert level[seen].min()>=0 and level[seen].max()<=65535, 'Terrain outside the height code'
+        level = level.clip(0,65535)
         level = level.astype(np.uint16)
         field[i:i+64,:,2] = level >> 8
         field[i:i+64,:,1] = level & 255
