@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('Editor','Review','ReviewCharacters','Import','Character','Western','Light','Strands','Studio','Portrait','Camera','Contacts','Surfaces','Package','Play')]
+    [ValidateSet('Editor','Review','ReviewCharacters','Import','Character','Western','Light','Strands','Studio','Portrait','Camera','Contacts','Surfaces','Sounds','Package','Play')]
     [string]$Action = 'Editor',
     [string]$Engine = $env:UE59_ROOT,
     # For Strands only. See COATS in tools/chimp_strands.py.
@@ -114,6 +114,15 @@ switch ($Action) {
         & python (Join-Path $PSScriptRoot '..\tools\chimp_strands.py') --dir $characters --out $western --coat $Coat
         if ($LASTEXITCODE -ne 0) { throw 'Hair strand generation failed' }
         & $editor $project -run=PrimalBake -StrandsOnly -nullrhi -unattended -nop4 -nosplash -nosound -NoLiveCoding
+    }
+    'Sounds' {
+        # The recordings. tools\sounds.py also needs ffmpeg and scipy, so cuts that
+        # were made elsewhere can be put in Intermediate\Sounds by hand.
+        if (-not (Test-Path -Path (Join-Path $PSScriptRoot 'Intermediate\Sounds\*.wav'))) {
+            & python (Join-Path $PSScriptRoot '..\tools\sounds.py')
+            if ($LASTEXITCODE -ne 0) { throw 'Cutting the sounds failed' }
+        }
+        & $editor $project -run=PrimalBake -SoundsOnly -nullrhi -unattended -nop4 -nosplash -nosound -NoLiveCoding
     }
     'Portrait' {
         & $editor $project -run=PrimalBake -PortraitOnly -nullrhi -unattended -nop4 -nosplash -nosound -NoLiveCoding

@@ -107,6 +107,8 @@ public:
     UPROPERTY() TObjectPtr<class USkeletalMesh> LightMesh;
     // The single hairs of the player's chimp.
     UPROPERTY() TObjectPtr<class UPrimalFollicles> Follicles;
+    // What the player hears, see PrimalSound.h.
+    UPROPERTY() TObjectPtr<class UPrimalSound> Ears;
     UPROPERTY() TObjectPtr<APrimalForest> Valley;
     UPROPERTY() TObjectPtr<class UMaterialInstanceDynamic> Lens;
 
@@ -136,6 +138,7 @@ public:
 private:
     friend struct FPrimalTroop;
     friend class SPrimalInterface;
+    friend class UPrimalSound;
     FTroopPose Social;
     TSharedPtr<struct FPrimalTroop> Troop;
     bool TroopMember=false;

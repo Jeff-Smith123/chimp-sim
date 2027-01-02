@@ -41,6 +41,8 @@ Run the character export checks and the headless three-character gameplay review
 
 The menus and the display during play are in unreal/Source/Primal/PrimalMenu.cpp. Run the game with -MenuStudy to check them and save a picture of each page under unreal/Saved/Screenshots. Controller input is in PrimalInput.cpp. Run with -InputStudy to check the menus and movement with simulated key and button presses.
 
+The sounds are in unreal/Content/Primal/Sound. To make them again, run tools/sounds.py (needs ffmpeg, numpy and scipy, and downloads the recordings listed in the credits) and then `.\unreal\Build.ps1 Sounds`. Run the game with -Hear=30 to record what is heard in 30 seconds to unreal/Saved/Heard.wav and log which sounds played.
+
 ## Known test result
 
 On UE 5.9.0 the editor target compiled and the valley checks passed. The headless gameplay review with the included SK_Chimp recorded 22 passes and one failure. The planted contacts check measured 6.265 cm maximum error across 2,848 contacts against a limit below 6 cm. See RunChecks in unreal/Source/Primal/PrimalReview.cpp. To reproduce after building, set UE59_ROOT to your engine installation and run in PowerShell
